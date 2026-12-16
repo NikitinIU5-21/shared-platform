@@ -17,7 +17,7 @@ export function createContactVerification({store,applicationId,codeKey,getEncryp
   return {
     async issue(contactId,context){
       if(!trusted(context)||!contact(contactId))return {issued:false};
-      const subjectId=context.subjectId,challengeId=randomBytes(32).toString('hex'),code=String(randomInt(100000000)).padStart(8,'0');
+      const subjectId=context.subjectId,challengeId=randomBytes(32).toString('hex'),code=String(randomInt(1000000)).padStart(6,'0');
       const r=await store.begin({applicationId,subjectId,contactId,challengeId,codeDigest:digest(subjectId,contactId,challengeId,code),channels:[...channels]});
       if(!r)return {issued:false};
       try{
@@ -29,7 +29,7 @@ export function createContactVerification({store,applicationId,codeKey,getEncryp
       return {issued:true,challengeId,expiresAt:r.expiresAt};
     },
     async confirm(input,context){
-      if(!trusted(context)||!contact(input?.contactId)||!hex(input?.challengeId)||typeof input?.code!=='string'||input.code.length!==8||/[^0-9]/.test(input.code))return {verified:false};
+      if(!trusted(context)||!contact(input?.contactId)||!hex(input?.challengeId)||typeof input?.code!=='string'||input.code.length!==6||/[^0-9]/.test(input.code))return {verified:false};
       const {contactId,challengeId,code}=input,subjectId=context.subjectId;
       return {verified:await store.confirm({applicationId,subjectId,contactId,challengeId,codeDigest:digest(subjectId,contactId,challengeId,code),channels:[...channels]})===true};
     }

@@ -21,7 +21,7 @@ final class ContactVerification
     public function issue(mixed $contactId,array $context):array
     {
         if(!self::trusted($context)||!self::contact($contactId))return ['issued'=>false];
-        $subjectId=$context['subjectId'];$challengeId=bin2hex(random_bytes(32));$code=str_pad((string)random_int(0,99999999),8,'0',STR_PAD_LEFT);
+        $subjectId=$context['subjectId'];$challengeId=bin2hex(random_bytes(32));$code=str_pad((string)random_int(0,999999),6,'0',STR_PAD_LEFT);
         $r=$this->store->begin(['applicationId'=>$this->applicationId,'subjectId'=>$subjectId,'contactId'=>$contactId,'challengeId'=>$challengeId,
             'codeDigest'=>$this->digest($subjectId,$contactId,$challengeId,$code),'channels'=>$this->enabledChannels]);
         if($r===null)return ['issued'=>false];
@@ -36,7 +36,7 @@ final class ContactVerification
     public function confirm(array $input,array $context):array
     {
         $contactId=$input['contactId']??null;$challengeId=$input['challengeId']??null;$code=$input['code']??null;
-        if(!self::trusted($context)||!self::contact($contactId)||!is_string($challengeId)||!preg_match('/\A[a-f0-9]{64}\z/D',$challengeId)||!is_string($code)||!preg_match('/\A[0-9]{8}\z/D',$code))return ['verified'=>false];
+        if(!self::trusted($context)||!self::contact($contactId)||!is_string($challengeId)||!preg_match('/\A[a-f0-9]{64}\z/D',$challengeId)||!is_string($code)||!preg_match('/\A[0-9]{6}\z/D',$code))return ['verified'=>false];
         $subjectId=$context['subjectId'];
         return ['verified'=>$this->store->confirm(['applicationId'=>$this->applicationId,'subjectId'=>$subjectId,'contactId'=>$contactId,
             'challengeId'=>$challengeId,'codeDigest'=>$this->digest($subjectId,$contactId,$challengeId,$code),'channels'=>$this->enabledChannels])];

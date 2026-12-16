@@ -93,13 +93,14 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.equal(first.issued,true);
     assert.equal(sent[0].destination,'verify@example.test');
     assert.equal('code' in first,false);
-    assert.equal(sent[0].code.length,8);
+    assert.equal(sent[0].code.length,6);
     assert.deepEqual(await verification.issue(target.contactId,vctx),{issued:false});
     const row=(await pool.query('SELECT code_digest,attempts_left FROM shared_auth_contact_challenges WHERE application_id=$1 AND contact_id=$2',[app,target.contactId])).rows[0];
     assert.equal(row.code_digest.length,64);
     assert.notEqual(row.code_digest,sent[0].code);
     const input={contactId:target.contactId,challengeId:first.challengeId,code:sent[0].code};
-    const wrong=input.code==='00000000'?'11111111':'00000000';
+    const wrong=input.code==='000000'?'111111':'000000';
+    for(const code of ['12345','12345678','12a456'])assert.deepEqual(await verification.confirm({...input,code},vctx),{verified:false});
     for(let i=0;i<5;i++)assert.deepEqual(await verification.confirm({...input,code:wrong},vctx),{verified:false});
     assert.deepEqual(await verification.confirm(input,vctx),{verified:false});
     await pool.query('UPDATE shared_auth_contact_challenges SET issued_at=issued_at-601,expires_at=expires_at-601,window_started_at=window_started_at-601 WHERE application_id=$1 AND contact_id=$2',[app,target.contactId]);
