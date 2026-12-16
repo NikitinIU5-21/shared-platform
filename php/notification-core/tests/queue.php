@@ -58,7 +58,7 @@ $a=$queue->enqueue(['idempotencyKey'=>'event-1','message'=>$message('same@exampl
 $dup=$queue->enqueue(['idempotencyKey'=>'event-1','message'=>$message('same@example.test','One')]);
 queueCheck($a['queued']&&$dup['duplicate']&&$a['jobId']===$dup['jobId']);
 $stored=$store->jobs[$a['jobId']]['envelope'];
-queueCheck(!str_contains(json_encode($stored),'same@example.test')&&!str_contains(json_encode($stored'],'Завтра тренировка'));
+queueCheck(!str_contains(json_encode($stored),'same@example.test')&&!str_contains(json_encode($stored),'Завтра тренировка'));
 $second=$queue->enqueue(['idempotencyKey'=>'event-2','message'=>$message('same@example.test','Two')]);
 $other=$queue->enqueue(['idempotencyKey'=>'event-3','message'=>$message('other@example.test','Other')]);
 $claim1=$queue->claim();queueCheck($claim1['jobId']===$a['jobId']&&$claim1['message']['destination']==='same@example.test');
