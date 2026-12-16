@@ -11,3 +11,5 @@ The application must provide a trusted buildResetUrl callback with its own fixed
 Recovery links are delivered directly by Notification Core, not through Notification Queue. The queue intentionally rejects password_reset messages so reset tokens are never persisted in queued payloads. Contact verification codes and password-reset secrets must not be retried automatically after ambiguous provider timeouts. A failed delivery leaves a short-lived reset record; a subsequent request replaces it.
 
 The library does not implement HTTP routes, CSRF, per-IP/per-contact throttling, CAPTCHA, abuse detection, mail/SMS provider credentials, host allowlists, UI or live provider sends. These remain application responsibilities. Tests use synthetic contacts, tokens and transport closures only. No production application was changed.
+
+After a successful redeem, the application should send a separate password_changed notification and revoke any additional application-specific credentials or remembered devices according to its policy.
