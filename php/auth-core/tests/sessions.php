@@ -52,3 +52,5 @@ require __DIR__ . '/oauth-attempts.php';
 require __DIR__ . '/yandex.php';
 
 require __DIR__ . '/vk-id.php';
+
+require __DIR__ . '/external-identities.php';
