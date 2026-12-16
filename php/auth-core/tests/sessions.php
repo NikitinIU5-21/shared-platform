@@ -40,3 +40,5 @@ check($a->verify('bad') === null);
 echo "Session tests passed\n";
 
 require __DIR__ . '/registration.php';
+
+require __DIR__ . '/accounts.php';

@@ -6,7 +6,8 @@
   "exports": {
     ".": "./index.js",
     "./sessions": "./sessions.js",
-    "./registration-policy": "./registration-policy.js"
+    "./registration-policy": "./registration-policy.js",
+    "./accounts": "./accounts.js"
   },
   "engines": {
     "node": ">=22"
