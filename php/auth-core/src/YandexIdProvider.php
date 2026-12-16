@@ -68,10 +68,9 @@ final class YandexIdProvider
         $profile=$this->request('GET',self::USERINFO.'?format=json',
             ['Accept'=>'application/json','Authorization'=>'OAuth '.$token['access_token']]);
         if(($profile['client_id']??null)!==$this->clientId||
-            !is_string($profile['id']??null)||!preg_match('/\A[0-9]{1,64}\z/D',$profile['id'])||
-            !is_string($profile['login']??null)||strlen($profile['login'])<1||
-            strlen($profile['login'])>256||preg_match('/[\x00-\x1f\x7f]/',$profile['login']))
+            !is_string($profile['psuid']??null)||strlen($profile['psuid'])<1||
+            strlen($profile['psuid'])>256||preg_match('/[\x00-\x20\x7f]/',$profile['psuid']))
             throw new \RuntimeException('Yandex identity response invalid');
-        return ['provider'=>'yandex','subject'=>$profile['id'],'username'=>$profile['login']];
+        return ['provider'=>'yandex','subject'=>$profile['psuid']];
     }
 }
