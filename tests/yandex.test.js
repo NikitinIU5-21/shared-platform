@@ -19,10 +19,10 @@ test('exchanges code with PKCE and returns minimal verified identity only',async
   const provider=createYandexIdProvider({clientId:'client-123',redirectUri:'https://app.example.test/callback',fetchImpl:async(url,options)=>{
     calls.push({url,options});
     if(url==='https://oauth.yandex.ru/token')return response(200,{token_type:'bearer',access_token:'secret-access-token',refresh_token:'secret-refresh-token',expires_in:3600});
-    return response(200,{id:'123456789',login:'test.login',client_id:'client-123',default_email:'private@example.test',first_name:'Private'});
+    return response(200,{id:'123456789',psuid:'app-scoped-psuid-123',login:'test.login',client_id:'client-123',default_email:'private@example.test',first_name:'Private'});
   }});
   const result=await provider.authenticate({code:'auth-code',verifier:secret});
-  assert.deepEqual(result,{provider:'yandex',subject:'123456789',username:'test.login'});
+  assert.deepEqual(result,{provider:'yandex',subject:'app-scoped-psuid-123'});
   assert.equal(calls.length,2);
   assert.equal(calls[0].options.method,'POST');
   assert.match(calls[0].options.body,/grant_type=authorization_code/);
@@ -36,7 +36,7 @@ test('exchanges code with PKCE and returns minimal verified identity only',async
   assert.equal(JSON.stringify(result).includes('secret-access-token'),false);
 });
 test('rejects invalid client identity, token and unsafe redirects',async()=>{
-  const provider=createYandexIdProvider({clientId:'client-123',redirectUri:'https://app.example.test/callback',fetchImpl:async url=>url.endsWith('/token')?response(200,{token_type:'bearer',access_token:'x',expires_in:3600}):response(200,{id:'1',login:'user',client_id:'attacker'})});
+  const provider=createYandexIdProvider({clientId:'client-123',redirectUri:'https://app.example.test/callback',fetchImpl:async url=>url.endsWith('/token')?response(200,{token_type:'bearer',access_token:'x',expires_in:3600}):response(200,{id:'1',psuid:'attacker-psuid',login:'user',client_id:'attacker'})});
   await assert.rejects(provider.authenticate({code:'code',verifier:secret}),/identity response invalid/);
   assert.throws(()=>createYandexIdProvider({clientId:'x',redirectUri:'https://evil.test@trusted.test/cb',fetchImpl:async()=>{}}));
   assert.throws(()=>createYandexIdProvider({clientId:'x',redirectUri:'https://app.example.test/cb#fragment',fetchImpl:async()=>{}}));
