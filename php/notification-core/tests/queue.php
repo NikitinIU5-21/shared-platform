@@ -86,4 +86,5 @@ $webpushMessage=['channel'=>'webpush','destination'=>str_repeat('b',64),'subject
 $webpushQueue->enqueue(['idempotencyKey'=>'webpush-event-1','message'=>$webpushMessage]);
 $webpushWorker=new NotificationWorker($webpushQueue,['webpush'=>static fn(array $m):bool=>$m['destination']===str_repeat('b',64)]);
 queueCheck($webpushWorker->runOnce()['status']==='sent');
+try{$webpushQueue->enqueue(['idempotencyKey'=>'webpush-invalid','message'=>['channel'=>'webpush','destination'=>'https://push.example.test/endpoint','subject'=>'Test','body'=>'Test','kind'=>'system']]);throw new RuntimeException('Raw Web Push endpoint must be rejected');}catch(InvalidArgumentException){}
 echo "Notification queue tests passed\n";
