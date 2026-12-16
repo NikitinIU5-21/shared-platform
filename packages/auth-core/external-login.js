@@ -1,6 +1,4 @@
-const AUTH_HOSTS=Object.freeze({
-  yandex:'oauth.yandex.ru',vk:'id.vk.ru',google:'accounts.google.com',apple:'appleid.apple.com'
-});
+const AUTH_HOSTS=Object.freeze({yandex:'oauth.yandex.ru',vk:'id.vk.ru',google:'accounts.google.com',apple:'appleid.apple.com'});
 const validId=v=>typeof v==='string'&&v.length>=1&&v.length<=256&&!/[\x00-\x20\x7f]/.test(v);
 const validToken=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 function safeAuthorizationUrl(value,provider){
@@ -11,7 +9,7 @@ function safeAuthorizationUrl(value,provider){
 }
 export function createExternalLoginService({oauthAttempts,identities,sessions,providers}={}){
   if(!oauthAttempts||typeof oauthAttempts.begin!=='function'||typeof oauthAttempts.consume!=='function'||
-    !identities||typeof identities.resolve!=='function'||!sessions||typeof sessions.issue!=='function'||
+    !identities||typeof identities.resolve!=='function'||!sessions||typeof sessions.issueForExternalIdentity!=='function'||
     !providers||typeof providers!=='object'||Array.isArray(providers)||!Object.keys(providers).length)
     throw new TypeError('Invalid external login configuration');
   const adapters=new Map(Object.entries(providers));
@@ -37,14 +35,15 @@ export function createExternalLoginService({oauthAttempts,identities,sessions,pr
       let identity;
       try{identity=await adapter.authenticateResponse(response,attempt);}
       catch{throw new Error('External authentication failed');}
-      if(!identity||identity.provider!==provider||!validId(identity.subject))
-        throw new Error('External authentication failed');
+      if(!identity||identity.provider!==provider||!validId(identity.subject))throw new Error('External authentication failed');
       const local=await identities.resolve(provider,identity.subject);
       if(!local)return {authenticated:false,reason:'identity_not_linked'};
       if(!validId(local.subjectId))throw new Error('External authentication failed');
-      const session=await sessions.issue(local.subjectId);
-      if(!session||!validToken(session.token)||!Number.isSafeInteger(session.expiresAt))
-        throw new Error('External authentication failed');
+      // The store re-locks the account and provider mapping atomically before
+      // inserting the session, closing the disable/unlink race after resolve().
+      const session=await sessions.issueForExternalIdentity(local.subjectId,provider,identity.subject);
+      if(!session)return {authenticated:false,reason:'identity_not_linked'};
+      if(!validToken(session.token)||!Number.isSafeInteger(session.expiresAt))throw new Error('External authentication failed');
       return {authenticated:true,provider,subjectId:local.subjectId,token:session.token,expiresAt:session.expiresAt};
     }
   });

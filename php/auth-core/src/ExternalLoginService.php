@@ -4,18 +4,10 @@ namespace SharedPlatform\Auth;
 final class ExternalLoginService
 {
     private array $adapters=[];
-    private const AUTH_HOSTS=[
-        'yandex'=>'oauth.yandex.ru',
-        'vk'=>'id.vk.ru',
-        'google'=>'accounts.google.com',
-        'apple'=>'appleid.apple.com'
-    ];
-    public function __construct(
-        private OAuthAttempts $attempts,
-        private ExternalIdentityService $identities,
-        private SessionService $sessions,
-        array $adapters
-    ) {
+    private const AUTH_HOSTS=['yandex'=>'oauth.yandex.ru','vk'=>'id.vk.ru','google'=>'accounts.google.com','apple'=>'appleid.apple.com'];
+    public function __construct(private OAuthAttempts $attempts,private ExternalIdentityService $identities,
+        private SessionService $sessions,array $adapters)
+    {
         if(!$adapters)throw new \InvalidArgumentException('External login providers are required');
         foreach($adapters as $provider=>$adapter){
             if(!is_string($provider)||!isset(self::AUTH_HOSTS[$provider])||!$adapter instanceof OAuthProviderAdapter)
@@ -32,11 +24,9 @@ final class ExternalLoginService
         $adapter=$this->adapter($provider);
         if($adapter===null||!is_string($browserBinding))return ['started'=>false];
         $attempt=$this->attempts->begin($provider,$browserBinding);
-        $url=$adapter->authorizationUrl($attempt);
-        $parts=parse_url($url);
-        if(!is_array($parts)||($parts['scheme']??null)!=='https'||
-            ($parts['host']??null)!==self::AUTH_HOSTS[$provider]||isset($parts['user'])||isset($parts['pass'])||
-            isset($parts['fragment'])||filter_var($url,FILTER_VALIDATE_URL)===false)
+        $url=$adapter->authorizationUrl($attempt);$parts=parse_url($url);
+        if(!is_array($parts)||($parts['scheme']??null)!=='https'||($parts['host']??null)!==self::AUTH_HOSTS[$provider]||
+            isset($parts['user'])||isset($parts['pass'])||isset($parts['fragment'])||filter_var($url,FILTER_VALIDATE_URL)===false)
             throw new \RuntimeException('External provider returned an unsafe authorization URL');
         return ['started'=>true,'authorizationUrl'=>$url,'state'=>$attempt['state'],'expiresAt'=>$attempt['expiresAt']];
     }
@@ -58,9 +48,12 @@ final class ExternalLoginService
         $subjectId=$local['subjectId']??null;
         if(!is_string($subjectId)||!preg_match('/\A[\x21-\x7e]{1,256}\z/D',$subjectId))
             throw new \RuntimeException('External authentication failed');
-        $session=$this->sessions->issue($subjectId);
-        if(!is_array($session)||!is_string($session['token']??null)||
-            !preg_match('/\A[a-f0-9]{64}\z/D',$session['token'])||!is_int($session['expiresAt']??null))
+        // The store re-locks the account and provider mapping in one transaction
+        // before inserting the session, closing the disable/unlink race after resolve().
+        $session=$this->sessions->issueForExternalIdentity($subjectId,$provider,$identity['subject']);
+        if($session===null)return ['authenticated'=>false,'reason'=>'identity_not_linked'];
+        if(!is_array($session)||!is_string($session['token']??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$session['token'])||
+            !is_int($session['expiresAt']??null))
             throw new \RuntimeException('External authentication failed');
         return ['authenticated'=>true,'provider'=>$provider,'subjectId'=>$subjectId,
             'token'=>$session['token'],'expiresAt'=>$session['expiresAt']];
