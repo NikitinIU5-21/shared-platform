@@ -7,10 +7,10 @@
 | Пакет / компонент | Реализовано | Ограничения |
 |---|---|---|
 | security-core | AES-256-GCM, контекстная привязка шифротекста, key-provider contract и ротация отдельных envelope | Секреты и пакетная ротация задаются приложением; см. docs/key-management.md |
-| auth-core | Пароли, регистрации, сессии, сброс пароля, OAuth adapters Яндекс/VK, внешние identity links | HTTP endpoints, CSRF, rate limits и provider credentials остаются в приложении |
+| auth-core | Пароли, регистрации, сессии, OAuth adapters, подтверждённые контакты и восстановление через verified email/phone | HTTP endpoints, CSRF, rate limits и provider credentials остаются в приложении |
 | account stores | PostgreSQL для Node.js; MySQL/PDO для PHP | Требуют отдельного применения SQL-миграций |
-| profile | Опциональные поля ФИО/дата рождения и контакты email/phone/Telegram/MAX в AES-256-GCM envelope; HMAC lookup | Проверка контактов и доставка кодов — следующий этап |
-| notification-core | SMTP/Telegram/MAX transports; проверка и привязка контактов; durable queue, deduplication, retries, leases и rate limiting | Требует применения миграции 006 и настройки отдельного worker; delivery semantics at-least-once |
+| profile | Опциональные поля ФИО/дата рождения и контакты email/phone/Telegram/MAX в AES-256-GCM envelope; HMAC lookup; поиск подтверждённого контакта | Публичные HTTP endpoints и rate limits остаются в приложении |
+| notification-core | SMTP/Telegram/MAX transports; verification/password-reset direct delivery; durable queue, deduplication, retries, leases and rate limiting | Reset links and verification codes bypass queue; requires migration 006 for durable queue; at-least-once delivery |
 | media-core | Шифрование файловых байтов | ACL, сканирование, декодирование, хранение и выдача — следующий этап |
 
 Профиль и контакты разделены с учётными данными. Поля персонального профиля задаются allowlist/required policy каждого приложения. Данные разных приложений изолированы по `application_id`; ключи шифрования и HMAC должны быть отдельными для каждого приложения и среды.

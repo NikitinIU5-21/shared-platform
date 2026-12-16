@@ -27,3 +27,20 @@ test('channel routing, generic errors, disabled routes, no fallback',async()=>{
   await assert.rejects(svc.send({channel:'max',to:'user-123',kind:'reminder',data:{title:'bad\r\nheader',body:'test'}}));
   assert.equal(sent.length,2);
 });
+
+test('password reset links are sent directly over verified email or phone only',async()=>{
+  const sent=[];
+  const svc=createNotificationService({applicationName:'Demo',now:()=>1000,transports:{
+    email:async m=>{sent.push(m);return true;},phone:async m=>{sent.push(m);return true;}
+  }});
+  const message={channel:'email',destination:'member@example.test',resetUrl:'https://app.example.test/reset?token='+('a'.repeat(64)),expiresAt:1600};
+  assert.equal(await svc.deliverPasswordReset(message),true);
+  assert.equal(sent[0].kind,'password_reset');
+  assert.match(sent[0].body,/https:\/\/app\.example\.test\/reset\?token=/);
+  assert.equal(await svc.deliverPasswordReset({...message,channel:'phone',destination:'+12025550100'}),true);
+  await assert.rejects(svc.deliverPasswordReset({...message,channel:'telegram',destination:'12345'}));
+  for(const resetUrl of ['http://app.example.test/reset','https://user:pass@app.example.test/reset','https://app.example.test/reset#token','https://app.example.test/reset'+String.fromCharCode(13,10)+'Bcc:x@y.test'])
+    await assert.rejects(svc.deliverPasswordReset({...message,resetUrl}));
+  await assert.rejects(svc.deliverPasswordReset({...message,expiresAt:1000}));
+  assert.equal(sent.length,2);
+});

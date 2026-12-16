@@ -32,4 +32,12 @@ notificationReject(fn()=>$router->send(['channel'=>'telegram','to'=>'@username',
 notificationReject(fn()=>$router->send(['channel'=>'telegram','to'=>'12345','kind'=>'contact_verification','data'=>['code'=>'123456','expiresAt'=>1600]]));
 notificationReject(fn()=>$router->send(['channel'=>'max','to'=>'user-123','kind'=>'reminder','data'=>['title'=>"bad\r\nheader",'body'=>'test']]));
 notificationCheck(count($messages)===2);
+$resetMessage=['channel'=>'email','destination'=>'member@example.test','resetUrl'=>'https://app.example.test/reset?token='.str_repeat('a',64),'expiresAt'=>1600];
+notificationCheck($svc->deliverPasswordReset($resetMessage));
+notificationCheck($sent[2]['kind']==='password_reset'&&str_contains($sent[2]['body'],'https://app.example.test/reset?token='));
+notificationReject(fn()=>$svc->deliverPasswordReset(array_replace($resetMessage,['channel'=>'telegram','destination'=>'12345'])));
+foreach(['http://app.example.test/reset','https://user:pass@app.example.test/reset','https://app.example.test/reset#token',"https://app.example.test/reset\r\nBcc:x@y.test"] as $badUrl)
+    notificationReject(fn()=>$svc->deliverPasswordReset(array_replace($resetMessage,['resetUrl'=>$badUrl])));
+notificationReject(fn()=>$svc->deliverPasswordReset(array_replace($resetMessage,['expiresAt'=>1000])));
+notificationCheck(count($sent)===3);
 echo "Notification tests passed\n";

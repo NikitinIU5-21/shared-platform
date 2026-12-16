@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createAccountRecovery} from '@nikitiniu5-21/auth-core/account-recovery';
+import {createNotificationService} from '@nikitiniu5-21/notification-core';
+import {createNotificationQueue} from '@nikitiniu5-21/notification-core/queue';
 
 function fixture(){
   const sent=[],issued=[];
@@ -59,4 +61,14 @@ test('recovery rejects unsafe reset URL configuration and never sends it',async(
       buildResetUrl:()=>url,deliver:async()=>{throw Error('must not be called');}});
     await assert.rejects(service.request({channel:'email',contact:'member@example.test'}));
   }
+});
+
+test('password reset messages cannot enter the durable notification queue',async()=>{
+  const notification=createNotificationService({applicationName:'Demo',now:()=>1000,transports:{}});
+  const message=notification.prepare({channel:'email',to:'member@example.test',kind:'password_reset',
+    data:{resetUrl:'https://app.example.test/reset?token='+('d'.repeat(64)),expiresAt:1600}});
+  const queue=createNotificationQueue({store:{enqueue:async()=>{},claim:async()=>null,acknowledge:async()=>true,retry:async()=>true,fail:async()=>true},
+    applicationId:'demo-app',activeKeyId:'k1',getEncryptionKey:()=>Buffer.alloc(32,1),lookupKey:Buffer.alloc(32,2),
+    providerScopes:{email:'smtp-primary'},minIntervalMs:{email:0}});
+  await assert.rejects(queue.enqueue({idempotencyKey:'recovery-1',message}),TypeError);
 });

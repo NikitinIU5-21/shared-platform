@@ -16,6 +16,8 @@ import {createPasswordLogin} from '../packages/auth-core/password-login.js';
 import {createPasswordReset} from '../packages/auth-core/password-reset.js';
 import {createExternalIdentityService} from '../packages/auth-core/external-identities.js';
 import {createProfileService} from '../packages/auth-core/profile.js';
+import {createAccountRecovery} from '../packages/auth-core/account-recovery.js';
+import {createNotificationService} from '../packages/notification-core/index.js';
 import {sessionTokenDigest} from '../packages/auth-core/index.js';
 
 test('PostgreSQL account, provider, invitation, consent and encrypted profile persistence',async()=>{
@@ -116,6 +118,22 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     const results=await Promise.all([verification.confirm(current,vctx),verification.confirm(current,vctx)]);
     assert.equal(results.filter(x=>x.verified).length,1);
     assert.equal((await profiles.findVerifiedContact('email','verify@example.test')).subjectId,created.account.subjectId);
+    assert.deepEqual(await profiles.getVerifiedContact('email','VERIFY@example.test'),{
+      subjectId:created.account.subjectId,contactId:target.contactId,channel:'email',value:'verify@example.test'
+    });
+    const recoveryMessages=[],outboundMessages=[];
+    const notification=createNotificationService({applicationName:'Demo',transports:{email:async m=>{outboundMessages.push(m);return true;}}});
+    const recovery=createAccountRecovery({profileService:profiles,passwordResetService:reset,
+      buildResetUrl:({token})=>'https://app.example.test/reset?token='+encodeURIComponent(token),
+      deliver:async m=>{recoveryMessages.push(m);return notification.deliverPasswordReset(m);}});
+    const unknownRecovery=await recovery.request({channel:'email',contact:'unknown@example.test'});
+    const knownRecovery=await recovery.request({channel:'email',contact:'VERIFY@example.test'});
+    assert.deepEqual(knownRecovery,{requested:true});assert.deepEqual(unknownRecovery,knownRecovery);
+    assert.equal(recoveryMessages.length,1);assert.equal(recoveryMessages[0].destination,'verify@example.test');
+    assert.equal(outboundMessages[0].kind,'password_reset');
+    const resetToken=new URL(recoveryMessages[0].resetUrl).searchParams.get('token');
+    assert.match(resetToken,/^[a-f0-9]{64}$/);
+    assert.deepEqual(await reset.redeem({token:resetToken,newPassword:'Another synthetic recovery passphrase'}),{reset:true});
     assert.equal((await profiles.setContact(created.account.subjectId,'email','verify@example.test',{isPrimary:true})).saved,true);
     assert.ok(await profiles.findVerifiedContact('email','verify@example.test'));
     const exp=await profiles.setContact(created.account.subjectId,'phone','+12025550100');
