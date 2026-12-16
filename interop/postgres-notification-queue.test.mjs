@@ -16,7 +16,7 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
       await pool.query(await readFile(new URL('../database/postgresql/006_notification_queue.sql',import.meta.url),'utf8'));
     const app='queue-it-'+randomUUID(),key=Buffer.alloc(32,0x33),lookup=Buffer.alloc(32,0x44);
     const queue=createNotificationQueue({store:createPostgresNotificationQueueStore(pool),applicationId:app,activeKeyId:'k1',
-      getEncryptionKey:id=>id==='k1'?key:null,lookupKey:lookup,providerScopes:{email:'smtp-primary'},minIntervalMs:{email:1000}});
+      getEncryptionKey:id=>id==='k1'?key:null,lookupKey:lookup,providerScopes:{email:'smtp-primary',webpush:'webpush-primary'},minIntervalMs:{email:1000,webpush:500}});
     const service=createNotificationService({applicationName:'Queue Test',transports:{},locale:'ru'});
     const message=(to,title)=>service.prepare({channel:'email',to,kind:'reminder',data:{title,body:'Тренировка завтра в 10:00'}});
     const first=await queue.enqueue({idempotencyKey:'event-1',message:message('same@example.test','One')});
@@ -44,5 +44,10 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     assert.equal(await queue.fail(retried,{errorCode:'test_terminal'}),true);
     const final=(await pool.query('SELECT status,attempts,last_error_code FROM shared_notification_jobs WHERE application_id=$1 AND job_id=$2',[app,second.jobId])).rows[0];
     assert.deepEqual(final,{status:'failed',attempts:2,last_error_code:'test_terminal'});
+    const pushMessage={channel:'webpush',destination:'b'.repeat(64),subject:'MySportDiary',body:'Workout reminder',kind:'reminder'};
+    const pushJob=await queue.enqueue({idempotencyKey:'webpush-event-1',message:pushMessage});
+    await pool.query('UPDATE shared_notification_jobs SET available_at_ms=0 WHERE application_id=$1 AND job_id=$2',[app,pushJob.jobId]);
+    const pushClaim=await queue.claim();assert.equal(pushClaim.jobId,pushJob.jobId);assert.equal(pushClaim.message.channel,'webpush');
+    assert.equal(pushClaim.message.destination,'b'.repeat(64));assert.equal(await queue.acknowledge(pushClaim),true);
   }finally{await pool.end();}
 });
