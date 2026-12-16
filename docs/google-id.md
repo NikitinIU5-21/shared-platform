@@ -13,7 +13,7 @@ The constructor requires a verifyIdToken callback. This is deliberate: the share
 
 The callback receives the token and the following fixed context:
 - discoveryUrl: Google's OIDC discovery URL;
-- issuer: expected modern issuer https://accounts.google.com;
+- issuers: the accepted values https://accounts.google.com and the documented legacy value accounts.google.com;
 - audience: this adapter's configured client ID;
 - algorithms: RS256 only.
 

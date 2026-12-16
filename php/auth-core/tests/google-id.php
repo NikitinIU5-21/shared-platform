@@ -26,7 +26,7 @@ parse_str($calls[0]['body'],$body);
 googleCheck($calls[0]['url']==='https://oauth2.googleapis.com/token'&&($body['client_secret']??null)==='google-client-secret'&&
     ($body['code_verifier']??null)===$secret&&($body['redirect_uri']??null)==='https://app.example.test/callback');
 googleCheck(($verified[0]['discoveryUrl']??null)==='https://accounts.google.com/.well-known/openid-configuration'&&
-    ($verified[0]['algorithms']??null)===['RS256']);
+    ($verified[0]['algorithms']??null)===['RS256']&&($verified[0]['issuers']??null)===['https://accounts.google.com','accounts.google.com']);
 $badNonce=new GoogleIdProvider('google-client.apps.googleusercontent.com','https://app.example.test/callback',$http,static fn()=>'secret',
     static fn()=>(array_replace($claims,['nonce'=>$state])),5000,static fn()=>$now);
 try{$badNonce->authenticate('code',$secret,$nonce);throw new RuntimeException('Expected nonce mismatch');}

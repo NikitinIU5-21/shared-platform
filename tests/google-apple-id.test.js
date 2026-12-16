@@ -36,7 +36,7 @@ test('Google exchanges code and returns only verified stable subject',async()=>{
   assert.equal(body.get('client_secret'),'google-client-secret');assert.equal(body.get('code_verifier'),secret);
   assert.equal(body.get('redirect_uri'),'https://app.example.test/callback');
   assert.equal(verified[0].context.discoveryUrl,'https://accounts.google.com/.well-known/openid-configuration');
-  assert.deepEqual(verified[0].context.algorithms,['RS256']);
+  assert.deepEqual(verified[0].context.algorithms,['RS256']);assert.deepEqual(verified[0].context.issuers,['https://accounts.google.com','accounts.google.com']);
   assert.equal(JSON.stringify(result).includes('private@example.test'),false);
   assert.equal(JSON.stringify(result).includes('secret-access'),false);
 });
