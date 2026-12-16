@@ -184,7 +184,7 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     }
     public function listContacts(string $applicationId,string $subjectId):array
     {
-        $rows=$this->run("SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a ON a.application_id=c.application_id AND a.subject_id=c.subject_id WHERE c.application_id=? AND c.subject_id=? AND a.status='active' ORDER BY channel,is_primary DESC,created_at",
+        $rows=$this->run("SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a ON a.application_id=c.application_id AND a.subject_id=c.subject_id WHERE c.application_id=? AND c.subject_id=? AND a.status='active' ORDER BY c.channel,c.is_primary DESC,c.created_at",
             [$applicationId,$subjectId])->fetchAll(\PDO::FETCH_ASSOC);
         return array_map([self::class,'contactRow'],$rows);
     }

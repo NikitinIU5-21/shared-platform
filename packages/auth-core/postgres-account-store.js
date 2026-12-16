@@ -197,7 +197,7 @@ export function createPostgresAccountStore(pool) {
       const db = await pool.connect();
       try {
         const r = await db.query(
-          "SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a USING(application_id,subject_id) WHERE c.application_id=$1 AND c.subject_id=$2 AND a.status='active' ORDER BY channel,is_primary DESC,created_at",
+          "SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a USING(application_id,subject_id) WHERE c.application_id=$1 AND c.subject_id=$2 AND a.status='active' ORDER BY c.channel,c.is_primary DESC,c.created_at",
           [applicationId,subjectId]);
         return r.rows.map(x=>({contactId:x.contact_id,subjectId:x.subject_id,channel:x.channel,lookupDigest:x.lookup_digest,envelope:x.contact_envelope,isPrimary:x.is_primary,verifiedAt:x.verified_at===null?null:safeTime(x.verified_at),createdAt:safeTime(x.created_at),updatedAt:safeTime(x.updated_at)}));
       } finally { db.release(); }
