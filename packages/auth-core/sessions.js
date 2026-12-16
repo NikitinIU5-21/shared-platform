@@ -2,7 +2,7 @@ import {createSessionToken, sessionTokenDigest} from './index.js';
 
 const MAX_TTL = 30 * 24 * 60 * 60;
 function id(value) {
-  if (typeof value !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(value)) throw new TypeError('Invalid identifier');
+  if (typeof value !== 'string' || value.length < 1 || value.length > 256 || /[^\x21-\x7e]/.test(value)) throw new TypeError('Invalid identifier');
   return value;
 }
 function timestamp(value) {
