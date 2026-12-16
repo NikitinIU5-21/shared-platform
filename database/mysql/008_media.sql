@@ -1,0 +1,22 @@
+CREATE TABLE shared_media_objects (
+  application_id VARBINARY(256) NOT NULL,
+  object_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  owner_id VARBINARY(256) NOT NULL,
+  mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  size_bytes BIGINT UNSIGNED NOT NULL,
+  width INT UNSIGNED NOT NULL,
+  height INT UNSIGNED NOT NULL,
+  key_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  created_at BIGINT UNSIGNED NOT NULL,
+  status VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'active',
+  PRIMARY KEY (application_id, object_id),
+  KEY shared_media_objects_owner (application_id, owner_id, created_at),
+  CHECK (OCTET_LENGTH(application_id) BETWEEN 1 AND 256),
+  CHECK (object_id REGEXP '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  CHECK (OCTET_LENGTH(owner_id) BETWEEN 1 AND 256),
+  CHECK (mime_type IN ('image/jpeg','image/png','image/webp')),
+  CHECK (size_bytes BETWEEN 1 AND 10485760),
+  CHECK (width BETWEEN 1 AND 20000 AND height BETWEEN 1 AND 20000 AND width * height <= 100000000),
+  CHECK (OCTET_LENGTH(key_id) BETWEEN 1 AND 128),
+  CHECK (status IN ('active','deleting'))
+) ENGINE=InnoDB;
