@@ -5,6 +5,23 @@ export function createPostgresSessionStore(client) {
     async insert(r) {
       await client.query('INSERT INTO shared_auth_sessions (application_id, digest, subject_id, created_at, expires_at) VALUES ($1,$2,$3,$4,$5)', [r.applicationId,r.digest,r.subjectId,r.createdAt,r.expiresAt]);
     },
+    async insertForExternalIdentity(r,provider,providerSubject) {
+      const db=typeof client.connect==='function'?await client.connect():client;
+      const release=db!==client&&typeof db.release==='function';
+      try {
+        await db.query('BEGIN');
+        const account=await db.query('SELECT status FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2 FOR UPDATE',
+          [r.applicationId,r.subjectId]);
+        if(account.rows[0]?.status!=='active'){await db.query('COMMIT');return false;}
+        const identity=await db.query('SELECT subject_id FROM shared_auth_external_identities WHERE application_id=$1 AND provider=$2 AND provider_subject=$3 FOR UPDATE',
+          [r.applicationId,provider,providerSubject]);
+        if(identity.rows[0]?.subject_id!==r.subjectId){await db.query('COMMIT');return false;}
+        await db.query('INSERT INTO shared_auth_sessions (application_id,digest,subject_id,created_at,expires_at) VALUES ($1,$2,$3,$4,$5)',
+          [r.applicationId,r.digest,r.subjectId,r.createdAt,r.expiresAt]);
+        await db.query('COMMIT');return true;
+      } catch(error) { try{await db.query('ROLLBACK');}catch{} throw error; }
+      finally {if(release)db.release();}
+    },
     async find(app,digest) {
       const result = await client.query('SELECT application_id, digest, subject_id, created_at, expires_at FROM shared_auth_sessions WHERE application_id=$1 AND digest=$2', [app,digest]);
       const row = result.rows[0];
