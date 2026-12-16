@@ -1,0 +1,14 @@
+{
+  "name": "nikitiniu5-21/security-core",
+  "description": "Experimental PHP security primitives",
+  "type": "library",
+  "require": {
+    "php": ">=8.2",
+    "ext-openssl": "*"
+  },
+  "autoload": {
+    "psr-4": {
+      "SharedPlatform\\Security\\": "src/"
+    }
+  }
+}
