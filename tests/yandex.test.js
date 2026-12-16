@@ -42,7 +42,7 @@ test('rejects invalid client identity, token and unsafe redirects',async()=>{
   assert.throws(()=>createYandexIdProvider({clientId:'x',redirectUri:'https://app.example.test/cb#fragment',fetchImpl:async()=>{}}));
   assert.throws(()=>createYandexIdProvider({clientId:'x',redirectUri:'http://example.test/cb',fetchImpl:async()=>{}}));
   assert.throws(()=>provider.authorizationUrl({state:'bad',codeChallenge:challenge,codeChallengeMethod:'S256'}));
-  await assert.rejects(provider.authenticate({code:'bad\\n',verifier:secret}));
+  await assert.rejects(provider.authenticate({code:'bad\n',verifier:secret}));
 });
 test('rejects HTTP errors, malformed payload and redirects',async()=>{
   const failing=createYandexIdProvider({clientId:'client-123',redirectUri:'https://app.example.test/callback',fetchImpl:async()=>response(503,{})});
