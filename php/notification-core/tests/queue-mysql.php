@@ -16,7 +16,7 @@ $pdo=new PDO($dsn,getenv('TEST_MYSQL_USER'),getenv('TEST_MYSQL_PASSWORD'),[PDO::
 $exists=$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_notification_jobs'")->fetchColumn();
 if((int)$exists===0)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/006_notification_queue.sql'));
 $app='queue-it-'.bin2hex(random_bytes(8));$key=str_repeat("\x33",32);$lookup=str_repeat("\x44",32);
-$queue=new NotificationQueue(new PdoNotificationQueueStore($pdo),$app,'key-1',static fn($id)=>$id==='key-1'?$key:null,$lookup,['email'=>'smtp-primary'],['email'=>500]);
+$queue=new NotificationQueue(new PdoNotificationQueueStore($pdo),$app,'key-1',static fn($id)=>$id==='key-1'?$key:null,$lookup,['email'=>'smtp-primary','webpush'=>'webpush-primary'],['email'=>500,'webpush'=>500]);
 $service=new NotificationService('Queue Test',[],'ru');
 $message=static fn(string $to,string $title)=>$service->prepare(['channel'=>'email','to'=>$to,'kind'=>'reminder','data'=>['title'=>$title,'body'=>'Завтра тренировка в 10:00']]);
 $first=$queue->enqueue(['idempotencyKey'=>'event-1','message'=>$message('same@example.test','One')]);
@@ -41,4 +41,10 @@ $claim2again=$queue->claim();mysqlQueueCheck($claim2again['jobId']===$second['jo
 mysqlQueueCheck($queue->fail($claim2again,'test_terminal'));
 $q2=$pdo->prepare('SELECT status,attempts,last_error_code FROM shared_notification_jobs WHERE application_id=? AND job_id=?');$q2->execute([$app,$second['jobId']]);$final=$q2->fetch(PDO::FETCH_ASSOC);
 mysqlQueueCheck($final['status']==='failed'&&(int)$final['attempts']===2&&$final['last_error_code']==='test_terminal');
+$pushRef=str_repeat('b',64);
+$pushMessage=['channel'=>'webpush','destination'=>$pushRef,'subject'=>'MySportDiary','body'=>'Workout reminder','kind'=>'reminder'];
+$push=$queue->enqueue(['idempotencyKey'=>'webpush-event-1','message'=>$pushMessage]);
+$pushClaim=$queue->claim();
+mysqlQueueCheck($pushClaim['jobId']===$push['jobId']&&$pushClaim['message']['channel']==='webpush'&&$pushClaim['message']['destination']===$pushRef);
+mysqlQueueCheck($queue->acknowledge($pushClaim));
 echo "MySQL notification queue integration passed\n";
