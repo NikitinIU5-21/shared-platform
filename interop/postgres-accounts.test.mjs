@@ -27,7 +27,8 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     const sessionSql=await readFile(new URL('../database/postgresql/001_sessions.sql',import.meta.url),'utf8');
     const accountSql=await readFile(new URL('../database/postgresql/002_accounts_profiles.sql',import.meta.url),'utf8');
     await pool.query(sessionSql);
-    await pool.query(accountSql);
+    const accountTable=await pool.query("SELECT to_regclass('public.shared_auth_accounts') IS NOT NULL AS present");
+    if(!accountTable.rows[0].present)await pool.query(accountSql);
     const store=createPostgresAccountStore(pool),sessionStore=createPostgresSessionStore(pool);
     const app='it-'+randomUUID(),login='teacher'+randomBytes(3).toString('hex');
     const registration=createAccountRegistration({store,applicationId:app,policy:{mode:'open',allowAdminCreation:true}});

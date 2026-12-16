@@ -5,6 +5,7 @@ import {sessionTokenDigest} from '@nikitiniu5-21/auth-core';
 function fixture() {
   let time = 1700000000;
   const records = new Map();
+  const statuses = new Map();
   const key = (app,digest) => JSON.stringify([app,digest]);
   const store = {
     async insert(record) {
@@ -12,11 +13,11 @@ function fixture() {
       if (records.has(k)) throw Error('Duplicate');
       records.set(k,{...record});
     },
-    async find(app,digest) { return records.get(key(app,digest)) ?? null; },
+    async find(app,digest) { const record=records.get(key(app,digest)); return record?{...record,accountStatus:statuses.get(key(app,record.subjectId))??'active'}:null; },
     async revoke(app,digest) { records.delete(key(app,digest)); }
   };
   const make = applicationId => createSessionService({store,applicationId,ttlSeconds:60,now:()=>time});
-  return {service:make('app-a'),other:make('app-b'),records,advance:n=>{time+=n;}};
+  return {service:make('app-a'),other:make('app-b'),records,statuses,setStatus:(app,subject,status)=>statuses.set(key(app,subject),status),advance:n=>{time+=n;}};
 }
 test('session stores digest only, returns verified subject',async()=>{
   const {service,records}=fixture();
@@ -25,6 +26,11 @@ test('session stores digest only, returns verified subject',async()=>{
   assert.equal(record.digest,sessionTokenDigest(token));
   assert.equal(Object.values(record).includes(token),false);
   assert.deepEqual(await service.verify(token),{subjectId:'user-1',expiresAt});
+});
+test('inactive account sessions stop verifying immediately',async()=>{
+  const {service,setStatus}=fixture();const {token}=await service.issue('user');
+  setStatus('app-a','user','disabled');assert.equal(await service.verify(token),null);
+  setStatus('app-a','user','active');assert.ok(await service.verify(token));
 });
 test('session expires exactly at expiry boundary',async()=>{
   const {service,advance}=fixture();

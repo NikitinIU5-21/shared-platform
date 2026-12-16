@@ -78,7 +78,7 @@ final class SessionService
         if ($digest === null) { return null; }
         $record = $this->store->find($this->applicationId, $digest);
         $now = $this->now();
-        if ($record === null || isset($record['revokedAt']) ||
+        if ($record === null || ($record['accountStatus'] ?? null) !== 'active' || isset($record['revokedAt']) ||
             ($record['applicationId'] ?? null) !== $this->applicationId ||
             ($record['digest'] ?? null) !== $digest) { return null; }
         $created = $record['createdAt'] ?? null;

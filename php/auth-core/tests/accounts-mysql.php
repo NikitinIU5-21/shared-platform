@@ -38,7 +38,8 @@ if(!$dsn)throw new RuntimeException('TEST_MYSQL_DSN required');
 $connect=static fn()=>new PDO($dsn,getenv('TEST_MYSQL_USER'),getenv('TEST_MYSQL_PASSWORD'),
     [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
 $pdo=$connect();
-$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/002_accounts_profiles.sql'));
+$accountExists=(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_accounts'")->fetchColumn()>0;
+if(!$accountExists)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/002_accounts_profiles.sql'));
 $store=new PdoAccountStore($pdo);
 $sessionStore=new PdoSessionStore($pdo);
 $app='it-'.bin2hex(random_bytes(8));
