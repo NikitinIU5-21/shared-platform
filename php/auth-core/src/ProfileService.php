@@ -79,7 +79,7 @@ final class ProfileService
             if(!preg_match('/\A\+[1-9][0-9]{7,14}\z/D',$v))throw new \InvalidArgumentException('Phone must use E.164 format');
             return $v;
         }
-        if(!preg_match('/\A[A-Za-z0-9_.@+-]{2,256}\z/D',$v))throw new \\InvalidArgumentException('Invalid messenger identifier');
+        if(!preg_match('/\A[A-Za-z0-9_.@+-]{2,256}\z/D',$v))throw new \InvalidArgumentException('Invalid messenger identifier');
         return strtolower($v);
     }
     private function digest(string $channel,string $value):string
