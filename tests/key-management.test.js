@@ -52,5 +52,5 @@ test('rotation rejects wrong context and unavailable historical keys',()=>{
 test('security envelope IDs and associated-data fields match the portable ASCII contract',()=>{
   assert.throws(()=>encryptBytes(Buffer.from('x'),{key:oldKey,keyId:'key with spaces',context}));
   assert.throws(()=>encryptBytes(Buffer.from('x'),{key:oldKey,keyId:'key-v1',context:{...context,ownerId:'пользователь'}}));
-  assert.throws(()=>encryptBytes(Buffer.from('x'),{key:oldKey,keyId:'key-v1',context:{...context,objectId:'bad\\nvalue'}}));
+  assert.throws(()=>encryptBytes(Buffer.from('x'),{key:oldKey,keyId:'key-v1',context:{...context,objectId:'bad'+String.fromCharCode(10)+'value'}}));
 });

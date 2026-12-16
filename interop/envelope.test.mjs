@@ -59,4 +59,5 @@ test('Node and PHP enforce the same ASCII key ID and associated-data rules',()=>
     assert.throws(()=>encryptBytes(Buffer.from('x'),{key,keyId:'test-key',context:{...opts.context,ownerId:'пользователь'}}));
     call({operation:'encrypt',keyId:'bad key'},true);
     call({operation:'encrypt',context:{...opts.context,ownerId:'пользователь'}},true);
+    call({operation:'encrypt',context:{...opts.context,ownerId:'bad\\nvalue'}},true);
 });

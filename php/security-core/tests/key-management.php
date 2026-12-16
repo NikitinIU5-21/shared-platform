@@ -19,9 +19,20 @@ keyCheck($rotated['rotated']===true&&$rotated['envelope']['keyId']==='key-v2');
 keyCheck(Envelope::decrypt($rotated['envelope'],$new,'key-v2',$context)===$plain);
 $again=EnvelopeRotation::rotate($rotated['envelope'],$provider,$context);
 keyCheck($again['rotated']===false&&$again['envelope']===$rotated['envelope']);
-try{EnvelopeRotation::rotate($oldEnvelope,$provider,['applicationId'=>'demo-app','ownerId'=>'other','objectId'=>'profile']);throw new RuntimeException('Wrong context accepted');}catch(InvalidArgumentException|RuntimeException $e){}
-try{new KeyProvider('missing',static fn(string $id)=>null);throw new RuntimeException('Missing key accepted');}catch(RuntimeException $e){}
-try{new KeyProvider('bad key',static fn(string $id)=>$old);throw new RuntimeException('Invalid key ID accepted');}catch(InvalidArgumentException $e){}
-try{Envelope::encrypt('x',$old,'bad key',$context);throw new RuntimeException('Invalid envelope key ID accepted');}catch(InvalidArgumentException $e){}
-try{Envelope::encrypt('x',$old,'key-v1',['applicationId'=>'demo','ownerId'=>"bad\nvalue",'objectId'=>'profile']);throw new RuntimeException('Invalid AAD accepted');}catch(InvalidArgumentException $e){}
+$wrongContextRejected=false;
+try{EnvelopeRotation::rotate($oldEnvelope,$provider,['applicationId'=>'demo-app','ownerId'=>'other','objectId'=>'profile']);}catch(Throwable){$wrongContextRejected=true;}
+keyCheck($wrongContextRejected);
+$missing=new KeyProvider('key-v2',static fn(string $id)=>$id==='key-v2'?$new:null);
+$missingRejected=false;
+try{EnvelopeRotation::rotate($oldEnvelope,$missing,$context);}catch(RuntimeException){$missingRejected=true;}
+keyCheck($missingRejected);
+$invalidIdRejected=false;
+try{new KeyProvider('bad key',static fn(string $id)=>$old);}catch(InvalidArgumentException){$invalidIdRejected=true;}
+keyCheck($invalidIdRejected);
+$badEnvelopeIdRejected=false;
+try{Envelope::encrypt('x',$old,'bad key',$context);}catch(InvalidArgumentException){$badEnvelopeIdRejected=true;}
+keyCheck($badEnvelopeIdRejected);
+$badContextRejected=false;
+try{Envelope::encrypt('x',$old,'key-v1',['applicationId'=>'demo','ownerId'=>"bad\nvalue",'objectId'=>'profile']);}catch(InvalidArgumentException){$badContextRejected=true;}
+keyCheck($badContextRejected);
 echo "PHP key management tests passed\n";
