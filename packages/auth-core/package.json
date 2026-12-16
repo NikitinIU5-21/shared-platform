@@ -11,7 +11,8 @@
     "./password-login": "./password-login.js",
     "./password-reset": "./password-reset.js",
     "./oauth-attempts": "./oauth-attempts.js",
-    "./yandex": "./yandex.js"
+    "./yandex": "./yandex.js",
+    "./vk-id": "./vk-id.js"
   },
   "engines": {
     "node": ">=22"
