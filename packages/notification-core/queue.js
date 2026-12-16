@@ -1,6 +1,6 @@
 import {createHmac,randomBytes} from 'node:crypto';
 import {encryptBytes,decryptBytes} from '@nikitiniu5-21/security-core';
-const channels=new Set(['email','phone','telegram','max']);
+const channels=new Set(['email','phone','telegram','max','webpush']);
 const kinds=new Set(['password_changed','reminder','system']);
 const ascii=v=>typeof v==='string'&&v.length>0&&v.length<=256&&!/[^\x21-\x7e]/.test(v);
 function plain(v,max,multi=false){return typeof v==='string'&&v.trim()!==''&&Buffer.byteLength(v)<=max&&Buffer.from(v).toString('utf8')===v&&!(multi?/[\x00-\x09\x0b-\x1f\x7f]/:/[\x00-\x1f\x7f]/).test(v);}
@@ -8,6 +8,7 @@ function validDestination(channel,v){
   if(!plain(v,254))return false;
   if(channel==='email')return /^[\x21-\x7e]+@[\x21-\x7e]+\.[\x21-\x7e]+$/.test(v)&&v.split('@').length===2&&!/\s/.test(v);
   if(channel==='phone')return /^\+[1-9][0-9]{7,14}$/.test(v);
+  if(channel==='webpush')return /^[a-f0-9]{64}$/.test(v);
   return /^[1-9][0-9]{0,15}$/.test(v)&&!/[^0-9]/.test(v)&&Number(v)<=4503599627370495;
 }
 function validateMessage(m){
@@ -18,7 +19,7 @@ function validateMessage(m){
 }
 function digest(key,parts){return createHmac('sha256',key).update(parts.join('\0')).digest('hex');}
 function safeCode(v){if(typeof v!=='string'||!/^[a-z0-9_]{1,64}$/.test(v))throw new TypeError('Invalid notification error code');return v;}
-export function createNotificationQueue({store,applicationId,activeKeyId,getEncryptionKey,lookupKey,providerScopes,minIntervalMs={email:0,phone:1000,telegram:1000,max:500},maxAttempts=5}){
+export function createNotificationQueue({store,applicationId,activeKeyId,getEncryptionKey,lookupKey,providerScopes,minIntervalMs={email:0,phone:1000,telegram:1000,max:500,webpush:500},maxAttempts=5}){
   if(!store||!['enqueue','claim','acknowledge','retry','fail'].every(k=>typeof store[k]==='function')||!ascii(applicationId)||!ascii(activeKeyId)||
     typeof getEncryptionKey!=='function'||!Buffer.isBuffer(lookupKey)||lookupKey.length!==32||!providerScopes||typeof providerScopes!=='object'||
     !Number.isInteger(maxAttempts)||maxAttempts<1||maxAttempts>10)throw new TypeError('Invalid notification queue configuration');

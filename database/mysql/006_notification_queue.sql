@@ -21,7 +21,7 @@ CREATE TABLE shared_notification_jobs (
  UNIQUE KEY shared_notification_idempotency (application_id,idempotency_digest),
  KEY shared_notification_jobs_claim (application_id,status,available_at_ms,created_at_ms),
  KEY shared_notification_jobs_lease (application_id,status,lease_until_ms),
- CHECK (channel IN ('email','phone','telegram','max')),
+ CHECK (channel IN ('email','phone','telegram','max','webpush')),
  CHECK (kind IN ('password_changed','reminder','system')),
  CHECK (status IN ('queued','processing','retry','sent','failed')),
  CHECK (min_interval_ms BETWEEN 0 AND 60000),

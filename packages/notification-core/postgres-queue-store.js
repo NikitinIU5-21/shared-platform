@@ -1,7 +1,7 @@
 import {randomBytes} from 'node:crypto';
 const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const id=v=>typeof v==='string'&&v.length>0&&v.length<=256&&!/[^\x21-\x7e]/.test(v);
-const channels=new Set(['email','phone','telegram','max']),kinds=new Set(['password_changed','reminder','system']);
+const channels=new Set(['email','phone','telegram','max','webpush']),kinds=new Set(['password_changed','reminder','system']);
 export function createPostgresNotificationQueueStore(pool){
   if(!pool||typeof pool.connect!=='function')throw new TypeError('Invalid PostgreSQL notification queue pool');
   async function tx(fn){const db=await pool.connect();try{await db.query('BEGIN');const r=await fn(db);await db.query('COMMIT');return r;}catch(e){try{await db.query('ROLLBACK');}catch{}throw e;}finally{db.release();}}

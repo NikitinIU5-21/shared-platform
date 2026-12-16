@@ -5,7 +5,7 @@ final class NotificationWorker
 {
     public function __construct(private NotificationQueue $queue,array $transports)
     {
-        foreach($transports as $channel=>$send)if(!in_array($channel,['email','phone','telegram','max'],true)||!$send instanceof \Closure)
+        foreach($transports as $channel=>$send)if(!in_array($channel,['email','phone','telegram','max','webpush'],true)||!$send instanceof \Closure)
             throw new \InvalidArgumentException('Invalid notification worker transport');
         $this->transports=$transports;
     }
