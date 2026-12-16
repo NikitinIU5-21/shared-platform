@@ -17,7 +17,8 @@
 - [x] key-provider contract and single-envelope key rotation (Node.js/PHP, cross-language tests);
 - [ ] application-specific secret-manager adapters, bounded batch rotation and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
-- HTTP middleware, CSRF, rate limiting, audit events;
+- [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
+- [ ] framework-specific HTTP middleware and application-owned durable rate-limit/audit adapters;
 - account export/deletion and retention workflows;
 - transaction/race-condition review and independent security audit.
 

@@ -6,7 +6,11 @@
   "exports": {
     ".": "./index.js",
     "./key-provider": "./key-provider.js",
-    "./rotation": "./rotation.js"
+    "./rotation": "./rotation.js",
+    "./csrf": "./csrf.js",
+    "./origin": "./origin.js",
+    "./rate-limit": "./rate-limit.js",
+    "./audit": "./audit.js"
   },
   "engines": {
     "node": ">=22"

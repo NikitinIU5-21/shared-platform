@@ -6,7 +6,7 @@
 
 | Пакет / компонент | Реализовано | Ограничения |
 |---|---|---|
-| security-core | AES-256-GCM, контекстная привязка шифротекста, key-provider contract и ротация отдельных envelope | Секреты и пакетная ротация задаются приложением; см. docs/key-management.md |
+| security-core | AES-256-GCM, key-provider/rotation, CSRF tokens, Origin checks, rate-limit and audit primitives | HTTP middleware and atomic storage adapters remain application-owned; see docs/request-security.md |
 | auth-core | Пароли, регистрации, сессии, OAuth adapters, подтверждённые контакты и восстановление через verified email/phone | HTTP endpoints, CSRF, rate limits и provider credentials остаются в приложении |
 | account stores | PostgreSQL для Node.js; MySQL/PDO для PHP | Требуют отдельного применения SQL-миграций |
 | profile | Опциональные поля ФИО/дата рождения и контакты email/phone/Telegram/MAX в AES-256-GCM envelope; HMAC lookup; поиск подтверждённого контакта | Публичные HTTP endpoints и rate limits остаются в приложении |
@@ -43,4 +43,4 @@ npm test
 
 ## Перед production
 
-Нужны: пакетная ротация записей в приложениях, backup/restore drills для каждого приложения, проверка контактов в HTTP-слое, CSRF/rate limiting, аудит безопасности, экспорт/удаление данных и сроки хранения. Контракт key provider и ротация одного envelope реализованы в Security Core; это не заменяет secret manager или резервное восстановление. Приложения владеют бизнес-логикой, БД, ключами, провайдерскими credentials и UI.
+Нужны: пакетная ротация записей в приложениях, backup/restore drills, подключение framework-specific middleware и durable rate-limit/audit stores в каждом приложении, экспорт/удаление данных и сроки хранения. Request-security primitives and storage contracts are available; see docs/request-security.md. Контракт key provider и ротация одного envelope реализованы в Security Core; это не заменяет secret manager или резервное восстановление. Приложения владеют бизнес-логикой, БД, ключами, провайдерскими credentials и UI.
