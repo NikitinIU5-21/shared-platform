@@ -2,7 +2,7 @@ CREATE TABLE shared_notification_jobs (
  application_id varchar(256) COLLATE "C" NOT NULL,
  job_id varchar(64) COLLATE "C" NOT NULL,
  idempotency_digest varchar(64) COLLATE "C" NOT NULL,
- channel varchar(16) COLLATE "C" NOT NULL CHECK (channel IN ('email','phone','telegram','max')),
+ channel varchar(16) COLLATE "C" NOT NULL CHECK (channel IN ('email','phone','telegram','max','webpush')),
  kind varchar(32) COLLATE "C" NOT NULL CHECK (kind IN ('password_changed','reminder','system')),
  rate_key varchar(64) COLLATE "C" NOT NULL,
  min_interval_ms integer NOT NULL CHECK (min_interval_ms BETWEEN 0 AND 60000),
