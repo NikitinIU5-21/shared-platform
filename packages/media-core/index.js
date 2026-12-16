@@ -47,14 +47,14 @@ export function createMediaService({applicationId,objectStore,metadataStore,keyP
     const sourceMimeType=sniffImage(bytes);
     const processed=validateProcessed(await processImage({bytes:Buffer.from(bytes),sourceMimeType,maxOutputBytes,maxDimension,maxPixels,stripMetadata:true}),
       {maxOutputBytes,maxDimension,maxPixels});
-    const objectId=randomUUID(),createdAt=clock(),active=keyProvider.getActiveKey();
+    const objectId=randomUUID(),createdAt=clock(),sizeBytes=processed.bytes.length,active=keyProvider.getActiveKey();
     if(!active||!validId(active.keyId)||!Buffer.isBuffer(active.key)||active.key.length!==32)throw new Error('Active media key unavailable');
     let envelope;
     try{envelope=encryptBytes(processed.bytes,{key:active.key,keyId:active.keyId,context:context(ownerId,objectId)});}
     finally{active.key.fill(0);processed.bytes.fill(0);}
     const stored=await objectStore.put({applicationId,objectId,envelope});
     if(stored!==true)throw new Error('Private media object was not stored');
-    const metadata={applicationId,objectId,ownerId,mimeType:processed.mimeType,sizeBytes:envelope.data.length,
+    const metadata={applicationId,objectId,ownerId,mimeType:processed.mimeType,sizeBytes,
       width:processed.width,height:processed.height,keyId:envelope.keyId,createdAt,status:'active'};
     try{
       if(await metadataStore.insert(metadata)!==true)throw new Error('Media metadata was not stored');
@@ -69,11 +69,14 @@ export function createMediaService({applicationId,objectStore,metadataStore,keyP
     if(!metadata||metadata.status!=='active')return null;
     const envelope=await objectStore.get({applicationId,objectId});
     if(!envelope)throw new Error('Private media object is missing');
+    if(envelope.keyId!==metadata.keyId||!FORMATS.has(metadata.mimeType)||!Number.isSafeInteger(metadata.sizeBytes)||metadata.sizeBytes<1||
+      !Number.isSafeInteger(metadata.width)||metadata.width<1||metadata.width>maxDimension||!Number.isSafeInteger(metadata.height)||metadata.height<1||metadata.height>maxDimension||metadata.width*metadata.height>maxPixels)
+      throw new Error('Stored media metadata is invalid');
     const key=keyProvider.getKey(envelope.keyId);
     let bytes;
     try{bytes=decryptBytes(envelope,{key,keyId:envelope.keyId,context:context(metadata.ownerId,objectId)});}
     finally{key.fill(0);}
-    if(bytes.length>maxOutputBytes||sniffImage(bytes)!==metadata.mimeType){bytes.fill(0);throw new Error('Stored media integrity check failed');}
+    if(bytes.length!==metadata.sizeBytes||bytes.length>maxOutputBytes||sniffImage(bytes)!==metadata.mimeType){bytes.fill(0);throw new Error('Stored media integrity check failed');}
     return {objectId,mimeType:metadata.mimeType,width:metadata.width,height:metadata.height,bytes};
   }
   async function remove({actorId,objectId}={}){

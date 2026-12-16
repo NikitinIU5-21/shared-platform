@@ -65,12 +65,12 @@ final class MediaService
             self::sniffImage($out)!==$mime||($processed['reencoded']??null)!==true||($processed['metadataRemoved']??null)!==true||
             !is_int($width)||$width<1||$width>$this->maxDimension||!is_int($height)||$height<1||$height>$this->maxDimension||
             $width*$height>$this->maxPixels)throw new \InvalidArgumentException('Image processor returned an unsafe result');
-        $objectId=self::uuid();$createdAt=$this->now();$active=$this->keys->activeKey();
+        $objectId=self::uuid();$createdAt=$this->now();$sizeBytes=strlen($out);$active=$this->keys->activeKey();
         try{$envelope=Envelope::encrypt($out,$active['key'],$active['keyId'],$this->context($ownerId,$objectId));}
         finally{if(isset($active['key']))unset($active['key']);}
         if(!$this->objects->put($this->applicationId,$objectId,$envelope))throw new \RuntimeException('Private media object was not stored');
         $record=['applicationId'=>$this->applicationId,'objectId'=>$objectId,'ownerId'=>$ownerId,'mimeType'=>$mime,
-            'sizeBytes'=>strlen($envelope['data']),'width'=>$width,'height'=>$height,'keyId'=>$envelope['keyId'],
+            'sizeBytes'=>$sizeBytes,'width'=>$width,'height'=>$height,'keyId'=>$envelope['keyId'],
             'createdAt'=>$createdAt,'status'=>'active'];
         try{if(!$this->metadata->insert($record))throw new \RuntimeException('Media metadata was not stored');}
         catch(\Throwable $e){try{$this->objects->delete($this->applicationId,$objectId);}catch(\Throwable){}throw $e;}
@@ -82,10 +82,14 @@ final class MediaService
         if($r===null||$r['status']!=='active')return null;
         $envelope=$this->objects->get($this->applicationId,$objectId);
         if($envelope===null)throw new \RuntimeException('Private media object is missing');
+        if(($envelope['keyId']??null)!==($r['keyId']??null)||!in_array($r['mimeType']??null,self::FORMATS,true)||
+            !is_int($r['sizeBytes']??null)||$r['sizeBytes']<1||!is_int($r['width']??null)||$r['width']<1||$r['width']>$this->maxDimension||
+            !is_int($r['height']??null)||$r['height']<1||$r['height']>$this->maxDimension||$r['width']*$r['height']>$this->maxPixels)
+            throw new \RuntimeException('Stored media metadata is invalid');
         $key=$this->keys->getKey($envelope['keyId']??'');
         try{$bytes=Envelope::decrypt($envelope,$key,$envelope['keyId'],$this->context($r['ownerId'],$objectId));}
         finally{unset($key);}
-        if(strlen($bytes)>$this->maxOutputBytes||self::sniffImage($bytes)!==$r['mimeType'])throw new \RuntimeException('Stored media integrity check failed');
+        if(strlen($bytes)!==$r['sizeBytes']||strlen($bytes)>$this->maxOutputBytes||self::sniffImage($bytes)!==$r['mimeType'])throw new \RuntimeException('Stored media integrity check failed');
         return ['objectId'=>$objectId,'mimeType'=>$r['mimeType'],'width'=>$r['width'],'height'=>$r['height'],'bytes'=>$bytes];
     }
     public function delete(mixed $actorId,mixed $objectId):bool
