@@ -24,7 +24,7 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
     public function enqueue(array $c):array
     {
         if(!is_string($c['applicationId']??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$c['jobId']??'')||
-            !preg_match('/\A[a-f0-9]{64}\z/D',$c['idempotencyDigest']??'')||!in_array($c['channel']??null,['email','phone','telegram','max'],true)||
+            !preg_match('/\A[a-f0-9]{64}\z/D',$c['idempotencyDigest']??'')||!in_array($c['channel']??null,['email','phone','telegram','max','webpush'],true)||
             !in_array($c['kind']??null,['password_changed','reminder','system'],true)||!preg_match('/\A[a-f0-9]{64}\z/D',$c['rateKey']??'')||
             !is_int($c['minIntervalMs']??null)||$c['minIntervalMs']<0||$c['minIntervalMs']>60000||
             !is_int($c['maxAttempts']??null)||$c['maxAttempts']<1||$c['maxAttempts']>10||!is_array($c['envelope']))throw new \InvalidArgumentException('Invalid notification queue job');
