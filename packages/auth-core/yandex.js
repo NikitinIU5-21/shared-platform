@@ -32,7 +32,7 @@ export function createYandexIdProvider({clientId,redirectUri,fetchImpl=globalThi
       return url.toString();
     },
     async authenticate({code,verifier}={}){
-      if(typeof code!=='string'||code.length<1||code.length>2048||/[^\\x21-\\x7e]/.test(code)||!validSecret(verifier))throw new TypeError('Invalid authorization response');
+      if(typeof code!=='string'||code.length<1||code.length>2048||/[^\x21-\x7e]/.test(code)||!validSecret(verifier))throw new TypeError('Invalid authorization response');
       const tokenBody=new URLSearchParams({grant_type:'authorization_code',code,client_id:clientId,code_verifier:verifier});
       const token=await request(TOKEN_ENDPOINT,{method:'POST',headers:{accept:'application/json','content-type':'application/x-www-form-urlencoded'},body:tokenBody.toString()});
       if(!token||typeof token.access_token!=='string'||token.access_token.length<1||token.access_token.length>8192||
@@ -41,7 +41,7 @@ export function createYandexIdProvider({clientId,redirectUri,fetchImpl=globalThi
       const infoUrl=new URL(USERINFO_ENDPOINT);infoUrl.searchParams.set('format','json');
       const profile=await request(infoUrl.toString(),{method:'GET',headers:{accept:'application/json',authorization:'OAuth '+token.access_token}});
       if(!profile||profile.client_id!==clientId||typeof profile.id!=='string'||!/^[0-9]{1,64}$/.test(profile.id)||
-        typeof profile.login!=='string'||profile.login.length<1||profile.login.length>256||/[\\x00-\\x1f\\x7f]/.test(profile.login))throw new Error('Yandex identity response invalid');
+        typeof profile.login!=='string'||profile.login.length<1||profile.login.length>256||/[\x00-\x1f\x7f]/.test(profile.login))throw new Error('Yandex identity response invalid');
       // Deliberately discard OAuth access/refresh tokens and unrequested personal data.
       return {provider:'yandex',subject:profile.id,username:profile.login};
     }
