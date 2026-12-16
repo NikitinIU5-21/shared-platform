@@ -24,7 +24,7 @@ requestSecurityCheck(!$csrf->verify($token.'x','session-1'));
 requestSecurityCheck($csrf->verifyDoubleSubmit($token,$token,'session-1'));
 requestSecurityCheck(!$csrf->verifyDoubleSubmit($token,$token.'x','session-1'));
 requestSecurityCheck(!(new CsrfProtection('app-b',$key,60,static fn():int=>$now))->verify($token,'session-1'));
-$now+=61;requestSecurityCheck(!$csrf->verify($token,'session-1'));
+$now+=60;requestSecurityCheck(!$csrf->verify($token,'session-1'));
 requestSecurityReject(fn()=>new CsrfProtection('app',str_repeat('x',16)));
 $allowed=['https://app.example.test','https://admin.example.test'];
 requestSecurityCheck(RequestOrigin::allows('POST','https://app.example.test',$allowed));
@@ -58,6 +58,7 @@ requestSecurityCheck($eventId===$event['eventId']&&$event['applicationId']==='ap
 requestSecurityCheck(!isset($event['password'])&&!isset($event['email'])&&!isset($event['ip']));
 requestSecurityReject(fn()=>$audit->record(['action'=>'auth.login','outcome'=>'failure','password'=>'secret']));
 requestSecurityReject(fn()=>$audit->record(['action'=>'auth.login','outcome'=>'failure','email'=>'person@example.test']));
+requestSecurityReject(fn()=>$audit->record(['action'=>'auth.login','outcome'=>'failure','actorId'=>'person@example.test']));
 requestSecurityReject(fn()=>$audit->record(['action'=>'auth.login','outcome'=>'failure','route'=>'/api/login?token=secret']));
 $failing=new class implements AuditStore{public function append(array $event):bool{return false;}};
 requestSecurityReject(fn()=>(new AuditLogger($failing,'app-a'))->record(['action'=>'auth.logout','outcome'=>'success']));

@@ -16,7 +16,7 @@ test('CSRF tokens are bound to app and session, expire, and use double-submit va
   assert.equal(verifyCsrfRequest({csrfProtection:csrf,cookieToken:token,headerToken:token+'x',sessionId:'session-1'}),false);
   const changed=token.slice(0,-1)+(token.endsWith('0')?'1':'0');
   assert.equal(csrf.verify(changed,'session-1'),false);
-  now+=61;assert.equal(csrf.verify(token,'session-1'),false);
+  now+=60;assert.equal(csrf.verify(token,'session-1'),false);
   assert.throws(()=>csrf.issue('bad session'));
   assert.throws(()=>createCsrfProtection({applicationId:'app',key:Buffer.alloc(16)}));
 });
@@ -53,6 +53,7 @@ test('audit logger stores allowlisted metadata only and rejects accidental secre
   assert.equal('password' in events[0],false);assert.equal('email' in events[0],false);assert.equal('ip' in events[0],false);
   await assert.rejects(logger.record({action:'auth.login',outcome:'failure',password:'secret'}),TypeError);
   await assert.rejects(logger.record({action:'auth.login',outcome:'failure',email:'person@example.test'}),TypeError);
+  await assert.rejects(logger.record({action:'auth.login',outcome:'failure',actorId:'person@example.test'}),TypeError);
   await assert.rejects(logger.record({action:'auth.login',outcome:'failure',route:'/api/login?token=secret'}),TypeError);
   const failing=createAuditLogger({applicationId:'app-a',store:{async append(){return false;}}});
   await assert.rejects(failing.record({action:'auth.logout',outcome:'success'}),/not stored/);

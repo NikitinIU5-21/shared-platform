@@ -12,7 +12,7 @@ export function createCsrfProtection({applicationId,key,ttlSeconds=900,now=()=>M
     const parts=token.split('.');
     if(parts.length!==4||parts[0]!=='v1'||!/^(0|[1-9][0-9]{0,15})$/.test(parts[1])||!/^[a-f0-9]{64}$/.test(parts[2])||!/^[a-f0-9]{64}$/.test(parts[3]))return false;
     const issuedAt=Number(parts[1]);if(!Number.isSafeInteger(issuedAt)||String(issuedAt)!==parts[1])return false;
-    const time=clock();if(issuedAt>time||time-issuedAt>ttlSeconds)return false;
+    const time=clock();if(issuedAt>time||time-issuedAt>=ttlSeconds)return false;
     return timingSafeEqual(Buffer.from(signature(sessionId,issuedAt,parts[2]),'hex'),Buffer.from(parts[3],'hex'));
   }
   return Object.freeze({

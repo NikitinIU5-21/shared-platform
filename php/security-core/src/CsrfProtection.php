@@ -27,7 +27,7 @@ final class CsrfProtection
         $parsed=filter_var($parts[1],FILTER_VALIDATE_INT);
         if($parsed===false||(string)$parsed!==$parts[1])return false;
         $issuedAt=(int)$parsed;$time=$this->now();
-        if($issuedAt>$time||$time-$issuedAt>$this->ttlSeconds)return false;
+        if($issuedAt>$time||$time-$issuedAt>=$this->ttlSeconds)return false;
         return hash_equals($this->signature($sessionId,$issuedAt,$parts[2]),$parts[3]);
     }
     public function verifyDoubleSubmit(mixed $cookieToken,mixed $headerToken,mixed $sessionId):bool
