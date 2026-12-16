@@ -40,10 +40,9 @@ export function createYandexIdProvider({clientId,redirectUri,fetchImpl=globalThi
         !Number.isSafeInteger(token.expires_in)||token.expires_in<=0)throw new Error('Yandex token response invalid');
       const infoUrl=new URL(USERINFO_ENDPOINT);infoUrl.searchParams.set('format','json');
       const profile=await request(infoUrl.toString(),{method:'GET',headers:{accept:'application/json',authorization:'OAuth '+token.access_token}});
-      if(!profile||profile.client_id!==clientId||typeof profile.id!=='string'||!/^[0-9]{1,64}$/.test(profile.id)||
-        typeof profile.login!=='string'||profile.login.length<1||profile.login.length>256||/[\x00-\x1f\x7f]/.test(profile.login))throw new Error('Yandex identity response invalid');
+      if(!profile||profile.client_id!==clientId||typeof profile.psuid!=='string'||profile.psuid.length<1||profile.psuid.length>256||/[\x00-\x20\x7f]/.test(profile.psuid))throw new Error('Yandex identity response invalid');
       // Deliberately discard OAuth access/refresh tokens and unrequested personal data.
-      return {provider:'yandex',subject:profile.id,username:profile.login};
+      return {provider:'yandex',subject:profile.psuid};
     }
   };
 }
