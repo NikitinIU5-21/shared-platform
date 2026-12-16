@@ -7,12 +7,16 @@ use SharedPlatform\Auth\SessionStore;
 use SharedPlatform\Auth\SessionService;
 $store = new class implements SessionStore {
     public array $records = [];
+    public array $statuses = [];
     public function insert(array $record): void {
         $key = $record['applicationId'] . ':' . $record['digest'];
         if (isset($this->records[$key])) { throw new RuntimeException('Duplicate'); }
         $this->records[$key] = $record;
     }
-    public function find(string $app, string $digest): ?array { return $this->records[$app . ':' . $digest] ?? null; }
+    public function find(string $app, string $digest): ?array {
+        $record=$this->records[$app . ':' . $digest]??null;
+        return $record===null?null:array_merge($record,['accountStatus'=>$this->statuses[$app.':'.$record['subjectId']]??'active']);
+    }
     public function revoke(string $app, string $digest): void { unset($this->records[$app . ':' . $digest]); }
 };
 function check(bool $ok): void { if (!$ok) { throw new RuntimeException('Session test failed'); } }
@@ -26,6 +30,10 @@ $record = array_values($store->records)[0];
 check($record['digest'] === hash('sha256', $token));
 check(!in_array($token, $record, true));
 check($a->verify($token) === ['subjectId' => 'user', 'expiresAt' => $issued['expiresAt']]);
+$store->statuses['a:user']='disabled';
+check($a->verify($token)===null);
+$store->statuses['a:user']='active';
+check($a->verify($token)!==null);
 check($b->verify($token) === null);
 $b->revoke($token);
 check($a->verify($token) !== null);

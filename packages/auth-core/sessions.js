@@ -38,7 +38,7 @@ export function createSessionService({store, applicationId, ttlSeconds = 86400, 
       try { digest = sessionTokenDigest(token); } catch { return null; }
       const record = await store.find(app,digest);
       const time = timestamp(now());
-      if (!record || record.revokedAt != null || record.applicationId !== app || record.digest !== digest ||
+      if (!record || record.accountStatus !== 'active' || record.revokedAt != null || record.applicationId !== app || record.digest !== digest ||
           !Number.isSafeInteger(record.createdAt) || !Number.isSafeInteger(record.expiresAt) ||
           record.createdAt < 0 || record.createdAt > time || record.expiresAt <= time ||
           record.expiresAt <= record.createdAt || record.expiresAt - record.createdAt > MAX_TTL) return null;

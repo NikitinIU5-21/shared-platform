@@ -11,6 +11,9 @@ test('PostgreSQL session persistence, isolation, expiry and revocation', async (
   const pool = new pg.Pool({connectionString:process.env.TEST_PG_URL});
   try {
     await pool.query(await readFile(new URL('../database/postgresql/001_sessions.sql',import.meta.url),'utf8'));
+    const accountTable=await pool.query(\"SELECT to_regclass('public.shared_auth_accounts') IS NOT NULL AS present\");
+    if(!accountTable.rows[0].present)await pool.query(await readFile(new URL('../database/postgresql/002_accounts_profiles.sql',import.meta.url),'utf8'));
+    await pool.query(\"INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES ('app','user''1','active',0,0),('App','user''1','active',0,0),('app','expired','active',0,0) ON CONFLICT(application_id,subject_id) DO UPDATE SET status='active'\");
     let now=1700000000;
     const store=createPostgresSessionStore(pool);
     const make=applicationId=>createSessionService({store:createPostgresSessionStore(pool),applicationId,ttlSeconds:60,now:()=>now});
@@ -27,6 +30,12 @@ test('PostgreSQL session persistence, isolation, expiry and revocation', async (
     assert.equal(await a.verify(first.token),null);
     assert.equal(await a.verify(second.token),null);
     assert.ok(await b.verify(other.token));
+    const active=await a.issue(\"user'1\");
+    await pool.query(\"UPDATE shared_auth_accounts SET status='disabled' WHERE application_id='app' AND subject_id='user''1'\");
+    assert.equal(await a.verify(active.token),null);
+    await pool.query(\"UPDATE shared_auth_accounts SET status='active' WHERE application_id='app' AND subject_id='user''1'\");
+    assert.ok(await a.verify(active.token));
+    await a.revoke(active.token);
     const exp=await a.issue('expired');
     now+=60;
     assert.equal(await a.verify(exp.token),null);

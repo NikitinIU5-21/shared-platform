@@ -23,7 +23,7 @@ export function createPostgresSessionStore(client) {
       finally {if(release)db.release();}
     },
     async find(app,digest) {
-      const result = await client.query('SELECT application_id, digest, subject_id, created_at, expires_at FROM shared_auth_sessions WHERE application_id=$1 AND digest=$2', [app,digest]);
+      const result = await client.query('SELECT s.application_id, s.digest, s.subject_id, s.created_at, s.expires_at, a.status AS account_status FROM shared_auth_sessions s INNER JOIN shared_auth_accounts a ON a.application_id=s.application_id AND a.subject_id=s.subject_id WHERE s.application_id=$1 AND s.digest=$2', [app,digest]);
       const row = result.rows[0];
       if (!row) return null;
       const asTime = value => {
@@ -32,7 +32,7 @@ export function createPostgresSessionStore(client) {
         if (!Number.isSafeInteger(n) || n < 0) throw new TypeError('Invalid DB timestamp');
         return n;
       };
-      return {applicationId:row.application_id,digest:row.digest,subjectId:row.subject_id,createdAt:asTime(row.created_at),expiresAt:asTime(row.expires_at)};
+      return {applicationId:row.application_id,digest:row.digest,subjectId:row.subject_id,accountStatus:row.account_status,createdAt:asTime(row.created_at),expiresAt:asTime(row.expires_at)};
     },
     async revoke(app,digest) {
       await client.query('DELETE FROM shared_auth_sessions WHERE application_id=$1 AND digest=$2',[app,digest]);
