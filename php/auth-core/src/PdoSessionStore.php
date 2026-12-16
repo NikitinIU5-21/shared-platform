@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace SharedPlatform\Auth;
 
-final class PdoSessionStore implements SessionStore
+final class PdoSessionStore implements ExternalSessionStore
 {
     public function __construct(private \PDO $pdo)
     {
@@ -35,6 +35,29 @@ final class PdoSessionStore implements SessionStore
     {
         $this->execute('INSERT INTO shared_auth_sessions (application_id, digest, subject_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
             [$record['applicationId'], $record['digest'], $record['subjectId'], $record['createdAt'], $record['expiresAt']]);
+    }
+
+
+    private function transaction(callable $fn):mixed
+    {
+        if($this->pdo->inTransaction())throw new \LogicException('Nested session transaction is not supported');
+        $this->pdo->beginTransaction();
+        try{$result=$fn();$this->pdo->commit();return $result;}
+        catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
+
+    public function insertForExternalIdentity(array $record,string $provider,string $providerSubject):bool
+    {
+        return $this->transaction(function()use($record,$provider,$providerSubject):bool{
+            $account=$this->execute('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',
+                [$record['applicationId'],$record['subjectId']])->fetchColumn();
+            if($account!=='active')return false;
+            $identity=$this->execute('SELECT subject_id FROM shared_auth_external_identities WHERE application_id=? AND provider=? AND provider_subject=? FOR UPDATE',
+                [$record['applicationId'],$provider,$providerSubject])->fetchColumn();
+            if($identity!==$record['subjectId'])return false;
+            $this->insert($record);
+            return true;
+        });
     }
 
     public function find(string $applicationId, string $digest): ?array

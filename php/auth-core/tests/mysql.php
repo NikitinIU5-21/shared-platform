@@ -3,6 +3,7 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { exit(1); }
 require __DIR__ . '/../src/SessionStore.php';
 require __DIR__ . '/../src/SessionService.php';
+require __DIR__ . '/../src/ExternalSessionStore.php';
 require __DIR__ . '/../src/PdoSessionStore.php';
 use SharedPlatform\Auth\PdoSessionStore;
 use SharedPlatform\Auth\SessionService;

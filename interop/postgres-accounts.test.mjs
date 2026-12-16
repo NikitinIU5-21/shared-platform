@@ -54,6 +54,16 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     const linkContext={authenticatedSubjectId:created.account.subjectId,sessionVerified:true,reauthenticated:true,confirmed:true};
     assert.deepEqual(await identities.link('yandex','provider-subject-1',linkContext),{linked:true});
     assert.deepEqual(await identities.resolve('yandex','provider-subject-1'),{subjectId:created.account.subjectId});
+    const externalSessionStore=createPostgresSessionStore(pool);
+    const externalSessionRecord={applicationId:app,subjectId:created.account.subjectId,digest:randomBytes(32).toString('hex'),
+      createdAt:Math.floor(Date.now()/1000),expiresAt:Math.floor(Date.now()/1000)+3600};
+    assert.equal(await externalSessionStore.insertForExternalIdentity(externalSessionRecord,'yandex','provider-subject-1'),true);
+    assert.equal((await externalSessionStore.find(app,externalSessionRecord.digest)).subjectId,created.account.subjectId);
+    assert.equal(await externalSessionStore.insertForExternalIdentity({...externalSessionRecord,digest:randomBytes(32).toString('hex')},'apple','not-linked'),false);
+    await pool.query("UPDATE shared_auth_accounts SET status='pending' WHERE application_id=$1 AND subject_id=$2",[app,created.account.subjectId]);
+    assert.equal(await externalSessionStore.insertForExternalIdentity({...externalSessionRecord,digest:randomBytes(32).toString('hex')},'yandex','provider-subject-1'),false);
+    await pool.query("UPDATE shared_auth_accounts SET status='active' WHERE application_id=$1 AND subject_id=$2",[app,created.account.subjectId]);
+
     assert.deepEqual(await identities.link('yandex','provider-subject-1',{...linkContext,authenticatedSubjectId:'other-user'}),{linked:false});
 
     const encryptionKey=Buffer.alloc(32,0x21),lookupKey=Buffer.alloc(32,0x42);

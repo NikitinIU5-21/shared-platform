@@ -17,6 +17,7 @@ require __DIR__.'/../src/AccountRecovery.php';
 require __DIR__.'/../../notification-core/src/NotificationService.php';
 require __DIR__.'/../../security-core/src/Envelope.php';
 require __DIR__.'/../src/SessionStore.php';
+require __DIR__.'/../src/ExternalSessionStore.php';
 require __DIR__.'/../src/SessionService.php';
 require __DIR__.'/../src/PdoSessionStore.php';
 
@@ -66,6 +67,16 @@ $identities=new ExternalIdentityService($store,$app,['yandex','vk','google','app
 $ctx=['authenticatedSubjectId'=>$created['account']['subjectId'],'sessionVerified'=>true,'reauthenticated'=>true,'confirmed'=>true];
 dbAccountCheck($identities->link('yandex','provider-subject-1',$ctx)['linked']);
 dbAccountCheck($identities->resolve('yandex','provider-subject-1')===['subjectId'=>$created['account']['subjectId']]);
+$externalSessions=new SessionService($sessionStore,$app);
+$externalSession=$externalSessions->issueForExternalIdentity($created['account']['subjectId'],'yandex','provider-subject-1');
+dbAccountCheck(is_array($externalSession)&&$sessionStore->find($app,hash('sha256',$externalSession['token']))['subjectId']===$created['account']['subjectId']);
+dbAccountCheck($externalSessions->issueForExternalIdentity($created['account']['subjectId'],'apple','not-linked')===null);
+$pdo->prepare("UPDATE shared_auth_accounts SET status='pending' WHERE application_id=? AND subject_id=?")
+    ->execute([$app,$created['account']['subjectId']]);
+dbAccountCheck($externalSessions->issueForExternalIdentity($created['account']['subjectId'],'yandex','provider-subject-1')===null);
+$pdo->prepare("UPDATE shared_auth_accounts SET status='active' WHERE application_id=? AND subject_id=?")
+    ->execute([$app,$created['account']['subjectId']]);
+
 dbAccountCheck(!$identities->link('yandex','provider-subject-1',array_replace($ctx,['authenticatedSubjectId'=>'other-user']))['linked']);
 
 $encKey=str_repeat("\x21",32);$lookupKey=str_repeat("\x42",32);

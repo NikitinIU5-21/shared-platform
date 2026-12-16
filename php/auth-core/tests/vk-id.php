@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if(PHP_SAPI!=='cli')exit(1);
+require_once __DIR__.'/../src/OAuthProviderAdapter.php';
 require_once __DIR__.'/../src/VkIdProvider.php';
 use SharedPlatform\Auth\VkIdProvider;
 function vkCheck(bool $ok):void{if(!$ok)throw new RuntimeException('VK ID provider test failed');}

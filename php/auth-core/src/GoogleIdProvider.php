@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace SharedPlatform\Auth;
-final class GoogleIdProvider
+final class GoogleIdProvider implements OAuthProviderAdapter
 {
     private const AUTHORIZE='https://accounts.google.com/o/oauth2/v2/auth';
     private const TOKEN='https://oauth2.googleapis.com/token';
@@ -97,4 +97,10 @@ final class GoogleIdProvider
         catch(\Throwable){throw new \RuntimeException('Google ID token signature verification failed');}
         return $this->claims($claims,$nonce);
     }
+
+    public function authenticateResponse(array $response,array $attempt):array
+    {
+        return $this->authenticate($response['code']??null,$attempt['verifier']??null,$attempt['nonce']??null);
+    }
+
 }

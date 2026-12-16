@@ -79,6 +79,9 @@ export function createGoogleIdProvider({clientId,redirectUri,clientSecretProvide
         audience:clientId,algorithms:['RS256']});}
       catch{throw new Error('Google ID token signature verification failed');}
       return validateClaims(claims,nonce);
+    },
+    authenticateResponse(response={},attempt={}){
+      return this.authenticate({code:response.code,verifier:attempt.verifier,nonce:attempt.nonce});
     }
   };
 }

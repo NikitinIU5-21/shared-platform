@@ -21,7 +21,8 @@
     "./postgres-verification-store": "./postgres-verification-store.js",
     "./account-recovery": "./account-recovery.js",
     "./google-id": "./google-id.js",
-    "./apple-id": "./apple-id.js"
+    "./apple-id": "./apple-id.js",
+    "./external-login": "./external-login.js"
   },
   "engines": {
     "node": ">=22"

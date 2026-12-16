@@ -24,6 +24,15 @@ export function createSessionService({store, applicationId, ttlSeconds = 86400, 
       await store.insert({applicationId:app,subjectId:subject,digest,createdAt,expiresAt});
       return {token,expiresAt};
     },
+    async issueForExternalIdentity(subjectId,provider,providerSubject) {
+      const subject=id(subjectId),providerId=id(provider),external=id(providerSubject);
+      if(typeof store.insertForExternalIdentity!=='function')throw new TypeError('External session store is not configured');
+      const createdAt=timestamp(now()),expiresAt=createdAt+ttlSeconds;
+      const {token,digest}=createSessionToken();
+      const inserted=await store.insertForExternalIdentity({applicationId:app,subjectId:subject,digest,createdAt,expiresAt},providerId,external);
+      if(inserted!==true)return null;
+      return {token,expiresAt};
+    },
     async verify(token) {
       let digest;
       try { digest = sessionTokenDigest(token); } catch { return null; }

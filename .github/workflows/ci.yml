@@ -47,6 +47,13 @@ jobs:
       - run: php php/security-core/tests/key-management.php && php php/security-core/tests/request-security.php
       - run: node --test interop/envelope.test.mjs
 
+      - name: Test external login orchestration
+        run: |
+          php -l php/auth-core/src/OAuthProviderAdapter.php
+          php -l php/auth-core/src/ExternalSessionStore.php
+          php -l php/auth-core/src/ExternalLoginService.php
+          php -l php/auth-core/tests/external-login.php
+          php php/auth-core/tests/external-login.php
       - name: Test Google and Apple ID provider adapters
         run: |
           php -l php/auth-core/src/GoogleIdProvider.php
