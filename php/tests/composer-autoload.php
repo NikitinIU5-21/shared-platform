@@ -8,6 +8,8 @@ $symbols=[
     ['class','SharedPlatform\\Security\\CsrfProtection'],
     ['class','SharedPlatform\\Security\\RateLimiter'],
     ['class','SharedPlatform\\Security\\AuditLogger'],
+    ['class','SharedPlatform\\Security\\PdoRateLimitStore'],
+    ['class','SharedPlatform\\Security\\PdoAuditStore'],
     ['class','SharedPlatform\\Auth\\AccountRegistration'],
     ['interface','SharedPlatform\\Auth\\AccountStore'],
     ['class','SharedPlatform\\Auth\\SessionService'],

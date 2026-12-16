@@ -18,7 +18,8 @@
 - [ ] application-specific secret-manager adapters, bounded batch rotation and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
-- [ ] framework-specific HTTP middleware and application-owned durable rate-limit/audit adapters;
+- [x] PDO MySQL/PostgreSQL atomic rate-limit and append-only audit storage adapters;
+- [ ] framework-specific HTTP middleware and per-app runtime wiring;
 - account export/deletion and retention workflows;
 - transaction/race-condition review and independent security audit.
 
