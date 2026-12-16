@@ -39,3 +39,50 @@ jobs:
 
       - run: php -l php/auth-core/src/SessionStore.php && php -l php/auth-core/src/SessionService.php && php -l php/auth-core/tests/sessions.php
       - run: php php/auth-core/tests/sessions.php
+  database-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: session_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d session_test"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_USER: ci_user
+          MYSQL_PASSWORD: ci_only_password
+          MYSQL_DATABASE: session_test
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 10s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund pg@8.16.3
+      - run: node --test interop/postgres-sessions.test.mjs
+        env:
+          TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:${{ job.services.postgres.ports[5432] }}/session_test
+      - run: |
+          php -r 'exit(extension_loaded("pdo_mysql") ? 0 : 1);'
+          php -l php/auth-core/src/PdoSessionStore.php
+          php -l php/auth-core/tests/mysql.php
+          php php/auth-core/tests/mysql.php
+        env:
+          TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=session_test;charset=utf8mb4"
+          TEST_MYSQL_USER: ci_user
+          TEST_MYSQL_PASSWORD: ci_only_password

@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./index.js",
-    "./sessions": "./sessions.js"
+    "./sessions": "./sessions.js",
+    "./postgres-store": "./postgres-store.js"
   },
   "engines": {
     "node": ">=22"

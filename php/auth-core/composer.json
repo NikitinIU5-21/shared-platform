@@ -9,5 +9,8 @@
     "psr-4": {
       "SharedPlatform\\Auth\\": "src/"
     }
+  },
+  "suggest": {
+    "ext-pdo_mysql": "Required for the MySQL session adapter"
   }
 }
