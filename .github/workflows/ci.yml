@@ -34,7 +34,8 @@ jobs:
       - run: |
           php -v
           php -r 'exit(PHP_VERSION_ID >= 80200 && extension_loaded("openssl") ? 0 : 1);'
-      - run: php -l php/security-core/src/Envelope.php && php -l php/security-core/tests/bridge.php
+      - run: php -l php/security-core/src/Envelope.php && php -l php/security-core/src/KeyProvider.php && php -l php/security-core/src/EnvelopeRotation.php && php -l php/security-core/tests/bridge.php && php -l php/security-core/tests/key-management.php
+      - run: php php/security-core/tests/key-management.php
       - run: node --test interop/envelope.test.mjs
 
       - run: php -l php/auth-core/src/SessionStore.php && php -l php/auth-core/src/SessionService.php && php -l php/auth-core/tests/sessions.php

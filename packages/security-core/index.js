@@ -5,8 +5,9 @@ function requireKey(key) {
   if (!Buffer.isBuffer(key) || key.length !== 32) throw new TypeError('Expected 32-byte key');
 }
 function aad(context, keyId) {
-  if (!context || !['applicationId','ownerId','objectId'].every(k => typeof context[k] === 'string' && context[k].length > 0 && context[k].length <= 256)) throw new TypeError('Invalid context');
-  if (typeof keyId !== 'string' || !keyId || keyId.length > 128) throw new TypeError('Invalid key ID');
+  const validId=(value,max)=>typeof value==='string'&&value.length>=1&&value.length<=max&&/^[\x21-\x7e]+$/.test(value);
+  if (!context || !['applicationId','ownerId','objectId'].every(k => validId(context[k],256))) throw new TypeError('Invalid context');
+  if (!validId(keyId,128)) throw new TypeError('Invalid key ID');
   return Buffer.from(JSON.stringify([1, keyId, context.applicationId, context.ownerId, context.objectId]));
 }
 function decode(s, max, exact) {
