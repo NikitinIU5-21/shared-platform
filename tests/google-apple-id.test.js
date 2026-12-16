@@ -60,7 +60,7 @@ test('Apple authorization uses form_post and nonce without PKCE fields',()=>{
     clientSecretProvider:async()=>'signed-client-secret.jwt',verifyIdToken:async()=>appleClaims,fetchImpl:async()=>{},now:()=>now});
   const u=new URL(p.authorizationUrl({state,nonce,codeChallenge:challenge,codeChallengeMethod:'S256'}));
   assert.equal(u.origin,'https://appleid.apple.com');assert.equal(u.pathname,'/auth/authorize');
-  assert.equal(u.searchParams.get('response_type'),'code');assert.equal(u.searchParams.get('response_mode'),'form_post');
+  assert.equal(u.searchParams.get('response_type'),'code id_token');assert.equal(u.searchParams.get('response_mode'),'form_post');
   assert.equal(u.searchParams.get('state'),state);assert.equal(u.searchParams.get('nonce'),nonce);
   assert.equal(u.searchParams.has('code_challenge'),false);assert.equal(u.searchParams.has('scope'),false);
 });

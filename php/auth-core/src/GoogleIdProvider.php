@@ -73,8 +73,8 @@ final class GoogleIdProvider
         if(!is_string($v['nonce']??null)||!hash_equals($nonce,$v['nonce']))
             throw new \RuntimeException('Google ID token nonce invalid');
         $now=($this->clock)();
-        if(!is_int($now)||$now<0||$v['exp']<=$now||$v['iat']>$now+60||$v['exp']<=$v['iat']||
-            $v['exp']-$v['iat']>86400||(isset($v['nbf'])&&(!is_int($v['nbf'])||$v['nbf']>$now+60)))
+        if(!is_int($now)||$now<0||$v['exp']<=$now||$v['iat']<0||$v['iat']>$now+60||$v['exp']<=$v['iat']||
+            $v['exp']-$v['iat']>86400||(isset($v['nbf'])&&(!is_int($v['nbf'])||$v['nbf']<0||$v['nbf']>$now+60)))
             throw new \RuntimeException('Google ID token time invalid');
         return ['provider'=>'google','subject'=>$v['sub']];
     }
@@ -93,7 +93,7 @@ final class GoogleIdProvider
             !is_int($token['expires_in']??null)||$token['expires_in']<=0||$token['expires_in']>86400||!self::jwt($token['id_token']??null))
             throw new \RuntimeException('Google token response invalid');
         try{$claims=($this->verifyIdToken)($token['id_token'],['discoveryUrl'=>self::DISCOVERY,
-            'issuer'=>'https://accounts.google.com','audience'=>$this->clientId,'algorithms'=>['RS256']]);}
+            'issuers'=>['https://accounts.google.com','accounts.google.com'],'audience'=>$this->clientId,'algorithms'=>['RS256']]);}
         catch(\Throwable){throw new \RuntimeException('Google ID token signature verification failed');}
         return $this->claims($claims,$nonce);
     }

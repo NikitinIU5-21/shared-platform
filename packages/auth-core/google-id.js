@@ -46,7 +46,7 @@ export function createGoogleIdProvider({clientId,redirectUri,clientSecretProvide
     if(!sameSecret(claims.nonce,nonce))throw new Error('Google ID token nonce invalid');
     const time=now();
     if(!Number.isSafeInteger(time)||time<0||claims.exp<=time||claims.iat>time+60||claims.exp<=claims.iat||
-      claims.exp-claims.iat>86400||(claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf>time+60)))
+      claims.exp-claims.iat>86400||(claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf<0||claims.nbf>time+60)))
       throw new Error('Google ID token time invalid');
     return {provider:'google',subject:claims.sub};
   }
@@ -75,7 +75,7 @@ export function createGoogleIdProvider({clientId,redirectUri,clientSecretProvide
         !Number.isSafeInteger(token.expires_in)||token.expires_in<=0||token.expires_in>86400||!validJwt(token.id_token))
         throw new Error('Google token response invalid');
       let claims;
-      try{claims=await verifyIdToken(token.id_token,{discoveryUrl:DISCOVERY_URL,issuer:'https://accounts.google.com',
+      try{claims=await verifyIdToken(token.id_token,{discoveryUrl:DISCOVERY_URL,issuers:['https://accounts.google.com','accounts.google.com'],
         audience:clientId,algorithms:['RS256']});}
       catch{throw new Error('Google ID token signature verification failed');}
       return validateClaims(claims,nonce);

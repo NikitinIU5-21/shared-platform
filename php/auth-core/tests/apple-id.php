@@ -17,7 +17,7 @@ $http=static function($method,$url,$headers,$body,$timeout)use(&$calls){
 $p=new AppleIdProvider('com.example.web','https://app.example.test/callback',$http,
     static fn()=>'signed-apple-client-secret.jwt',static function($token,$context)use(&$verified,$claims){$verified[]=$context;return $claims;},5000,static fn()=>$now);
 parse_str((string)parse_url($p->authorizationUrl(['state'=>$state,'nonce'=>$nonce,'codeChallenge'=>$challenge]),PHP_URL_QUERY),$q);
-appleCheck(($q['response_type']??null)==='code'&&($q['response_mode']??null)==='form_post'&&
+appleCheck(($q['response_type']??null)==='code id_token'&&($q['response_mode']??null)==='form_post'&&
     ($q['state']??null)===$state&&($q['nonce']??null)===$nonce&&!isset($q['code_challenge'])&&!isset($q['scope']));
 $result=$p->authenticate('apple-code',$nonce);
 appleCheck($result===['provider'=>'apple','subject'=>'apple-subject-123']&&count($calls)===1);

@@ -47,7 +47,7 @@ export function createAppleIdProvider({clientId,redirectUri,clientSecretProvider
     if(!sameSecret(claims.nonce,nonce))throw new Error('Apple ID token nonce invalid');
     const time=now();
     if(!Number.isSafeInteger(time)||time<0||claims.exp<=time||claims.iat>time+60||claims.exp<=claims.iat||
-      claims.exp-claims.iat>86400||(claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf>time+60)))
+      claims.exp-claims.iat>86400||(claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf<0||claims.nbf>time+60)))
       throw new Error('Apple ID token time invalid');
     return {provider:'apple',subject:claims.sub};
   }
@@ -55,7 +55,7 @@ export function createAppleIdProvider({clientId,redirectUri,clientSecretProvider
     authorizationUrl(attempt){
       if(!validSecret(attempt?.state)||!validSecret(attempt?.nonce))throw new TypeError('Invalid OAuth attempt');
       const u=new URL(AUTHORIZE_ENDPOINT);
-      u.search=new URLSearchParams({response_type:'code',response_mode:'form_post',client_id:clientId,
+      u.search=new URLSearchParams({response_type:'code id_token',response_mode:'form_post',client_id:clientId,
         redirect_uri:callback,state:attempt.state,nonce:attempt.nonce}).toString();
       return u.toString();
     },

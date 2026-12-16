@@ -16,8 +16,8 @@ final class AppleIdProvider
             throw new \InvalidArgumentException('Invalid Apple ID configuration');
         $p=parse_url($redirectUri);
         if(!is_array($p)||($p['scheme']??null)!=='https'||isset($p['user'])||isset($p['pass'])||isset($p['fragment'])||
-            filter_var($redirectUri,FILTER_VALIDATE_URL)===false||in_array(strtolower($p['host']??''),['localhost'],true)||
-            filter_var($p['host']??'',FILTER_VALIDATE_IP)!==false)
+            filter_var($redirectUri,FILTER_VALIDATE_URL)===false||in_array(strtolower(trim($p['host']??'','[]')),['localhost'],true)||
+            filter_var(trim($p['host']??'','[]'),FILTER_VALIDATE_IP)!==false)
             throw new \InvalidArgumentException('Apple redirect URI must be public HTTPS');
         $this->clientSecret=\Closure::fromCallable($clientSecretProvider);
         $this->verifyIdToken=\Closure::fromCallable($verifyIdToken);
@@ -37,7 +37,7 @@ final class AppleIdProvider
     {
         if(!self::secret($attempt['state']??null)||!self::secret($attempt['nonce']??null))
             throw new \InvalidArgumentException('Invalid OAuth attempt');
-        return self::AUTHORIZE.'?'.http_build_query(['response_type'=>'code','response_mode'=>'form_post',
+        return self::AUTHORIZE.'?'.http_build_query(['response_type'=>'code id_token','response_mode'=>'form_post',
             'client_id'=>$this->clientId,'redirect_uri'=>$this->redirectUri,'state'=>$attempt['state'],'nonce'=>$attempt['nonce']],'','&',PHP_QUERY_RFC3986);
     }
     private function request(string $body):array
@@ -66,8 +66,8 @@ final class AppleIdProvider
         if(!is_string($v['nonce']??null)||!hash_equals($nonce,$v['nonce']))
             throw new \RuntimeException('Apple ID token nonce invalid');
         $now=($this->clock)();
-        if(!is_int($now)||$now<0||$v['exp']<=$now||$v['iat']>$now+60||$v['exp']<=$v['iat']||
-            $v['exp']-$v['iat']>86400||(isset($v['nbf'])&&(!is_int($v['nbf'])||$v['nbf']>$now+60)))
+        if(!is_int($now)||$now<0||$v['exp']<=$now||$v['iat']<0||$v['iat']>$now+60||$v['exp']<=$v['iat']||
+            $v['exp']-$v['iat']>86400||(isset($v['nbf'])&&(!is_int($v['nbf'])||$v['nbf']<0||$v['nbf']>$now+60)))
             throw new \RuntimeException('Apple ID token time invalid');
         return ['provider'=>'apple','subject'=>$v['sub']];
     }
