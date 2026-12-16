@@ -7,7 +7,10 @@
     ".": "./index.js",
     "./transports": "./transports.js",
     "./telegram-link": "./telegram-link.js",
-    "./postgres-telegram-store": "./postgres-telegram-store.js"
+    "./postgres-telegram-store": "./postgres-telegram-store.js",
+    "./max-transport": "./max-transport.js",
+    "./max-link": "./max-link.js",
+    "./postgres-max-store": "./postgres-max-store.js"
   },
   "engines": {
     "node": ">=22"
