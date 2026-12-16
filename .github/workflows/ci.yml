@@ -52,14 +52,12 @@ jobs:
       - name: Install local database services without Docker
         run: |
           sudo apt-get update
-          echo "mysql-server mysql-server/root_password password ci_root_password" | sudo debconf-set-selections
-          echo "mysql-server mysql-server/root_password_again password ci_root_password" | sudo debconf-set-selections
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql postgresql-client mysql-server php-mysql
           sudo systemctl start postgresql
           sudo systemctl start mysql
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE ci_user LOGIN PASSWORD 'ci_only_password';"
           sudo -u postgres createdb -O ci_user session_test
-          sudo mysql -uroot -pci_root_password -e "CREATE DATABASE session_test; CREATE USER 'ci_user'@'%' IDENTIFIED BY 'ci_only_password'; GRANT ALL PRIVILEGES ON session_test.* TO 'ci_user'@'%';"
+          sudo mysql --defaults-file=/etc/mysql/debian.cnf -e "CREATE DATABASE session_test; CREATE USER 'ci_user'@'%' IDENTIFIED BY 'ci_only_password'; GRANT ALL PRIVILEGES ON session_test.* TO 'ci_user'@'%';"
           pg_isready -h 127.0.0.1 -p 5432
           mysqladmin ping -h 127.0.0.1
       - name: Install disposable PostgreSQL test driver
