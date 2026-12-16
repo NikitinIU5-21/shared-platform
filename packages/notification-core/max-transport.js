@@ -1,3 +1,4 @@
+import {timingSafeEqual} from 'node:crypto';
 const API='https://platform-api2.max.ru';
 const printable=v=>typeof v==='string'&&v.length>=8&&v.length<=1024&&!/[^\x21-\x7e]/.test(v);
 const userId=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)&&!/[^0-9]/.test(v)&&Number(v)<=4503599627370495;
@@ -44,13 +45,8 @@ export function createMaxWebhookVerifier(secret){
   if(typeof secret!=='string'||secret.length<32||secret.length>256||/[^A-Za-z0-9_-]/.test(secret))throw new TypeError('Invalid MAX webhook secret');
   return provided=>{
     if(typeof provided!=='string'||provided.length!==secret.length)return false;
-    return Buffer.from(provided).length===Buffer.from(secret).length&&
-      (awaitlessEqual(Buffer.from(provided),Buffer.from(secret)));
+    return timingSafeEqual(Buffer.from(provided),Buffer.from(secret));
   };
-}
-function awaitlessEqual(a,b){
-  // Constant-time comparison for equal-length secrets.
-  let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0;
 }
 export function createMaxWebhookSubscription({accessToken,fetchImpl=globalThis.fetch,timeoutMs=5000}){
   config(accessToken,fetchImpl,timeoutMs);
