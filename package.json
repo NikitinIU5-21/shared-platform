@@ -10,6 +10,7 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test tests/*.test.js",
+    "test:interop": "node --test interop/envelope.test.mjs"
   }
 }
