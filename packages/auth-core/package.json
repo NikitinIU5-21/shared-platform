@@ -13,7 +13,8 @@
     "./oauth-attempts": "./oauth-attempts.js",
     "./yandex": "./yandex.js",
     "./vk-id": "./vk-id.js",
-    "./external-identities": "./external-identities.js"
+    "./external-identities": "./external-identities.js",
+    "./postgres-store": "./postgres-store.js"
   },
   "engines": {
     "node": ">=22"
