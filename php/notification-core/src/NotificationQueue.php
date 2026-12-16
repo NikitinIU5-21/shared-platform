@@ -4,13 +4,13 @@ namespace SharedPlatform\Notification;
 use SharedPlatform\Security\Envelope;
 final class NotificationQueue
 {
-    private const CHANNELS=['email','phone','telegram','max'];
+    private const CHANNELS=['email','phone','telegram','max','webpush'];
     private const KINDS=['password_changed','reminder','system'];
     private array $scopes=[];
     private array $intervals=[];
     public function __construct(private NotificationQueueStore $store,private string $applicationId,private string $activeKeyId,
         private \Closure $getEncryptionKey,private string $lookupKey,array $providerScopes,
-        array $minIntervalMs=['email'=>0,'phone'=>1000,'telegram'=>1000,'max'=>500],private int $maxAttempts=5)
+        array $minIntervalMs=['email'=>0,'phone'=>1000,'telegram'=>1000,'max'=>500,'webpush'=>500],private int $maxAttempts=5)
     {
         if(!self::ascii($applicationId)||!self::ascii($activeKeyId)||strlen($activeKeyId)>128||strlen($lookupKey)!==32||$maxAttempts<1||$maxAttempts>10)
             throw new \InvalidArgumentException('Invalid notification queue configuration');
@@ -35,6 +35,7 @@ final class NotificationQueue
         if(!self::plain($v,254))return false;
         if($channel==='email')return preg_match('/\A[\x21-\x7e]+@[\x21-\x7e]+\.[\x21-\x7e]+\z/D',$v)===1&&substr_count($v,'@')===1&&!preg_match('/\s/',$v);
         if($channel==='phone')return preg_match('/\A\+[1-9][0-9]{7,14}\z/D',$v)===1;
+        if($channel==='webpush')return preg_match('/\A[a-f0-9]{64}\z/D',$v)===1;
         return preg_match('/\A[1-9][0-9]{0,15}\z/D',$v)===1&&$v<=4503599627370495;
     }
     private static function message(mixed $m):array
