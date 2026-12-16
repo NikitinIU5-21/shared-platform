@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./index.js",
-    "./sessions": "./sessions.js"
+    "./sessions": "./sessions.js",
+    "./registration-policy": "./registration-policy.js"
   },
   "engines": {
     "node": ">=22"
