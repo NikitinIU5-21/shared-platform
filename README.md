@@ -10,6 +10,7 @@
 | auth-core | Пароли, регистрации, сессии, сброс пароля, OAuth adapters Яндекс/VK, внешние identity links | HTTP endpoints, CSRF, rate limits и provider credentials остаются в приложении |
 | account stores | PostgreSQL для Node.js; MySQL/PDO для PHP | Требуют отдельного применения SQL-миграций |
 | profile | Опциональные поля ФИО/дата рождения и контакты email/phone/Telegram/MAX в AES-256-GCM envelope; HMAC lookup | Проверка контактов и доставка кодов — следующий этап |
+| notification-core | SMTP/Telegram/MAX transports; проверка и привязка контактов; durable queue, deduplication, retries, leases и rate limiting | Требует применения миграции 006 и настройки отдельного worker; delivery semantics at-least-once |
 | media-core | Шифрование файловых байтов | ACL, сканирование, декодирование, хранение и выдача — следующий этап |
 
 Профиль и контакты разделены с учётными данными. Поля персонального профиля задаются allowlist/required policy каждого приложения. Данные разных приложений изолированы по `application_id`; ключи шифрования и HMAC должны быть отдельными для каждого приложения и среды.
@@ -19,11 +20,13 @@
 Для PostgreSQL:
 - `database/postgresql/001_sessions.sql`
 - `database/postgresql/002_accounts_profiles.sql`
+- `database/postgresql/006_notification_queue.sql`
 - Node adapter: `@nikitiniu5-21/auth-core/postgres-account-store`
 
 Для MySQL:
 - `database/mysql/001_sessions.sql`
 - `database/mysql/002_accounts_profiles.sql`
+- `database/mysql/006_notification_queue.sql`
 - PHP adapter: `SharedPlatform\Auth\PdoAccountStore`
 
 Миграции применяются к отдельной БД приложения. Не запускать их в production без резервной копии и проверенного плана миграции.
@@ -36,7 +39,7 @@ npm install --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-Реальные интеграционные тесты БД требуют отдельной тестовой PostgreSQL/MySQL БД и переменных `TEST_PG_URL`, `TEST_MYSQL_DSN`, `TEST_MYSQL_USER`, `TEST_MYSQL_PASSWORD`.
+Реальные интеграционные тесты БД требуют отдельной тестовой PostgreSQL/MySQL БД и переменных `TEST_PG_URL`, `TEST_MYSQL_DSN`, `TEST_MYSQL_USER`, `TEST_MYSQL_PASSWORD`. Notification Queue uses AES-256-GCM encrypted payloads; do not persist verification codes, recovery secrets or arbitrary client-generated notifications in this queue.
 
 ## Перед production
 
