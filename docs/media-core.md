@@ -24,6 +24,10 @@ The Node package exposes createFilesystemMediaObjectStore from the ./filesystem-
 
 Configure an absolute storage root outside every web root and public/static directory. It must be owned by the application runtime user and inaccessible to other users. Do not mount it into a public web server, do not expose its path or files, and include it in the application's encrypted-object backup/restore procedure. The adapter does not encrypt data itself; it stores only the AES-GCM envelope supplied by Media Core. The filesystem is local to the application host and is not a shared service.
 
+## Database metadata adapters
+
+The Node package exposes createPostgresMediaMetadataStore from the ./postgres-store subpath. PHP provides PdoMediaMetadataStore for MySQL and PostgreSQL. Both use the shared_media_objects table defined in database/mysql/008_media.sql and database/postgresql/008_media.sql. Apply the matching migration to each application's own database. The adapters enforce application/object scoping, UUIDv4 object IDs, metadata bounds, unique inserts, row-locked and idempotent transition to deleting, and deletion only after the object is marked deleting. No foreign key to an application-specific account table is imposed; authorization remains in the Media Core callback.
+
 ## Adapter contracts
 
 - Object store: private put/get/delete by application ID and opaque object ID; delete should be idempotent.
@@ -38,4 +42,4 @@ Keep the object bucket private, enable encryption at rest where supported, restr
 
 Before retiring an old encryption key, scan all live media metadata and verify no envelope references it. Backups retained from before rotation may still require that key. Test a restore of both metadata and object bytes in an isolated environment, with historical keys loaded, and verify sample decrypts. Use Security Core's single-envelope rotation helper for re-encryption; implement bounded batches, compare-and-swap updates and progress tracking in the application adapter.
 
-The library does not implement a public endpoint, upload streaming, antivirus/CDR, a concrete image codec, a concrete S3/filesystem adapter, durable metadata SQL adapter, quotas, thumbnails, CDN, backup scheduler or production cleanup worker. Those remain per-application responsibilities. Tests use synthetic bytes, keys and in-memory stores only.
+The library does not implement a public endpoint, upload streaming, antivirus/CDR, a concrete image codec, an S3-compatible object-store adapter, quotas, thumbnails, CDN, backup scheduler or production cleanup worker. Those remain per-application responsibilities. Tests use synthetic bytes, keys and in-memory stores only.
