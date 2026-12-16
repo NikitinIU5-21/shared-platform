@@ -49,5 +49,6 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     await pool.query('UPDATE shared_notification_jobs SET available_at_ms=0 WHERE application_id=$1 AND job_id=$2',[app,pushJob.jobId]);
     const pushClaim=await queue.claim();assert.equal(pushClaim.jobId,pushJob.jobId);assert.equal(pushClaim.message.channel,'webpush');
     assert.equal(pushClaim.message.destination,'b'.repeat(64));assert.equal(await queue.acknowledge(pushClaim),true);
+    await assert.rejects(queue.enqueue({idempotencyKey:'webpush-invalid',message:{...pushMessage,destination:'https://push.example.test/endpoint'}}));
   }finally{await pool.end();}
 });
