@@ -6,8 +6,7 @@
     "php": ">=8.2",
     "ext-pdo": "*",
     "ext-json": "*",
-    "ext-openssl": "*",
-    "ext-mbstring": "*"
+    "ext-openssl": "*"
   },
   "autoload": {
     "psr-4": {

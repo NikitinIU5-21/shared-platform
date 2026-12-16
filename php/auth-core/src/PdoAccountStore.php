@@ -196,9 +196,18 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
             if(($a['status']??null)!=='active')return false;
             if($record['isPrimary'])$this->run("UPDATE shared_auth_contacts SET is_primary=0,updated_at=? WHERE application_id=? AND subject_id=? AND channel=?",
                 [$record['updatedAt'],$record['applicationId'],$record['subjectId'],$record['channel']]);
-            $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE lookup_digest=VALUES(lookup_digest),contact_envelope=VALUES(contact_envelope),is_primary=VALUES(is_primary),verified_at=VALUES(verified_at),updated_at=VALUES(updated_at)",
-                [$record['applicationId'],$record['contactId'],$record['subjectId'],$record['channel'],$record['lookupDigest'],
-                    json_encode($record['envelope'],JSON_THROW_ON_ERROR),(int)$record['isPrimary'],$record['verifiedAt'],$record['createdAt'],$record['updatedAt']]);
+            $existing=$this->run("SELECT subject_id FROM shared_auth_contacts WHERE application_id=? AND contact_id=? FOR UPDATE",
+                [$record['applicationId'],$record['contactId']])->fetchColumn();
+            $envelope=json_encode($record['envelope'],JSON_THROW_ON_ERROR);
+            if($existing!==false){
+                if($existing!==$record['subjectId'])return false;
+                $this->run("UPDATE shared_auth_contacts SET lookup_digest=?,contact_envelope=?,is_primary=?,verified_at=?,updated_at=? WHERE application_id=? AND contact_id=?",
+                    [$record['lookupDigest'],$envelope,(int)$record['isPrimary'],$record['verifiedAt'],$record['updatedAt'],$record['applicationId'],$record['contactId']]);
+            }else{
+                $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    [$record['applicationId'],$record['contactId'],$record['subjectId'],$record['channel'],$record['lookupDigest'],
+                        $envelope,(int)$record['isPrimary'],$record['verifiedAt'],$record['createdAt'],$record['updatedAt']]);
+            }
             return true;
         });}catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
     }
