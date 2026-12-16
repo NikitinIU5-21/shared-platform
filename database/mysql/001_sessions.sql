@@ -1,4 +1,4 @@
-CREATE TABLE shared_auth_sessions (
+CREATE TABLE IF NOT EXISTS shared_auth_sessions (
   application_id VARBINARY(256) NOT NULL,
   digest VARBINARY(64) NOT NULL,
   subject_id VARBINARY(256) NOT NULL,
