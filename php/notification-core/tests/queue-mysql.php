@@ -57,6 +57,7 @@ $pdo->prepare('UPDATE shared_notification_jobs SET updated_at_ms=0 WHERE applica
 mysqlQueueCheck($queue->pruneHistory(3,1)===1&&$queue->pruneHistory(3,10)===1);
 $afterPrune=$queue->listHistory('user-a');
 mysqlQueueCheck(count($afterPrune['items'])===1&&$afterPrune['items'][0]['jobId']===$pending['jobId']&&$afterPrune['items'][0]['status']==='queued');
+$pendingClaim=$queue->claim();mysqlQueueCheck($pendingClaim['jobId']===$pending['jobId']&&$queue->acknowledge($pendingClaim));
 try{$queue->listHistory('user-a',1,'not-a-valid-cursor');throw new RuntimeException('Invalid history cursor accepted');}catch(InvalidArgumentException){}
 $pushRef=str_repeat('b',64);
 $pushMessage=['channel'=>'webpush','destination'=>$pushRef,'subject'=>'MySportDiary','body'=>'Workout reminder','kind'=>'reminder'];

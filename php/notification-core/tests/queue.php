@@ -105,6 +105,7 @@ $store->jobs[$a['jobId']]['updatedAtMs']=1;$store->jobs[$second['jobId']]['updat
 queueCheck($queue->pruneHistory(3,1)===1&&$queue->pruneHistory(3,10)===1);
 $afterPrune=$queue->listHistory('user-a');
 queueCheck(count($afterPrune['items'])===1&&$afterPrune['items'][0]['jobId']===$pending['jobId']&&$afterPrune['items'][0]['status']==='queued');
+$pendingClaim=$queue->claim();queueCheck($pendingClaim['jobId']===$pending['jobId']&&$queue->acknowledge($pendingClaim));
 try{$queue->listHistory('user-a',1,'invalid-cursor');throw new RuntimeException('Invalid history cursor accepted');}catch(InvalidArgumentException){}
 
 $verification=$service->prepare(['channel'=>'email','to'=>'secret@example.test','kind'=>'contact_verification','data'=>['code'=>'001234','expiresAt'=>1600]]);

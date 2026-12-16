@@ -8,4 +8,6 @@ interface NotificationQueueStore
     public function acknowledge(array $command):bool;
     public function retry(array $command):bool;
     public function fail(array $command):bool;
+    public function listHistory(array $query):array;
+    public function pruneHistory(array $query):int;
 }

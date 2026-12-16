@@ -62,6 +62,7 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     assert.equal(await queue.pruneHistory({beforeMs:3,limit:10}),1);
     const afterPrune=await queue.listHistory({ownerId:'user-a'});
     assert.deepEqual(afterPrune.items.map(x=>[x.jobId,x.status]),[[pending.jobId,'queued']]);
+    const pendingClaim=await queue.claim();assert.equal(pendingClaim.jobId,pending.jobId);assert.equal(await queue.acknowledge(pendingClaim),true);
     await assert.rejects(queue.listHistory({ownerId:'user-a',cursor:'not-a-valid-cursor'}));
     const pushMessage={channel:'webpush',destination:'b'.repeat(64),subject:'MySportDiary',body:'Workout reminder',kind:'reminder'};
     const pushJob=await queue.enqueue({idempotencyKey:'webpush-event-1',message:pushMessage});
