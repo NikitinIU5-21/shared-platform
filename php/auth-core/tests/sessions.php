@@ -46,3 +46,5 @@ require __DIR__ . '/accounts.php';
 require __DIR__ . '/login.php';
 
 require __DIR__ . '/reset.php';
+
+require __DIR__ . '/oauth-attempts.php';

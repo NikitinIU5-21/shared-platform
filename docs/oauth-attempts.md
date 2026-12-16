@@ -1,0 +1,11 @@
+# OAuth attempt lifecycle (experimental)
+
+The core implements provider-agnostic authorization attempt creation and one-time consumption. It does NOT implement a provider integration, token exchange, ID token validation, account linking or login. Provider names are application-configured allowlist labels only.
+
+- State, browser binding, PKCE verifier and nonce are independent cryptographically random 32-byte values encoded as canonical unpadded base64url.
+- Only state/browser digests are stored; verifier and nonce are stored server-side with access restrictions and short expiry. Do not log or publish any values. The client must not receive the verifier.
+- Default TTL 5 minutes, configurable 1–15 minutes. An app must generate browser binding on the server, keep it in a Secure HttpOnly appropriately SameSite cookie or server-side browser session, and retrieve it from that trusted context, never a request parameter. Use a binding scoped to the application, not shared across apps.
+- Consume must atomically match application, provider, state digest, browser digest and unexpired attempt using a trusted transaction-time clock, then delete and return the record. Mismatches must not consume a legitimate attempt. Expired attempts must be purged. Only one callback wins; failure after consumption requires restarting.
+- Send S256 challenge, state and nonce only as supported by each reviewed provider protocol; never downgrade PKCE silently. Use exact preconfigured callback URLs and provider endpoints, HTTPS, no arbitrary redirects, and provider-specific issuer/audience/signature/nonce verification where applicable. OAuth errors must be handled without authenticating a user. Use reviewed SDKs for OIDC validation.
+- Never link accounts by an unverified email or client-supplied identity. Explicit account linking and verified stable provider subject are separate work. Browser login must rotate sessions, apply registration policy and check active account state.
+- Tests use synthetic in-memory stores; they do not prove DB concurrency. Persistent attempt store, HTTP/cookie layer, provider-specific adapters, account linking, rate limits and independent review remain outstanding. Not production-ready.

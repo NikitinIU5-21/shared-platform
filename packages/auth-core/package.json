@@ -9,7 +9,8 @@
     "./registration-policy": "./registration-policy.js",
     "./accounts": "./accounts.js",
     "./password-login": "./password-login.js",
-    "./password-reset": "./password-reset.js"
+    "./password-reset": "./password-reset.js",
+    "./oauth-attempts": "./oauth-attempts.js"
   },
   "engines": {
     "node": ">=22"
