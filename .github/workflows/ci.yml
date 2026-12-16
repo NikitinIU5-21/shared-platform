@@ -41,6 +41,7 @@ jobs:
       - run: php php/auth-core/tests/sessions.php
       - run: php -l php/notification-core/src/NotificationService.php && php php/notification-core/tests/notifications.php
       - run: php -l php/notification-core/src/Transports.php && php php/notification-core/tests/transports.php
+      - run: php -l php/notification-core/src/TelegramLink.php && php php/notification-core/tests/telegram-link.php
   database-integration:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
