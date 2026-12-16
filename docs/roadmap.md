@@ -14,7 +14,8 @@
 - real database integration tests.
 
 0.35 Production hardening (next):
-- key provider, key rotation and backup/restore drills;
+- [x] key-provider contract and single-envelope key rotation (Node.js/PHP, cross-language tests);
+- [ ] application-specific secret-manager adapters, bounded batch rotation and backup/restore drills;
 - verified contact delivery and recovery flow;
 - HTTP middleware, CSRF, rate limiting, audit events;
 - account export/deletion and retention workflows;

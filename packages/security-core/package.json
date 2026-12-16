@@ -3,7 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./key-provider": "./key-provider.js",
+    "./rotation": "./rotation.js"
+  },
   "engines": {
     "node": ">=22"
   }
