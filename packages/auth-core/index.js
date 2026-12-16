@@ -20,7 +20,7 @@ export async function verifyPassword(password, record) {
   return timingSafeEqual(actual, Buffer.from(hash,'hex'));
 }
 export function sessionTokenDigest(token) {
-  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw new TypeError('Invalid token');
+  if (typeof token !== 'string' || token.length !== 64 || !/^[a-f0-9]{64}$/.test(token)) throw new TypeError('Invalid token');
   return createHash('sha256').update(token,'ascii').digest('hex');
 }
 export function createSessionToken() {
