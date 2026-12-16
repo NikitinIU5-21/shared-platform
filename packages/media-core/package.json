@@ -1,0 +1,13 @@
+{
+  "name": "@nikitiniu5-21/media-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@nikitiniu5-21/security-core": "0.1.0"
+  }
+}
