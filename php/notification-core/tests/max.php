@@ -45,7 +45,7 @@ $bad=$update;$bad['user']['is_bot']=true;maxCheck(!$svc->claim($bad,$secret)['cl
 $claimed=$svc->claim($update,$secret);maxCheck($claimed['claimed']&&preg_match('/\A[0-9]{6}\z/D',$claimed['code'])===1&&$store->binding===null);
 maxCheck(!$svc->claim($update,$secret)['claimed']);
 $proof=['attemptId'=>$issued['attemptId'],'code'=>$claimed['code']];
-maxCheck(!$svc->confirm($proof,array_replace($ctx,['sessionBinding'=>str_repeat('b',64)))['linked']);
+maxCheck(!$svc->confirm($proof,array_replace($ctx,['sessionBinding'=>str_repeat('b',64)]))['linked']);
 maxCheck(!$svc->confirm($proof,array_replace($ctx,['subjectId'=>'other']))['linked']);
 maxCheck(!$svc->confirm($proof,array_replace($ctx,['confirmed'=>false]))['linked']);
 maxCheck($svc->confirm($proof,$ctx)['linked']&&$store->binding==='12345'&&!$svc->confirm($proof,$ctx)['linked']);
