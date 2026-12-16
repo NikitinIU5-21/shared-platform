@@ -10,7 +10,7 @@ final class ExternalLoginService
     {
         if(!$adapters)throw new \InvalidArgumentException('External login providers are required');
         foreach($adapters as $provider=>$adapter){
-            if(!is_string($provider)||!isset(self::AUTH_HOSTS[$provider])||!$adapter instanceof OAuthProviderAdapter)
+            if(!is_string($provider)||!isset(self::AUTH_HOSTS[$provider])||!($adapter instanceof OAuthProviderAdapter))
                 throw new \InvalidArgumentException('Invalid external login provider');
             $this->adapters[$provider]=$adapter;
         }
@@ -26,7 +26,7 @@ final class ExternalLoginService
         $attempt=$this->attempts->begin($provider,$browserBinding);
         $url=$adapter->authorizationUrl($attempt);$parts=parse_url($url);
         if(!is_array($parts)||($parts['scheme']??null)!=='https'||($parts['host']??null)!==self::AUTH_HOSTS[$provider]||
-            isset($parts['user'])||isset($parts['pass'])||isset($parts['fragment'])||filter_var($url,FILTER_VALIDATE_URL)===false)
+            isset($parts['user'])||isset($parts['pass'])||isset($parts['fragment'])||(isset($parts['port'])&&$parts['port']!==443)||filter_var($url,FILTER_VALIDATE_URL)===false)
             throw new \RuntimeException('External provider returned an unsafe authorization URL');
         return ['started'=>true,'authorizationUrl'=>$url,'state'=>$attempt['state'],'expiresAt'=>$attempt['expiresAt']];
     }

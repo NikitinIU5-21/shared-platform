@@ -103,9 +103,4 @@ final class GoogleIdProvider implements OAuthProviderAdapter
         return $this->authenticate($response['code']??null,$attempt['verifier']??null,$attempt['nonce']??null);
     }
 
-    public function authenticateResponse(array $response,array $attempt):array
-    {
-        return $this->authenticate($response['code']??null,$attempt['verifier']??null,$attempt['nonce']??null);
-    }
-
 }

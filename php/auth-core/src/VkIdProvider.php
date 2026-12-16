@@ -80,10 +80,4 @@ final class VkIdProvider implements OAuthProviderAdapter
             $response['state']??null,$attempt['verifier']??null);
     }
 
-    public function authenticateResponse(array $response,array $attempt):array
-    {
-        return $this->authenticate($response['code']??null,$response['device_id']??$response['deviceId']??null,
-            $response['state']??null,$attempt['verifier']??null);
-    }
-
 }

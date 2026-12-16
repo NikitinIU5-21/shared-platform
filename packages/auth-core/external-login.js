@@ -3,7 +3,7 @@ const validId=v=>typeof v==='string'&&v.length>=1&&v.length<=256&&!/[\x00-\x20\x
 const validToken=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 function safeAuthorizationUrl(value,provider){
   let u;try{u=new URL(value);}catch{throw new Error('External provider returned an unsafe authorization URL');}
-  if(u.protocol!=='https:'||u.hostname!==AUTH_HOSTS[provider]||u.username||u.password||u.hash)
+  if(u.protocol!=='https:'||u.hostname!==AUTH_HOSTS[provider]||u.username||u.password||u.hash||(u.port&&u.port!=='443'))
     throw new Error('External provider returned an unsafe authorization URL');
   return u.toString();
 }

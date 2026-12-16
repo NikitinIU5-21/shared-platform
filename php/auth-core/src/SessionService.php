@@ -63,7 +63,7 @@ final class SessionService
         if(!is_string($providerSubject)||strlen($providerSubject)<1||strlen($providerSubject)>256||
             preg_match('/[\x00-\x20\x7f]/',$providerSubject)===1)
             throw new \InvalidArgumentException('Invalid external identity');
-        if(!$this->store instanceof ExternalSessionStore)
+        if(!($this->store instanceof ExternalSessionStore))
             throw new \RuntimeException('External session store is not configured');
         $createdAt=$this->now();$expiresAt=$createdAt+$this->ttlSeconds;$token=bin2hex(random_bytes(32));
         $record=['applicationId'=>$this->applicationId,'subjectId'=>$subjectId,'digest'=>self::digest($token),
