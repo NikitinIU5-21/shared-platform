@@ -13,6 +13,8 @@ $symbols=[
     ['class','SharedPlatform\\Auth\\AccountRegistration'],
     ['interface','SharedPlatform\\Auth\\AccountStore'],
     ['class','SharedPlatform\\Auth\\SessionService'],
+    ['interface','SharedPlatform\\Auth\\SessionStore'],
+    ['interface','SharedPlatform\\Auth\\ExternalSessionStore'],
     ['class','SharedPlatform\\Auth\\PdoAccountStore'],
     ['interface','SharedPlatform\\Auth\\OAuthProviderAdapter'],
     ['class','SharedPlatform\\Auth\\ExternalLoginService'],

@@ -6,7 +6,7 @@ export function createPostgresSessionStore(client) {
       await client.query('INSERT INTO shared_auth_sessions (application_id, digest, subject_id, created_at, expires_at) VALUES ($1,$2,$3,$4,$5)', [r.applicationId,r.digest,r.subjectId,r.createdAt,r.expiresAt]);
     },
     async insertForExternalIdentity(r,provider,providerSubject) {
-      const db=typeof client.connect==='function'?await client.connect():client;
+      const db=typeof client.totalCount==='number'&&typeof client.connect==='function'?await client.connect():client;
       const release=db!==client&&typeof db.release==='function';
       try {
         await db.query('BEGIN');
