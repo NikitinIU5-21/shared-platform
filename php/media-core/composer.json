@@ -1,0 +1,15 @@
+{
+  "name": "nikitiniu5-21/media-core",
+  "description": "Experimental private encrypted media primitives",
+  "type": "library",
+  "require": {
+    "php": ">=8.2",
+    "ext-openssl": "*",
+    "ext-json": "*"
+  },
+  "autoload": {
+    "psr-4": {
+      "SharedPlatform\\Media\\": "src/"
+    }
+  }
+}
