@@ -71,6 +71,8 @@ $worker = new NotificationWorker($queue, ['max' => $maxTransport]);
 $worker->runOnce(); // Run repeatedly from a dedicated worker process.
 \`\`\`
 
+For MAX queue jobs, use the binding-aware transport (createMaxBoundTransport in Node.js or MaxTransport::boundCreate in PHP) backed by the application's MAX link store. It checks that the destination still has an active binding immediately before contacting MAX. If bot_stopped has revoked the binding, the transport returns a terminal failure and the queue worker marks the job failed instead of retrying it. A send already in flight when the stop event arrives cannot be recalled.
+
 ## Worker and operations
 
 Run a dedicated worker under the application's process supervisor (systemd/container/orchestrator). Poll \`runOnce()\` until no work is available, then sleep briefly; multiple workers may run concurrently. Do not execute provider calls inside an HTTP request or hold a database transaction while sending.

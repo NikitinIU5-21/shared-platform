@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createMaxTransport,createMaxLinkCodeSender,createMaxWebhookVerifier,createMaxWebhookSubscription} from '@nikitiniu5-21/notification-core/max-transport';
+import {createMaxTransport,createMaxBoundTransport,createMaxLinkCodeSender,createMaxWebhookVerifier,createMaxWebhookSubscription} from '@nikitiniu5-21/notification-core/max-transport';
 import {createMaxLink} from '@nikitiniu5-21/notification-core/max-link';
 test('MAX transport uses official HTTPS endpoint, Authorization header and validates returned dialog',async()=>{
   const calls=[],token='synthetic-max-access-token-123456';
@@ -50,13 +50,27 @@ test('MAX webhook secret and subscription are validated',async()=>{
   assert.deepEqual(JSON.parse(request.opts.body),{url:'https://example.test/max/webhook',update_types:['bot_started','bot_stopped'],secret});
   assert.equal(await subscribe({webhookUrl:'http://example.test/hook',secret}),false);
 });
+test('MAX bound transport fails closed after a bot is stopped',async()=>{
+  let active=true;const calls=[],token='synthetic-max-access-token-123456';
+  const send=createMaxBoundTransport({accessToken:token,isDestinationActive:async userId=>active&&userId==='12345',
+    fetchImpl:async(url,opts)=>{calls.push({url,opts});return new Response(JSON.stringify({message:{body:{mid:'bound-1'},recipient:{chat_type:'dialog',user_id:12345}}}),{status:200});}});
+  const message={channel:'max',destination:'12345',subject:'Reminder',body:'Practice tomorrow',kind:'reminder'};
+  assert.equal(await send(message),true);
+  active=false;
+  assert.equal(await send(message),false);
+  assert.equal(calls.length,1);
+  const unavailable=createMaxBoundTransport({accessToken:token,isDestinationActive:async()=>{throw new Error('store unavailable');},
+    fetchImpl:async()=>{throw new Error('must not send');}});
+  assert.equal(await unavailable(message),false);
+});
 test('MAX bot_started deep link requires authenticated webhook and original reauthenticated app session',async()=>{
   let now=1000,row=null,binding=null;
   const store={
     async begin(c){row={...c,expiresAt:now+c.ttlSeconds,tries:5};return {expiresAt:row.expiresAt};},
     async claim(c){if(!row||row.expiresAt<=now||row.codeDigest||['applicationId','botId','attemptId'].some(k=>row[k]!==c[k]))return false;Object.assign(row,c);return true;},
     async confirm(c){if(!row||row.expiresAt<=now||row.tries<=0||!row.codeDigest||['applicationId','botId','attemptId','subjectId','sessionDigest'].some(k=>row[k]!==c[k]))return false;
-      row.tries--;if(row.codeDigest!==c.codeDigest)return false;binding=row.userId;row=null;return true;}
+      row.tries--;if(row.codeDigest!==c.codeDigest)return false;binding=row.userId;row=null;return true;},
+    async revokeByUserId(userId){if(binding===userId)binding=null;if(row?.userId===userId){row.tries=0;row.userId=null;row.codeDigest=null;}return true;}
   };
   const secret='x'.repeat(32),svc=createMaxLink({store,applicationId:'demo',botUsername:'DemoBot',botId:123,webhookSecret:secret,codeKey:Buffer.alloc(32,8)});
   const ctx={subjectId:'user',sessionBinding:'a'.repeat(64),sessionVerified:true,reauthenticated:true,confirmed:true};
@@ -76,6 +90,11 @@ test('MAX bot_started deep link requires authenticated webhook and original reau
   assert.deepEqual(await svc.confirm(proof,{...ctx,confirmed:false}),{linked:false});
   assert.deepEqual(await svc.confirm(proof,ctx),{linked:true});assert.equal(binding,'12345');
   assert.deepEqual(await svc.confirm(proof,ctx),{linked:false});
+  const stopped={update_type:'bot_stopped',timestamp:1000000,chat_id:12345,user:{user_id:12345,is_bot:false}};
+  assert.deepEqual(await svc.stop(stopped,'z'.repeat(32)),{processed:false});
+  assert.deepEqual(await svc.stop({...stopped,user:{...stopped.user,is_bot:true}},secret),{processed:false});
+  assert.deepEqual(await svc.stop(stopped,secret),{processed:true});assert.equal(binding,null);
+  assert.deepEqual(await svc.stop(stopped,secret),{processed:true});
   const next=await svc.begin(ctx);now+=600;
   const expiredToken=new URL(next.url).searchParams.get('start');
   assert.deepEqual(await svc.claim({...update,payload:expiredToken},secret),{claimed:false});

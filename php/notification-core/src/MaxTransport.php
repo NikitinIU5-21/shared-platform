@@ -40,6 +40,17 @@ final class MaxTransport
             return self::send($accessToken,$timeoutMs,$m['destination']??'', $body,$http);
         };
     }
+    /** Queue-safe transport that rechecks the application-owned MAX binding before every send. */
+    public static function boundCreate(string $accessToken,\Closure $isDestinationActive,int $timeoutMs=5000,?\Closure $http=null):\Closure
+    {
+        $send=self::create($accessToken,$timeoutMs,$http);
+        return static function(array $m)use($send,$isDestinationActive):bool{
+            $destination=$m['destination']??null;
+            if(($m['channel']??null)!=='max'||!self::user($destination))return false;
+            try{if($isDestinationActive($destination)!==true)return false;}catch(\Throwable){return false;}
+            return $send($m);
+        };
+    }
     /** Internal enrollment-only sender. */
     public static function linkCodeSender(string $accessToken,int $timeoutMs=5000,?\Closure $http=null):\Closure
     {

@@ -9,6 +9,10 @@ ContactVerification can receive the notification service's deliverContactVerific
 Password-reset links and contact-verification codes are delivered directly and are deliberately excluded from Notification Queue. Do not automatically retry verification codes or recovery secrets after ambiguous provider timeouts. The durable queue only accepts password_changed, reminder and system messages. Future durable delivery should distinguish transactional notifications from marketing, avoid persisting plaintext codes, and use appropriate idempotency/retention. Tests use synthetic transport closures only. No live sends or production changes.
 
 
+## MAX bot stop and queued delivery
+
+The authenticated MAX webhook handler must pass bot_stopped updates to the link service's stop method. The store revokes the encrypted binding and clears pending enrollment state by the HMAC lookup digest; raw MAX user IDs are not persisted. Use the binding-aware MAX transport for queue workers so a revoked or disabled binding blocks delivery at dispatch time. The host application still owns the HTTPS webhook route, event acknowledgement, consent/preferences and process supervision.
+
 ## Web Push adapter contract
 
 For `webpush`, the destination must be the lowercase SHA-256 hash/reference already used by the application to identify a stored subscription. The queue encrypts this reference with the message and never receives the raw endpoint URL, `p256dh` or `auth` keys. The application worker resolves the reference against its own subscription table, verifies that the subscription is still active and sends a plain-text payload through its installed Web Push library.

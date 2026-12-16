@@ -5,10 +5,11 @@ const hash=v=>createHash('sha256').update(v,'ascii').digest('hex');
 const trusted=c=>c?.sessionVerified===true&&c?.reauthenticated===true&&id(c.subjectId)&&hex(c.sessionBinding);
 const secret=v=>typeof v==='string'&&v.length>=32&&v.length<=256&&!/[^A-Za-z0-9_-]/.test(v);
 const numeric=v=>Number.isSafeInteger(v)&&v>0&&v<=4503599627370495;
+const authenticated=(provided,expected)=>secret(provided)&&provided.length===expected.length&&timingSafeEqual(Buffer.from(provided),Buffer.from(expected));
 export function createMaxLink({store,applicationId,botUsername,botId,webhookSecret,codeKey}){
   if(!id(applicationId)||typeof botUsername!=='string'||botUsername.length<3||botUsername.length>64||/[^A-Za-z0-9_.-]/.test(botUsername)||
     !numeric(botId)||!secret(webhookSecret)||!Buffer.isBuffer(codeKey)||codeKey.length!==32||
-    !store||!['begin','claim','confirm'].every(k=>typeof store[k]==='function'))throw new TypeError('Invalid MAX bot configuration');
+    !store||!['begin','claim','confirm','revokeByUserId'].every(k=>typeof store[k]==='function'))throw new TypeError('Invalid MAX bot configuration');
   const scope={applicationId,botId:String(botId)};
   const codeDigest=(attemptId,code)=>createHmac('sha256',codeKey).update(['max-link-v1',applicationId,String(botId),attemptId,code].join('\0')).digest('hex');
   return {
@@ -22,8 +23,7 @@ export function createMaxLink({store,applicationId,botUsername,botId,webhookSecr
     },
     // Internal authenticated webhook only. Caller acknowledges the webhook separately with HTTP 200.
     async claim(update,providedSecret){
-      if(!secret(providedSecret)||providedSecret.length!==webhookSecret.length||
-        !timingSafeEqual(Buffer.from(providedSecret),Buffer.from(webhookSecret)))return {claimed:false};
+      if(!authenticated(providedSecret,webhookSecret))return {claimed:false};
       const u=update?.user;
       if(update?.update_type!=='bot_started'||update?.is_channel===true||u?.is_bot!==false||!numeric(u?.user_id)||
         typeof update.payload!=='string'||!hex(update.payload))return {claimed:false};
@@ -31,6 +31,13 @@ export function createMaxLink({store,applicationId,botUsername,botId,webhookSecr
       const r=await store.claim({...scope,attemptId,userId,codeDigest:codeDigest(attemptId,code)});
       if(r!==true)return {claimed:false};
       return {claimed:true,userId,code};
+    },
+    async stop(update,providedSecret){
+      if(!authenticated(providedSecret,webhookSecret))return {processed:false};
+      const u=update?.user;
+      if(update?.update_type!=='bot_stopped'||!numeric(update.timestamp)||!numeric(update.chat_id)||
+        u?.is_bot!==false||!numeric(u.user_id))return {processed:false};
+      return {processed:await store.revokeByUserId(String(u.user_id))===true};
     },
     async confirm(input,context){
       if(!trusted(context)||context.confirmed!==true||!hex(input?.attemptId)||typeof input?.code!=='string'||input.code.length!==6||/[^0-9]/.test(input.code))return {linked:false};

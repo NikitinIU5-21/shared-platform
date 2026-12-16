@@ -35,6 +35,14 @@ final class MaxLink
         if(!$this->store->claim($this->scope()+['attemptId'=>$attempt,'userId'=>(string)$id,'codeDigest'=>$this->digest($attempt,$code)]))return ['claimed'=>false];
         return ['claimed'=>true,'userId'=>(string)$id,'code'=>$code];
     }
+    public function stop(array $update,mixed $providedSecret):array
+    {
+        if(!self::secret($providedSecret)||!hash_equals($this->webhookSecret,$providedSecret))return ['processed'=>false];
+        $user=$update['user']??null;$userId=$user['user_id']??null;
+        if(($update['update_type']??null)!=='bot_stopped'||!self::numeric($update['timestamp']??null)||
+            !self::numeric($update['chat_id']??null)||($user['is_bot']??null)!==false||!self::numeric($userId))return ['processed'=>false];
+        return ['processed'=>$this->store->revokeByUserId((string)$userId)];
+    }
     public function confirm(array $input,array $context):array
     {
         $attempt=$input['attemptId']??null;$code=$input['code']??null;
