@@ -1,0 +1,13 @@
+{
+  "name": "nikitiniu5-21/notification-core",
+  "description": "Experimental plain-text notification dispatch",
+  "type": "library",
+  "require": {
+    "php": ">=8.2"
+  },
+  "autoload": {
+    "psr-4": {
+      "SharedPlatform\\Notification\\": "src/"
+    }
+  }
+}
