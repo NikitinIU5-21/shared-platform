@@ -6,6 +6,12 @@ function text(value,max, multiline=false) {
     (multiline?/[\x00-\x09\x0b-\x1f\x7f]/:/[\x00-\x1f\x7f]/).test(value))throw new TypeError('Invalid notification text');
   return value;
 }
+function resetUrl(value){
+  if(typeof value!=='string'||Buffer.byteLength(value)>2048||/[\x00-\x20\x7f]/.test(value))throw new TypeError('Invalid password reset URL');
+  let url;try{url=new URL(value);}catch{throw new TypeError('Invalid password reset URL');}
+  if(url.protocol!=='https:'||!url.hostname||url.username||url.password||url.hash)throw new TypeError('Invalid password reset URL');
+  return value;
+}
 function destination(channel,value){
   text(value,254);
   if(channel==='email'&&!/^[\x21-\x7e]+@[\x21-\x7e]+\.[\x21-\x7e]+$/.test(value))throw new TypeError('Invalid email destination');
@@ -27,13 +33,18 @@ export function createNotificationService({applicationName,transports,locale='ru
       return {subject:ru?app+': код подтверждения':app+': verification code',body:ru?app+': код '+code+'. Действует не более 10 минут. Никому не сообщайте код.':app+': code '+code+'. Valid for up to 10 minutes. Do not share it.'};
     }
     if(kind==='password_changed')return {subject:ru?app+': пароль изменён':app+': password changed',body:ru?'Пароль вашей учётной записи в '+app+' был изменён. Если это сделали не вы, обратитесь в службу поддержки приложения.':'Your '+app+' account password was changed. If this was not you, contact application support.'};
+    if(kind==='password_reset'){
+      const url=resetUrl(data?.resetUrl),time=now(),expiresAt=data?.expiresAt;
+      if(!Number.isSafeInteger(time)||!Number.isSafeInteger(expiresAt)||expiresAt<=time||expiresAt-time>3600)throw new TypeError('Invalid password reset message');
+      return {subject:ru?app+': восстановление доступа':app+': password reset',body:ru?'Для смены пароля перейдите по ссылке: '+url+'. Если вы не запрашивали восстановление, проигнорируйте это сообщение. Ссылка действует ограниченное время.':'To reset your password, open: '+url+'. If you did not request this, ignore this message. The link expires soon.'};
+    }
     if(kind==='reminder'||kind==='system')return {subject:app+': '+text(data?.title,140),body:text(data?.body,1000,true)};
     throw new TypeError('Unknown notification kind');
   }
   function prepare({channel,to,kind,data}={}){
     if(!channels.has(channel))throw new TypeError('Invalid channel');
     const target=destination(channel,to);
-    if(kind==='contact_verification'&&!['email','phone'].includes(channel))throw new TypeError('Unsupported verification channel');
+    if((kind==='contact_verification'||kind==='password_reset')&&!['email','phone'].includes(channel))throw new TypeError('Unsupported verification channel');
     const message=render(kind,data);
     return {channel,destination:target,subject:message.subject,body:message.body,kind};
   }
@@ -47,5 +58,7 @@ export function createNotificationService({applicationName,transports,locale='ru
   }
   return {prepare,send,async deliverContactVerification({channel,destination,code,expiresAt}={}){
     return (await send({channel,to:destination,kind:'contact_verification',data:{code,expiresAt}})).accepted;
+  },async deliverPasswordReset({channel,destination,resetUrl,expiresAt}={}){
+    return (await send({channel,to:destination,kind:'password_reset',data:{resetUrl,expiresAt}})).accepted;
   }};
 }

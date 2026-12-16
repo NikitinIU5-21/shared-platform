@@ -18,7 +18,8 @@
     "./postgres-account-store": "./postgres-account-store.js",
     "./profile": "./profile.js",
     "./contact-verification": "./contact-verification.js",
-    "./postgres-verification-store": "./postgres-verification-store.js"
+    "./postgres-verification-store": "./postgres-verification-store.js",
+    "./account-recovery": "./account-recovery.js"
   },
   "engines": {
     "node": ">=22"

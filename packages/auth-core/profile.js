@@ -82,10 +82,17 @@ export function createProfileService({store,applicationId,activeKeyId,getEncrypt
       const rows=await store.listContacts(applicationId,subjectId);
       return rows.map(r=>({contactId:r.contactId,channel:r.channel,value:open(r.envelope,subjectId,r.contactId).value,isPrimary:r.isPrimary,verifiedAt:r.verifiedAt}));
     },
-    async findVerifiedContact(channel,value){
+    async getVerifiedContact(channel,value){
       if(!channels.has(channel))return null;
       const normalized=contactValue(channel,value);
       const row=await store.findContact(applicationId,channel,digest(channel,normalized),true);
+      if(!row||row.verifiedAt===null||row.channel!==channel)return null;
+      const payload=open(row.envelope,row.subjectId,row.contactId);
+      if(payload.value!==normalized)return null;
+      return {subjectId:row.subjectId,contactId:row.contactId,channel,value:payload.value};
+    },
+    async findVerifiedContact(channel,value){
+      const row=await this.getVerifiedContact(channel,value);
       return row?{subjectId:row.subjectId,contactId:row.contactId}:null;
     },
     async markContactVerified(subjectId,contactId,context){
