@@ -42,3 +42,5 @@ echo "Session tests passed\n";
 require __DIR__ . '/registration.php';
 
 require __DIR__ . '/accounts.php';
+
+require __DIR__ . '/login.php';

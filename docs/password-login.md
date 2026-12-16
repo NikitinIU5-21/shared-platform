@@ -1,0 +1,9 @@
+# Password login and activation (experimental)
+
+Activation is an explicit, server-authorized administrator operation, pending -> active only. No public activation link or email verification yet. For self-registration, the application must choose and implement a trusted activation workflow. Never accept administratorAuthorized from HTTP input.
+
+Login normalizes ASCII login, verifies credentials only for an active account scoped to the app, and returns identical failure objects for missing, inactive and incorrect credentials. A dummy password hash performs comparable work for missing/ineligible accounts; this is not a timing guarantee. PHP requires a pre-generated dummy Argon2id hash with the same parameters as registration, generated outside the request path. Only current platform hash formats are supported, not legacy credentials. Apply rate limits before any password verification.
+
+The LoginStore is a contract, not an actual database implementation. commitSessionIfCurrent MUST atomically lock/recheck account identity, active status and unchanged hash, insert the digest-only session record into the same application's session table and return true only after commit. The provided fixture demonstrates expected semantics, not database transaction safety. Account disable/password change must coordinate using the same account lock and revoke existing sessions; protected operations must recheck account status. Do not log snapshots, hashes or bearer tokens.
+
+Tokens use the existing session format and configurable TTL. Transport must use HTTPS and Secure/HttpOnly/SameSite cookies, CSRF defenses, no session IDs in URLs, and safe login error handling. Independent review, database adapters, HTTP endpoints, password recovery, account activation policy and OAuth remain outstanding. Not production-ready.

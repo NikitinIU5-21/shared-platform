@@ -7,7 +7,8 @@
     ".": "./index.js",
     "./sessions": "./sessions.js",
     "./registration-policy": "./registration-policy.js",
-    "./accounts": "./accounts.js"
+    "./accounts": "./accounts.js",
+    "./password-login": "./password-login.js"
   },
   "engines": {
     "node": ">=22"
