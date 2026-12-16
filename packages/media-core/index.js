@@ -89,4 +89,6 @@ export function createMediaService({applicationId,objectStore,metadataStore,keyP
   }
   return Object.freeze({upload,get,delete:remove});
 }
+export function sealMedia(bytes,options){if(!Buffer.isBuffer(bytes)||bytes.length===0)throw new TypeError('Empty or invalid media');return encryptBytes(bytes,options);}
+export function openMedia(envelope,options){return decryptBytes(envelope,options);}
 export {sniffImage};
