@@ -24,6 +24,7 @@ $symbols=[
     ['interface','SharedPlatform\\Media\\MediaObjectStore'],
     ['interface','SharedPlatform\\Media\\MediaMetadataStore'],
     ['class','SharedPlatform\\Media\\FilesystemMediaObjectStore'],
+    ['class','SharedPlatform\\Media\\PdoMediaMetadataStore'],
 ];
 foreach($symbols as [$kind,$symbol]){
     $loaded=$kind==='interface'?interface_exists($symbol):class_exists($symbol);

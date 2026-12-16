@@ -15,14 +15,18 @@ $targets=[
         'migration'=>__DIR__.'/../../../database/postgresql/008_media.sql','driver'=>'pgsql']
 ];
 foreach($targets as $target){
-    if(!is_string($target['dsn'])||$target['dsn']==='')throw new RuntimeException('Both MySQL and PostgreSQL test DSNs are required');
+    if(!is_string($target['dsn'])||$target['dsn']===''||!is_string($target['user'])||!is_string($target['password']))
+        throw new RuntimeException('Both MySQL and PostgreSQL test DSNs are required');
     $pdo=new PDO($target['dsn'],$target['user'],$target['password'],[
         PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false
     ]);
-    $pdo->exec($target['driver']==='mysql'
-        ?"CREATE TABLE IF NOT EXISTS shared_media_objects (application_id VARBINARY(256) NOT NULL, object_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, owner_id VARBINARY(256) NOT NULL, mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, size_bytes BIGINT UNSIGNED NOT NULL, width INT UNSIGNED NOT NULL, height INT UNSIGNED NOT NULL, key_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, created_at BIGINT UNSIGNED NOT NULL, status VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'active', PRIMARY KEY(application_id,object_id)) ENGINE=InnoDB"
-        :"CREATE TABLE IF NOT EXISTS shared_media_objects (application_id varchar(256) NOT NULL, object_id varchar(36) NOT NULL, owner_id varchar(256) NOT NULL, mime_type varchar(32) NOT NULL, size_bytes bigint NOT NULL, width integer NOT NULL, height integer NOT NULL, key_id varchar(128) NOT NULL, created_at bigint NOT NULL, status varchar(16) NOT NULL DEFAULT 'active', PRIMARY KEY(application_id,object_id))");
-    applySql($pdo,$target['migration']);
+    if($target['driver']==='mysql'){
+        $exists=(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_media_objects'")->fetchColumn()>0;
+    }else{
+        $exists=$pdo->query("SELECT to_regclass('public.shared_media_objects') IS NOT NULL")->fetchColumn()===true||
+            $pdo->query("SELECT to_regclass('public.shared_media_objects') IS NOT NULL")->fetchColumn()==='t';
+    }
+    if(!$exists)applySql($pdo,$target['migration']);
     $store=new PdoMediaMetadataStore($pdo);$app='media-it-'.bin2hex(random_bytes(8));
     $id='7f4e3b2a-1c9d-4f6e-8a7b-1234567890ab';
     $metadata=['applicationId'=>$app,'objectId'=>$id,'ownerId'=>'user-1','mimeType'=>'image/webp','sizeBytes'=>1234,
