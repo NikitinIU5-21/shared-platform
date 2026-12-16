@@ -14,7 +14,9 @@
     "./yandex": "./yandex.js",
     "./vk-id": "./vk-id.js",
     "./external-identities": "./external-identities.js",
-    "./postgres-store": "./postgres-store.js"
+    "./postgres-store": "./postgres-store.js",
+    "./postgres-account-store": "./postgres-account-store.js",
+    "./profile": "./profile.js"
   },
   "engines": {
     "node": ">=22"
