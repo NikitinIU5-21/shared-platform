@@ -50,3 +50,5 @@ require __DIR__ . '/reset.php';
 require __DIR__ . '/oauth-attempts.php';
 
 require __DIR__ . '/yandex.php';
+
+require __DIR__ . '/vk-id.php';
