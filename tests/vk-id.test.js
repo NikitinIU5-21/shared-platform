@@ -39,13 +39,13 @@ test('rejects state mismatch, invalid device, identity and insecure callback',as
     access_token:'token',token_type:'bearer',expires_in:3600,state:wrongState,user_id:123
   })});
   await assert.rejects(provider.authenticate({code:'code',deviceId:'device-123',state,verifier:secret}),/token response invalid/);
-  await assert.rejects(provider.authenticate({code:'code',deviceId:'x',state:'B'.repeat(43),verifier:secret}),/Invalid VK ID authorization response/);
+  await assert.rejects(provider.authenticate({code:'code',deviceId:'x',state:state,verifier:secret}),/Invalid VK ID authorization response/);
   assert.throws(()=>createVkIdProvider({clientId:'x',redirectUri:'http://example.test/callback',fetchImpl:async()=>{}}));
   assert.throws(()=>createVkIdProvider({clientId:'1',redirectUri:'https://example.test/cb#fragment',fetchImpl:async()=>{}}));
   assert.throws(()=>createVkIdProvider({clientId:'1x',redirectUri:'https://example.test/cb',fetchImpl:async()=>{}}));
 });
 test('rejects failed HTTP exchange and malformed authorize attempt',async()=>{
   const failing=createVkIdProvider({clientId:'1',redirectUri:'https://example.test/callback',fetchImpl:async()=>response(503,{})});
-  await assert.rejects(failing.authenticate({code:'code',deviceId:'device-123',state:'B'.repeat(43),verifier:secret}),/request failed/);
+  await assert.rejects(failing.authenticate({code:'code',deviceId:'device-123',state:state,verifier:secret}),/request failed/);
   assert.throws(()=>failing.authorizationUrl({state:'bad',codeChallenge:challenge,codeChallengeMethod:'S256'}));
 });
