@@ -18,7 +18,7 @@ $accountExists=(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables 
 if(!$accountExists){foreach(explode(';',(string)file_get_contents(__DIR__.'/../../../database/mysql/002_accounts_profiles.sql')) as $sql){$sql=trim($sql);if($sql!=='')$pdo->exec($sql);}}
 $pdo->exec(file_get_contents(__DIR__ . '/../../../database/mysql/001_sessions.sql'));
 $seed=$pdo->prepare("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES(?,?,'active',0,0) ON DUPLICATE KEY UPDATE status='active'");
-foreach([['app',\"user'1\"],['App',\"user'1\"],['app','expired']] as [$appId,$subject])$seed->execute([$appId,$subject]);
+foreach([['app',"user'1"],['App',"user'1"],['app','expired']] as [$appId,$subject])$seed->execute([$appId,$subject]);
 $now = 1700000000;
 $clock = static function () use (&$now): int { return $now; };
 $store = new PdoSessionStore($pdo);
@@ -47,9 +47,9 @@ check($store->purgeExpired('app', $now) === 1);
 check((int) $pdo->query('SELECT COUNT(*) FROM shared_auth_sessions')->fetchColumn() === 1);
 $b->revoke($other['token']);
 check($b->verify($other['token']) === null);
-$active=$a->issue(\"user'1\");
-$pdo->prepare(\"UPDATE shared_auth_accounts SET status='disabled' WHERE application_id=? AND subject_id=?\")->execute(['app',\"user'1\"]);
+$active=$a->issue("user'1");
+$pdo->prepare("UPDATE shared_auth_accounts SET status='disabled' WHERE application_id=? AND subject_id=?")->execute(['app',"user'1"]);
 check($a->verify($active['token'])===null);
-$pdo->prepare(\"UPDATE shared_auth_accounts SET status='active' WHERE application_id=? AND subject_id=?\")->execute(['app',\"user'1\"]);
+$pdo->prepare("UPDATE shared_auth_accounts SET status='active' WHERE application_id=? AND subject_id=?")->execute(['app',"user'1"]);
 check($a->verify($active['token'])!==null);
 echo "MySQL session integration passed\n";
