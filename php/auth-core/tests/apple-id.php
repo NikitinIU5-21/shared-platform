@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if(PHP_SAPI!=='cli')exit(1);
+require_once __DIR__.'/../src/OAuthProviderAdapter.php';
 require_once __DIR__.'/../src/AppleIdProvider.php';
 use SharedPlatform\Auth\AppleIdProvider;
 function appleCheck(bool $ok):void{if(!$ok)throw new RuntimeException('Apple ID provider test failed');}

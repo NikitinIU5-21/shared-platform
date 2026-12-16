@@ -79,4 +79,9 @@ final class YandexIdProvider implements OAuthProviderAdapter
         return $this->authenticate($response['code']??null,$attempt['verifier']??null);
     }
 
+    public function authenticateResponse(array $response,array $attempt):array
+    {
+        return $this->authenticate($response['code']??null,$attempt['verifier']??null);
+    }
+
 }

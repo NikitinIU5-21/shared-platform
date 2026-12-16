@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if(PHP_SAPI!=='cli')exit(1);
+require_once __DIR__.'/../src/OAuthProviderAdapter.php';
 require_once __DIR__.'/../src/GoogleIdProvider.php';
 use SharedPlatform\Auth\GoogleIdProvider;
 function googleCheck(bool $ok):void{if(!$ok)throw new RuntimeException('Google ID provider test failed');}
