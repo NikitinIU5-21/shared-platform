@@ -18,6 +18,12 @@ Every read and delete invokes the application authorization callback. The defaul
 
 Deletion is a two-phase operation: mark metadata as deleting, remove the encrypted object, then remove metadata. If object or metadata deletion fails, the object remains marked deleting and is not readable; the application can retry cleanup. Store implementations must make markDeleting idempotent and scope every operation by application ID and object ID. Do not rely on deleting a public URL or exposing a storage bucket.
 
+## Included private filesystem adapter
+
+The Node package exposes createFilesystemMediaObjectStore from the ./filesystem-store subpath, and PHP provides FilesystemMediaObjectStore. Both store the already-encrypted versioned envelope as a private JSON file under an application-scoped SHA-256 directory. Object IDs must be UUIDv4; neither application IDs nor object IDs are used directly as filesystem paths. Writes use exclusive temporary files and an atomic hard-link commit so an existing object is never overwritten. Files are mode 0600 and directories mode 0700; reads reject symlinks and malformed envelopes. The filesystem adapter accepts only the five versioned AES-GCM envelope fields, never arbitrary plaintext metadata. Deletion is idempotent.
+
+Configure an absolute storage root outside every web root and public/static directory. It must be owned by the application runtime user and inaccessible to other users. Do not mount it into a public web server, do not expose its path or files, and include it in the application's encrypted-object backup/restore procedure. The adapter does not encrypt data itself; it stores only the AES-GCM envelope supplied by Media Core. The filesystem is local to the application host and is not a shared service.
+
 ## Adapter contracts
 
 - Object store: private put/get/delete by application ID and opaque object ID; delete should be idempotent.
