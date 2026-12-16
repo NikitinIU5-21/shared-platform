@@ -38,3 +38,5 @@ $a->revoke($second['token']);
 check($a->verify($second['token']) === null);
 check($a->verify('bad') === null);
 echo "Session tests passed\n";
+
+require __DIR__ . '/registration.php';
