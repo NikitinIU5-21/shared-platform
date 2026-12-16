@@ -26,7 +26,7 @@ try{
     catch(InvalidArgumentException){}
     $auditStore=new PdoAuditStore($pdo,$app);
     $logger=new AuditLogger($auditStore,$app,static fn():int=>$start+1);
-    $id=$logger->record(['action'=>'auth.login','outcome'=>'denied','reason'=>'invalid_credentials','actorId'=>'user-42','requestId'=>'req-42','method'=>'POST','route'=>'/api/login','statusCode'=>401]);
+    $id=$logger->record(['action'=>'auth.login','outcome'=>'denied','reason'=>'invalid_credentials','actorId'=>'~user-42','requestId'=>'req-42','method'=>'POST','route'=>'/api/login','statusCode'=>401]);
     $json=$pdo->prepare('SELECT event_json FROM shared_audit_events WHERE application_id=? AND event_id=?');$json->execute([$app,$id]);
     $event=json_decode((string)$json->fetchColumn(),true,16,JSON_THROW_ON_ERROR);
     pgSecurityCheck(($event['eventId']??null)===$id&&($event['applicationId']??null)===$app&&!isset($event['password'])&&!isset($event['email'])&&!isset($event['ip']));

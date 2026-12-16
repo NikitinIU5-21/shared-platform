@@ -1,7 +1,7 @@
 import {randomBytes} from 'node:crypto';
 const validId=v=>typeof v==='string'&&v.length>=1&&v.length<=256&&!/[^\x21-\x7e]/.test(v);
 const code=v=>typeof v==='string'&&/^[a-z][a-z0-9_.-]{0,63}$/.test(v);
-const auditId=v=>typeof v==='string'&&/^[A-Za-z0-9._:-]{1,256}$/.test(v);
+const auditId=v=>typeof v==='string'&&/^[A-Za-z0-9._:~-]{1,256}$/.test(v);
 const methods=new Set(['GET','HEAD','OPTIONS','POST','PUT','PATCH','DELETE']);
 const allowedFields=new Set(['action','outcome','reason','actorId','subjectId','requestId','method','route','statusCode']);
 export function createAuditLogger({store,applicationId,now=()=>Math.floor(Date.now()/1000)}={}){

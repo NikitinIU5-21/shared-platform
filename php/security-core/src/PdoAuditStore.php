@@ -14,7 +14,7 @@ final class PdoAuditStore implements AuditStore
             throw new \InvalidArgumentException('Expected exception-mode PDO with native prepares and a valid application ID');
     }
     private static function code(mixed $v):bool{return is_string($v)&&preg_match('/\A[a-z][a-z0-9_.-]{0,63}\z/D',$v)===1;}
-    private static function opaqueId(mixed $v,int $max=256):bool{return is_string($v)&&strlen($v)<=$max&&preg_match('/\A[A-Za-z0-9._:-]{1,256}\z/D',$v)===1;}
+    private static function opaqueId(mixed $v,int $max=256):bool{return is_string($v)&&strlen($v)<=$max&&preg_match('/\A[A-Za-z0-9._:~-]{1,256}\z/D',$v)===1;}
     private static function validate(array $e,string $applicationId):string
     {
         $allowed=['version','eventId','applicationId','occurredAt','action','outcome','reason','actorId','subjectId','requestId','method','route','statusCode'];

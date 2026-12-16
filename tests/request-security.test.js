@@ -48,7 +48,7 @@ test('rate limiter hashes raw identities and enforces atomic fixed-window limits
 
 test('audit logger stores allowlisted metadata only and rejects accidental secrets or PII fields',async()=>{
   const events=[];const logger=createAuditLogger({applicationId:'app-a',store:{async append(e){events.push(e);return true;}},now:()=>1700000000});
-  const id=await logger.record({action:'auth.login',outcome:'denied',reason:'invalid_credentials',actorId:'account-42',requestId:'req-123',method:'POST',route:'/api/login',statusCode:401});
+  const id=await logger.record({action:'auth.login',outcome:'denied',reason:'invalid_credentials',actorId:'~account-42',requestId:'req-123',method:'POST',route:'/api/login',statusCode:401});
   assert.equal(id,events[0].eventId);assert.equal(events[0].applicationId,'app-a');assert.equal(events[0].occurredAt,1700000000);assert.equal(events[0].route,'/api/login');
   assert.equal('password' in events[0],false);assert.equal('email' in events[0],false);assert.equal('ip' in events[0],false);
   await assert.rejects(logger.record({action:'auth.login',outcome:'failure',password:'secret'}),TypeError);
