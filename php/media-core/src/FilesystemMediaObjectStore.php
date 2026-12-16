@@ -47,8 +47,8 @@ final class FilesystemMediaObjectStore implements MediaObjectStore
     }
     private function validEnvelope(mixed $value):bool
     {
-        if(!is_array($value)||($value['version']??null)!==1||!self::validId($value['keyId']??null)||
-            strlen($value['keyId'])>128)return false;
+        if(!is_array($value)||count($value)!==5||array_diff(array_keys($value),['version','keyId','iv','tag','data'])||
+            ($value['version']??null)!==1||!self::validId($value['keyId']??null)||strlen($value['keyId'])>128)return false;
         foreach(['iv'=>12,'tag'=>16] as $name=>$length){
             $encoded=$value[$name]??null;
             if(!is_string($encoded))return false;
@@ -58,7 +58,7 @@ final class FilesystemMediaObjectStore implements MediaObjectStore
         $encoded=$value['data']??null;
         if(!is_string($encoded)||strlen($encoded)>4*(int)ceil($this->maxObjectBytes/3))return false;
         $decoded=base64_decode($encoded,true);
-        return $decoded!==false&&strlen($decoded)<=$this->maxObjectBytes&&base64_encode($decoded)===$encoded;
+        return $decoded!==false&&strlen($decoded)>0&&strlen($decoded)<=$this->maxObjectBytes&&base64_encode($decoded)===$encoded;
     }
     public function put(string $applicationId,string $objectId,array $envelope):bool
     {

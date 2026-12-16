@@ -24,6 +24,7 @@ try{
     fsMediaCheck($store->delete('app-one',$id));
     fsMediaCheck($store->get('app-one',$id)===null);
     fsMediaReject(fn()=>$store->put('app-one',$id,['version'=>2]+$envelope));
+    fsMediaReject(fn()=>$store->put('app-one',$id,$envelope+['plaintext'=>'must-not-be-stored']));
     fsMediaReject(fn()=>$store->put('app-one','../../escape',$envelope));
     $other='7f4e3b2a-1c9d-4f6e-8a7b-1234567890ac';
     $otherHash=hash('sha256',$other);$target=dirname($file).DIRECTORY_SEPARATOR.$otherHash.'.json';

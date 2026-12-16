@@ -54,5 +54,6 @@ test('filesystem store rejects malformed envelopes and unsafe roots',async()=>{
     await assert.rejects(store.put({applicationId:'app',objectId:randomUUID(),envelope:{...envelope,version:2}}),/envelope/);
     await assert.rejects(store.put({applicationId:'app',objectId:'../../escape',envelope}),/object ID/);
     await assert.rejects(store.put({applicationId:'app',objectId:randomUUID(),envelope:{...envelope,iv:'bad'}}),/envelope/);
+    await assert.rejects(store.put({applicationId:'app',objectId:randomUUID(),envelope:{...envelope,plaintext:'must-not-be-stored'}}),/envelope/);
   });
 });

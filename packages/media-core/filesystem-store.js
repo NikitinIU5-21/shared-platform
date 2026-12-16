@@ -12,8 +12,10 @@ function validBase64(value,expectedLength,maxLength){
   return bytes.toString('base64')===value&&bytes.length<=maxLength&&(expectedLength===null||bytes.length===expectedLength);
 }
 function validEnvelope(value,maxBytes){
-  return !!value&&typeof value==='object'&&!Array.isArray(value)&&value.version===1&&validId(value.keyId)&&value.keyId.length<=128&&
-    validBase64(value.iv,12,12)&&validBase64(value.tag,16,16)&&validBase64(value.data,null,maxBytes);
+  if(!value||typeof value!=='object'||Array.isArray(value))return false;
+  const keys=Object.keys(value).sort();
+  return keys.length===5&&keys.join(',')==='data,iv,keyId,tag,version'&&value.version===1&&validId(value.keyId)&&value.keyId.length<=128&&
+    validBase64(value.iv,12,12)&&validBase64(value.tag,16,16)&&validBase64(value.data,null,maxBytes)&&Buffer.from(value.data,'base64').length>0;
 }
 function regularDirectory(stat){return stat.isDirectory()&&!stat.isSymbolicLink();}
 export function createFilesystemMediaObjectStore({rootDir,maxObjectBytes=15*1024*1024}={}){
