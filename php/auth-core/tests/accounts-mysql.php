@@ -26,6 +26,8 @@ use SharedPlatform\Auth\PasswordReset;
 use SharedPlatform\Auth\ExternalIdentityService;
 use SharedPlatform\Auth\PdoAccountStore;
 use SharedPlatform\Auth\ProfileService;
+use SharedPlatform\Auth\AccountRecovery;
+use SharedPlatform\Notification\NotificationService;
 use SharedPlatform\Auth\PdoSessionStore;
 use SharedPlatform\Auth\SessionService;
 
