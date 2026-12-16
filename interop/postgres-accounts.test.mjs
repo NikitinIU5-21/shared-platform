@@ -131,9 +131,9 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.deepEqual(knownRecovery,{requested:true});assert.deepEqual(unknownRecovery,knownRecovery);
     assert.equal(recoveryMessages.length,1);assert.equal(recoveryMessages[0].destination,'verify@example.test');
     assert.equal(outboundMessages[0].kind,'password_reset');
-    const resetToken=new URL(recoveryMessages[0].resetUrl).searchParams.get('token');
-    assert.match(resetToken,/^[a-f0-9]{64}$/);
-    assert.deepEqual(await reset.redeem({token:resetToken,newPassword:'Another synthetic recovery passphrase'}),{reset:true});
+    const recoveryToken=new URL(recoveryMessages[0].resetUrl).searchParams.get('token');
+    assert.match(recoveryToken,/^[a-f0-9]{64}$/);
+    assert.deepEqual(await reset.redeem({token:recoveryToken,newPassword:'Another synthetic recovery passphrase'}),{reset:true});
     assert.equal((await profiles.setContact(created.account.subjectId,'email','verify@example.test',{isPrimary:true})).saved,true);
     assert.ok(await profiles.findVerifiedContact('email','verify@example.test'));
     const exp=await profiles.setContact(created.account.subjectId,'phone','+12025550100');
