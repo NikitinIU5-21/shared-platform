@@ -53,7 +53,7 @@ test('delivery failure does not reveal account existence or reset token',async()
   assert.ok(base);
 });
 test('recovery rejects unsafe reset URL configuration and never sends it',async()=>{
-  for(const url of ['http://app.example.test/reset','https://user:pass@app.example.test/reset','https://app.example.test/reset#token','https://app.example.test/reset\\r\\nBcc:x@y.test']){
+  for(const url of ['http://app.example.test/reset','https://user:pass@app.example.test/reset','https://app.example.test/reset#token','https://app.example.test/reset'+String.fromCharCode(13,10)+'Bcc:x@y.test']){
     const service=createAccountRecovery({profileService:{getVerifiedContact:async()=>({subjectId:'account-42',channel:'email',value:'member@example.test'})},
       passwordResetService:{issue:async()=>({token:'c'.repeat(64),expiresAt:1700000900})},
       buildResetUrl:()=>url,deliver:async()=>{throw Error('must not be called');}});

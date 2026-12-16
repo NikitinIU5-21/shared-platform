@@ -92,7 +92,9 @@ export function createProfileService({store,applicationId,activeKeyId,getEncrypt
       return {subjectId:row.subjectId,contactId:row.contactId,channel,value:payload.value};
     },
     async findVerifiedContact(channel,value){
-      const row=await this.getVerifiedContact(channel,value);
+      if(!channels.has(channel))return null;
+      const normalized=contactValue(channel,value);
+      const row=await store.findContact(applicationId,channel,digest(channel,normalized),true);
       return row?{subjectId:row.subjectId,contactId:row.contactId}:null;
     },
     async markContactVerified(subjectId,contactId,context){
