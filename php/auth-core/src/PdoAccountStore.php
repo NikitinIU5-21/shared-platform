@@ -1,0 +1,235 @@
+<?php
+declare(strict_types=1);
+namespace SharedPlatform\Auth;
+
+final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetStore, ExternalIdentityStore, ProfileStore
+{
+    public function __construct(private \PDO $pdo)
+    {
+        if ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql' ||
+            $pdo->getAttribute(\PDO::ATTR_ERRMODE)!==\PDO::ERRMODE_EXCEPTION ||
+            (bool)$pdo->getAttribute(\PDO::ATTR_EMULATE_PREPARES)) {
+            throw new \InvalidArgumentException('Expected MySQL PDO with exception mode and native prepares');
+        }
+    }
+    private function run(string $sql,array $params=[]):\PDOStatement
+    {
+        $s=$this->pdo->prepare($sql);$s->execute($params);return $s;
+    }
+    private function transaction(callable $fn):mixed
+    {
+        if($this->pdo->inTransaction())throw new \LogicException('Nested transaction is not supported');
+        $this->pdo->beginTransaction();
+        try{$result=$fn();$this->pdo->commit();return $result;}
+        catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
+    private static function duplicate(\PDOException $e):bool
+    {
+        return ($e->errorInfo[1]??null)===1062;
+    }
+    private static function timeValue(mixed $v):int
+    {
+        if(!is_int($v)&&(!is_string($v)||!preg_match('/\A[0-9]{1,16}\z/D',$v)))throw new \UnexpectedValueException('Invalid DB timestamp');
+        $n=(int)$v;if($n<0||$n>9007199254740991)throw new \UnexpectedValueException('Invalid DB timestamp');return $n;
+    }
+    private static function contactRow(array $r):array
+    {
+        return ['contactId'=>$r['contact_id'],'subjectId'=>$r['subject_id'],'channel'=>$r['channel'],
+            'lookupDigest'=>$r['lookup_digest'],'envelope'=>json_decode($r['contact_envelope'],true,16,JSON_THROW_ON_ERROR),
+            'isPrimary'=>(bool)$r['is_primary'],'verifiedAt'=>$r['verified_at']===null?null:self::timeValue($r['verified_at']),
+            'createdAt'=>self::timeValue($r['created_at']),'updatedAt'=>self::timeValue($r['updated_at'])];
+    }
+
+    public function create(array $record,?string $invitationDigest):bool
+    {
+        try{return $this->transaction(function()use($record,$invitationDigest):bool{
+            if($invitationDigest!==null){
+                $inv=$this->run("SELECT digest FROM shared_auth_invitations WHERE application_id=? AND digest=? AND consumed_at IS NULL AND expires_at>UNIX_TIMESTAMP() FOR UPDATE",
+                    [$record['applicationId'],$invitationDigest])->fetch(\PDO::FETCH_ASSOC);
+                if(!$inv)return false;
+            }
+            $this->run("INSERT INTO shared_auth_accounts (application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES (?,?,?,?,?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
+                [$record['applicationId'],$record['subjectId'],$record['login'],$record['displayName'],$record['passwordHash'],$record['status']]);
+            if($invitationDigest!==null){
+                $used=$this->run("UPDATE shared_auth_invitations SET consumed_at=UNIX_TIMESTAMP() WHERE application_id=? AND digest=? AND consumed_at IS NULL AND expires_at>UNIX_TIMESTAMP()",
+                    [$record['applicationId'],$invitationDigest]);
+                if($used->rowCount()!==1)throw new \RuntimeException('Invitation consumption race');
+            }
+            return true;
+        });}catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
+    }
+    public function findByLogin(string $applicationId,string $login):?array
+    {
+        $r=$this->run("SELECT application_id,subject_id,login,display_name,password_hash,status FROM shared_auth_accounts WHERE application_id=? AND login=?",
+            [$applicationId,$login])->fetch(\PDO::FETCH_ASSOC);
+        return $r?['applicationId'=>$r['application_id'],'subjectId'=>$r['subject_id'],'login'=>$r['login'],
+            'displayName'=>$r['display_name'],'passwordHash'=>$r['password_hash'],'status'=>$r['status']]:null;
+    }
+    public function activatePending(string $applicationId,string $subjectId):bool
+    {
+        return $this->run("UPDATE shared_auth_accounts SET status='active',updated_at=UNIX_TIMESTAMP() WHERE application_id=? AND subject_id=? AND status='pending'",
+            [$applicationId,$subjectId])->rowCount()===1;
+    }
+    public function commitSessionIfCurrent(array $snapshot,array $session):bool
+    {
+        return $this->transaction(function()use($snapshot,$session):bool{
+            $a=$this->run("SELECT login,password_hash,status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",
+                [$snapshot['applicationId'],$snapshot['subjectId']])->fetch(\PDO::FETCH_ASSOC);
+            if(!$a||$a['status']!=='active'||$a['login']!==$snapshot['login']||$a['password_hash']!==$snapshot['passwordHash'])return false;
+            $this->run("INSERT INTO shared_auth_sessions (application_id,digest,subject_id,created_at,expires_at) VALUES (?,?,?,?,?)",
+                [$session['applicationId'],$session['digest'],$session['subjectId'],$session['createdAt'],$session['expiresAt']]);
+            return true;
+        });
+    }
+    public function replaceReset(array $record):bool
+    {
+        return $this->transaction(function()use($record):bool{
+            $a=$this->run("SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",
+                [$record['applicationId'],$record['subjectId']])->fetch(\PDO::FETCH_ASSOC);
+            if(($a['status']??null)!=='active')return false;
+            $this->run("DELETE FROM shared_auth_password_resets WHERE application_id=? AND subject_id=?",
+                [$record['applicationId'],$record['subjectId']]);
+            $this->run("INSERT INTO shared_auth_password_resets (application_id,digest,subject_id,created_at,expires_at) VALUES (?,?,?,?,?)",
+                [$record['applicationId'],$record['digest'],$record['subjectId'],$record['createdAt'],$record['expiresAt']]);
+            return true;
+        });
+    }
+    public function findReset(string $applicationId,string $digest):?array
+    {
+        $r=$this->run("SELECT r.application_id,r.digest,r.subject_id,r.created_at,r.expires_at FROM shared_auth_password_resets r JOIN shared_auth_accounts a ON a.application_id=r.application_id AND a.subject_id=r.subject_id WHERE r.application_id=? AND r.digest=? AND a.status='active'",
+            [$applicationId,$digest])->fetch(\PDO::FETCH_ASSOC);
+        return $r?['applicationId'=>$r['application_id'],'digest'=>$r['digest'],'subjectId'=>$r['subject_id'],
+            'createdAt'=>self::timeValue($r['created_at']),'expiresAt'=>self::timeValue($r['expires_at'])]:null;
+    }
+    public function consumeAndReset(array $command):bool
+    {
+        return $this->transaction(function()use($command):bool{
+            $r=$this->run("SELECT a.status,p.expires_at,UNIX_TIMESTAMP() AS db_now FROM shared_auth_accounts a JOIN shared_auth_password_resets p ON p.application_id=a.application_id AND p.subject_id=a.subject_id WHERE a.application_id=? AND a.subject_id=? AND p.digest=? FOR UPDATE",
+                [$command['applicationId'],$command['subjectId'],$command['digest']])->fetch(\PDO::FETCH_ASSOC);
+            if(!$r||$r['status']!=='active'||self::timeValue($r['expires_at'])<=self::timeValue($r['db_now']))return false;
+            $this->run("UPDATE shared_auth_accounts SET password_hash=?,updated_at=UNIX_TIMESTAMP() WHERE application_id=? AND subject_id=? AND status='active'",
+                [$command['passwordHash'],$command['applicationId'],$command['subjectId']]);
+            $this->run("DELETE FROM shared_auth_password_resets WHERE application_id=? AND subject_id=?",
+                [$command['applicationId'],$command['subjectId']]);
+            $this->run("DELETE FROM shared_auth_sessions WHERE application_id=? AND subject_id=?",
+                [$command['applicationId'],$command['subjectId']]);
+            return true;
+        });
+    }
+    public function find(string $applicationId,string $provider,string $providerSubject):?array
+    {
+        $r=$this->run("SELECT i.application_id,i.provider,i.provider_subject,i.subject_id,a.status AS account_status FROM shared_auth_external_identities i JOIN shared_auth_accounts a ON a.application_id=i.application_id AND a.subject_id=i.subject_id WHERE i.application_id=? AND i.provider=? AND i.provider_subject=?",
+            [$applicationId,$provider,$providerSubject])->fetch(\PDO::FETCH_ASSOC);
+        return $r?['applicationId'=>$r['application_id'],'provider'=>$r['provider'],'providerSubject'=>$r['provider_subject'],
+            'subjectId'=>$r['subject_id'],'accountStatus'=>$r['account_status']]:null;
+    }
+    public function link(array $record):bool
+    {
+        try{return $this->transaction(function()use($record):bool{
+            $a=$this->run("SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",
+                [$record['applicationId'],$record['subjectId']])->fetch(\PDO::FETCH_ASSOC);
+            if(($a['status']??null)!=='active')return false;
+            $existing=$this->run("SELECT subject_id FROM shared_auth_external_identities WHERE application_id=? AND provider=? AND provider_subject=?",
+                [$record['applicationId'],$record['provider'],$record['providerSubject']])->fetchColumn();
+            if($existing!==false)return $existing===$record['subjectId'];
+            $same=$this->run("SELECT 1 FROM shared_auth_external_identities WHERE application_id=? AND subject_id=? AND provider=?",
+                [$record['applicationId'],$record['subjectId'],$record['provider']])->fetchColumn();
+            if($same!==false)return false;
+            $this->run("INSERT INTO shared_auth_external_identities (application_id,provider,provider_subject,subject_id,created_at) VALUES (?,?,?,?,UNIX_TIMESTAMP())",
+                [$record['applicationId'],$record['provider'],$record['providerSubject'],$record['subjectId']]);
+            return true;
+        });}catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
+    }
+    public function unlink(array $record):bool
+    {
+        return $this->transaction(function()use($record):bool{
+            $a=$this->run("SELECT status,password_hash FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",
+                [$record['applicationId'],$record['subjectId']])->fetch(\PDO::FETCH_ASSOC);
+            if(!$a||$a['status']!=='active')return false;
+            $owner=$this->run("SELECT subject_id FROM shared_auth_external_identities WHERE application_id=? AND provider=? AND provider_subject=? FOR UPDATE",
+                [$record['applicationId'],$record['provider'],$record['providerSubject']])->fetchColumn();
+            if($owner!==$record['subjectId'])return false;
+            $other=$this->run("SELECT 1 FROM shared_auth_external_identities WHERE application_id=? AND subject_id=? AND NOT(provider=? AND provider_subject=?) LIMIT 1",
+                [$record['applicationId'],$record['subjectId'],$record['provider'],$record['providerSubject']])->fetchColumn();
+            if(!$a['password_hash']&&$other===false)return false;
+            $this->run("DELETE FROM shared_auth_external_identities WHERE application_id=? AND provider=? AND provider_subject=? AND subject_id=?",
+                [$record['applicationId'],$record['provider'],$record['providerSubject'],$record['subjectId']]);
+            return true;
+        });
+    }
+    public function getProfile(string $applicationId,string $subjectId):?array
+    {
+        $r=$this->run("SELECT p.schema_version,p.profile_envelope,p.updated_at FROM shared_auth_profiles p JOIN shared_auth_accounts a ON a.application_id=p.application_id AND a.subject_id=p.subject_id WHERE p.application_id=? AND p.subject_id=? AND a.status='active'",
+            [$applicationId,$subjectId])->fetch(\PDO::FETCH_ASSOC);
+        return $r?['schemaVersion'=>(int)$r['schema_version'],'envelope'=>json_decode($r['profile_envelope'],true,16,JSON_THROW_ON_ERROR),
+            'updatedAt'=>self::timeValue($r['updated_at'])]:null;
+    }
+    public function putProfile(array $record):bool
+    {
+        return $this->transaction(function()use($record):bool{
+            $a=$this->run("SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",
+                [$record['applicationId'],$record['subjectId']])->fetch(\PDO::FETCH_ASSOC);
+            if(($a['status']??null)!=='active')return false;
+            $this->run("INSERT INTO shared_auth_profiles (application_id,subject_id,schema_version,profile_envelope,updated_at) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE schema_version=VALUES(schema_version),profile_envelope=VALUES(profile_envelope),updated_at=VALUES(updated_at)",
+                [$record['applicationId'],$record['subjectId'],$record['schemaVersion'],json_encode($record['envelope'],JSON_THROW_ON_ERROR),$record['updatedAt']]);
+            return true;
+        });
+    }
+    public function findContact(string $applicationId,string $channel,string $lookupDigest,bool $verifiedOnly=false):?array
+    {
+        $sql="SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a ON a.application_id=c.application_id AND a.subject_id=c.subject_id WHERE c.application_id=? AND c.channel=? AND c.lookup_digest=? AND a.status='active'";
+        if($verifiedOnly)$sql.=" AND c.verified_at IS NOT NULL";
+        $r=$this->run($sql,[$applicationId,$channel,$lookupDigest])->fetch(\PDO::FETCH_ASSOC);
+        return $r?self::contactRow($r):null;
+    }
+    public function listContacts(string $applicationId,string $subjectId):array
+    {
+        $rows=$this->run("SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a ON a.application_id=c.application_id AND a.subject_id=c.subject_id WHERE c.application_id=? AND c.subject_id=? AND a.status='active' ORDER BY c.channel,c.is_primary DESC,c.created_at",
+            [$applicationId,$subjectId])->fetchAll(\PDO::FETCH_ASSOC);
+        return array_map([self::class,'contactRow'],$rows);
+    }
+    public function putContact(array $record):bool
+    {
+        try{return $this->transaction(function()use($record):bool{
+            $a=$this->run("SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",
+                [$record['applicationId'],$record['subjectId']])->fetch(\PDO::FETCH_ASSOC);
+            if(($a['status']??null)!=='active')return false;
+            if($record['isPrimary'])$this->run("UPDATE shared_auth_contacts SET is_primary=0,updated_at=? WHERE application_id=? AND subject_id=? AND channel=?",
+                [$record['updatedAt'],$record['applicationId'],$record['subjectId'],$record['channel']]);
+            $existing=$this->run("SELECT subject_id FROM shared_auth_contacts WHERE application_id=? AND contact_id=? FOR UPDATE",
+                [$record['applicationId'],$record['contactId']])->fetchColumn();
+            $envelope=json_encode($record['envelope'],JSON_THROW_ON_ERROR);
+            if($existing!==false){
+                if($existing!==$record['subjectId'])return false;
+                $this->run("UPDATE shared_auth_contacts SET lookup_digest=?,contact_envelope=?,is_primary=?,verified_at=?,updated_at=? WHERE application_id=? AND contact_id=?",
+                    [$record['lookupDigest'],$envelope,(int)$record['isPrimary'],$record['verifiedAt'],$record['updatedAt'],$record['applicationId'],$record['contactId']]);
+            }else{
+                $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    [$record['applicationId'],$record['contactId'],$record['subjectId'],$record['channel'],$record['lookupDigest'],
+                        $envelope,(int)$record['isPrimary'],$record['verifiedAt'],$record['createdAt'],$record['updatedAt']]);
+            }
+            return true;
+        });}catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
+    }
+    public function markContactVerified(string $applicationId,string $subjectId,string $contactId,int $verifiedAt):bool
+    {
+        return $this->run("UPDATE shared_auth_contacts SET verified_at=?,updated_at=? WHERE application_id=? AND subject_id=? AND contact_id=? AND verified_at IS NULL AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
+            [$verifiedAt,$verifiedAt,$applicationId,$subjectId,$contactId])->rowCount()===1;
+    }
+    public function deleteContact(string $applicationId,string $subjectId,string $contactId):bool
+    {
+        return $this->run("DELETE FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
+            [$applicationId,$subjectId,$contactId])->rowCount()===1;
+    }
+    public function recordConsent(array $record):bool
+    {
+        $s=$this->run("INSERT INTO shared_auth_consents (application_id,subject_id,purpose,document_version,accepted_at) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE accepted_at=accepted_at",
+            [$record['applicationId'],$record['subjectId'],$record['purpose'],$record['documentVersion'],$record['acceptedAt']]);
+        return $s->rowCount()===1;
+    }
+    public function withdrawConsent(array $record):bool
+    {
+        return $this->run("UPDATE shared_auth_consents SET withdrawn_at=? WHERE application_id=? AND subject_id=? AND purpose=? AND document_version=? AND withdrawn_at IS NULL",
+            [$record['withdrawnAt'],$record['applicationId'],$record['subjectId'],$record['purpose'],$record['documentVersion']])->rowCount()===1;
+    }
+}

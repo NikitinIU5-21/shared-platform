@@ -1,9 +1,12 @@
 {
   "name": "nikitiniu5-21/auth-core",
-  "description": "Experimental PHP session primitives",
+  "description": "Experimental PHP account, session and encrypted profile primitives",
   "type": "library",
   "require": {
-    "php": ">=8.2"
+    "php": ">=8.2",
+    "ext-pdo": "*",
+    "ext-json": "*",
+    "ext-openssl": "*"
   },
   "autoload": {
     "psr-4": {
