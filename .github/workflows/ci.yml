@@ -40,6 +40,7 @@ jobs:
           composer install --no-interaction --no-progress --no-scripts
           php php/tests/composer-autoload.php
       - run: php -l php/media-core/src/MediaObjectStore.php && php -l php/media-core/src/MediaMetadataStore.php && php -l php/media-core/src/MediaService.php && php -l php/media-core/tests/media.php && php php/media-core/tests/media.php
+      - run: php -l php/security-core/src/PdoRateLimitStore.php && php -l php/security-core/src/PdoAuditStore.php
       - run: php -l php/security-core/src/Envelope.php && php -l php/security-core/src/KeyProvider.php && php -l php/security-core/src/EnvelopeRotation.php && php -l php/security-core/src/CsrfProtection.php && php -l php/security-core/src/RequestOrigin.php && php -l php/security-core/src/RateLimitStore.php && php -l php/security-core/src/RateLimiter.php && php -l php/security-core/src/AuditStore.php && php -l php/security-core/src/AuditLogger.php && php -l php/security-core/tests/bridge.php && php -l php/security-core/tests/key-management.php && php -l php/security-core/tests/request-security.php
       - run: php php/security-core/tests/key-management.php && php php/security-core/tests/request-security.php
       - run: node --test interop/envelope.test.mjs
@@ -65,7 +66,7 @@ jobs:
       - name: Install local database services without Docker
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql postgresql-client mysql-server php-mysql
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql postgresql-client mysql-server php-mysql php-pgsql
           sudo systemctl start postgresql
           sudo systemctl start mysql
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE ci_user LOGIN PASSWORD 'ci_only_password';"
@@ -87,6 +88,20 @@ jobs:
         run: node --test interop/postgres-notification-queue.test.mjs
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
+      - name: Test PDO request security stores (MySQL and PostgreSQL)
+        run: |
+          php -r 'exit(extension_loaded("pdo_mysql") && extension_loaded("pdo_pgsql") ? 0 : 1);'
+          php -l php/security-core/tests/request-security-mysql.php
+          php -l php/security-core/tests/request-security-pgsql.php
+          php php/security-core/tests/request-security-mysql.php
+          php php/security-core/tests/request-security-pgsql.php
+        env:
+          TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=3306;dbname=session_test;charset=utf8mb4"
+          TEST_MYSQL_USER: ci_user
+          TEST_MYSQL_PASSWORD: ci_only_password
+          TEST_PG_DSN: "pgsql:host=127.0.0.1;port=5432;dbname=session_test"
+          TEST_PG_USER: ci_user
+          TEST_PG_PASSWORD: ci_only_password
       - name: Test MySQL session adapter
         run: |
           php -r 'exit(extension_loaded("pdo_mysql") ? 0 : 1);'

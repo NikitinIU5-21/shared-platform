@@ -6,7 +6,7 @@
 
 | Пакет / компонент | Реализовано | Ограничения |
 |---|---|---|
-| security-core | AES-256-GCM, key-provider/rotation, CSRF tokens, Origin checks, rate-limit and audit primitives | HTTP middleware and atomic storage adapters remain application-owned; see docs/request-security.md |
+| security-core | AES-256-GCM, key-provider/rotation, CSRF tokens, Origin checks, rate-limit and audit primitives | CSRF/Origin middleware remains application-owned; PDO MySQL/PostgreSQL rate-limit and append-only audit stores are available; see docs/request-security.md |
 | auth-core | Пароли, регистрации, сессии, OAuth adapters, подтверждённые контакты и восстановление через verified email/phone | HTTP endpoints, CSRF, rate limits и provider credentials остаются в приложении |
 | account stores | PostgreSQL для Node.js; MySQL/PDO для PHP | Требуют отдельного применения SQL-миграций |
 | profile | Опциональные поля ФИО/дата рождения и контакты email/phone/Telegram/MAX в AES-256-GCM envelope; HMAC lookup; поиск подтверждённого контакта | Публичные HTTP endpoints и rate limits остаются в приложении |

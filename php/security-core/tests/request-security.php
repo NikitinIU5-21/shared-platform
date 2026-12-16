@@ -52,7 +52,7 @@ $now+=60;requestSecurityCheck($limiter->consume('login','person@example.test',3,
 requestSecurityReject(fn()=>$limiter->consume('login','x',0,60));
 $auditStore=new class implements AuditStore{public array $events=[];public function append(array $event):bool{$this->events[]=$event;return true;}};
 $audit=new AuditLogger($auditStore,'app-a',static fn():int=>1700000000);
-$eventId=$audit->record(['action'=>'auth.login','outcome'=>'denied','reason'=>'invalid_credentials','actorId'=>'account-42','requestId'=>'req-123','method'=>'POST','route'=>'/api/login','statusCode'=>401]);
+$eventId=$audit->record(['action'=>'auth.login','outcome'=>'denied','reason'=>'invalid_credentials','actorId'=>'~account-42','requestId'=>'req-123','method'=>'POST','route'=>'/api/login','statusCode'=>401]);
 $event=$auditStore->events[0];
 requestSecurityCheck($eventId===$event['eventId']&&$event['applicationId']==='app-a'&&$event['occurredAt']===1700000000);
 requestSecurityCheck(!isset($event['password'])&&!isset($event['email'])&&!isset($event['ip']));

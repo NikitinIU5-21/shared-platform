@@ -12,7 +12,7 @@ final class AuditLogger
         $this->clock=$clock??static fn():int=>time();
     }
     private static function code(mixed $v):bool{return is_string($v)&&preg_match('/\A[a-z][a-z0-9_.-]{0,63}\z/D',$v)===1;}
-    private static function id(mixed $v,int $max=256):bool{return is_string($v)&&strlen($v)<=$max&&preg_match('/\A[A-Za-z0-9._:-]{1,256}\z/D',$v)===1;}
+    private static function id(mixed $v,int $max=256):bool{return is_string($v)&&strlen($v)<=$max&&preg_match('/\A[A-Za-z0-9._:~-]{1,256}\z/D',$v)===1;}
     public function record(array $input):string
     {
         foreach(array_keys($input) as $field)if(!in_array($field,self::FIELDS,true))throw new \InvalidArgumentException('Unexpected audit field');

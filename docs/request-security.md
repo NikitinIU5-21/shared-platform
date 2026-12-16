@@ -40,3 +40,11 @@ The application supplies an append-only AuditStore. Store events with restricted
 ## Compatibility and tests
 
 Node.js and PHP implement the same CSRF token format and rate-limit bucket digest. Tests use synthetic keys, sessions, identities and in-memory fake stores only. No application repository, production database, secret, live endpoint or central service is modified or created.
+
+## PDO storage adapters
+
+`PdoRateLimitStore` and `PdoAuditStore` are available for MySQL and PostgreSQL. Construct each adapter with the application's PDO connection and its fixed application ID. The adapter rejects attempts to write another application's namespace. Apply `database/mysql/007_request_security.sql` or `database/postgresql/007_request_security.sql` only to that application's database.
+
+The rate-limit adapter uses one atomic upsert per increment and caps the persisted count at the requested limit. The MySQL implementation uses `LAST_INSERT_ID(expr)` to return the count produced by that atomic statement; PostgreSQL uses `RETURNING`. Share the same database connection across the app's workers, not the same application ID or lookup key across apps. Remove expired rate-limit rows with an application-owned scheduled cleanup query.
+
+The audit adapter accepts only the versioned allowlisted event schema, stores JSON/JSONB, rejects cross-application writes and does not expose update/delete methods. Use separate database credentials for ordinary application operations and audit retention/administration where practical. The application DBA must grant the runtime account INSERT and SELECT only on the audit table; retention/deletion belongs to a separately controlled maintenance role and policy. These adapters do not install middleware, choose retention periods or automatically redact arbitrary data passed outside AuditLogger.
