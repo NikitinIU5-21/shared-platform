@@ -13,6 +13,8 @@ require __DIR__.'/../src/PasswordReset.php';
 require __DIR__.'/../src/ExternalIdentityService.php';
 require __DIR__.'/../src/PdoAccountStore.php';
 require __DIR__.'/../src/ProfileService.php';
+require __DIR__.'/../src/AccountRecovery.php';
+require __DIR__.'/../../notification-core/src/NotificationService.php';
 require __DIR__.'/../../security-core/src/Envelope.php';
 require __DIR__.'/../src/SessionStore.php';
 require __DIR__.'/../src/SessionService.php';
@@ -24,6 +26,8 @@ use SharedPlatform\Auth\PasswordReset;
 use SharedPlatform\Auth\ExternalIdentityService;
 use SharedPlatform\Auth\PdoAccountStore;
 use SharedPlatform\Auth\ProfileService;
+use SharedPlatform\Auth\AccountRecovery;
+use SharedPlatform\Notification\NotificationService;
 use SharedPlatform\Auth\PdoSessionStore;
 use SharedPlatform\Auth\SessionService;
 
@@ -136,6 +140,20 @@ dbAccountCheck(!$verification->confirm($current,$vctx)['verified']);
 dbAccountCheck($profiles->findVerifiedContact('email','verify@example.test')['subjectId']===$created['account']['subjectId']);
 dbAccountCheck($profiles->setContact($created['account']['subjectId'],'email','verify@example.test',true)===$target);
 dbAccountCheck($profiles->findVerifiedContact('email','verify@example.test')!==null);
+$recoveryMessages=[];
+$recoveryNotices=[];
+$recoveryNotification=new NotificationService('Demo',['email'=>static function(array $m)use(&$recoveryNotices):bool{$recoveryNotices[]=$m;return true;}],'ru');
+$recovery=new AccountRecovery($profiles,$reset,
+    static fn(array $p):string=>'https://app.example.test/reset?token='.rawurlencode($p['token']),
+    static function(array $m)use(&$recoveryMessages,$recoveryNotification):bool{$recoveryMessages[]=$m;return $recoveryNotification->deliverPasswordReset($m);});
+$recoveryKnown=$recovery->request(['channel'=>'email','contact'=>'VERIFY@example.test']);
+$recoveryUnknown=$recovery->request(['channel'=>'email','contact'=>'unknown@example.test']);
+dbAccountCheck($recoveryKnown===$recoveryUnknown&&$recoveryKnown===['requested'=>true]);
+dbAccountCheck(count($recoveryMessages)===1&&$recoveryMessages[0]['destination']==='verify@example.test');
+dbAccountCheck(count($recoveryNotices)===1&&$recoveryNotices[0]['kind']==='password_reset');
+parse_str((string)parse_url($recoveryMessages[0]['resetUrl'],PHP_URL_QUERY),$recoveryQuery);
+dbAccountCheck(is_string($recoveryQuery['token']??null)&&strlen($recoveryQuery['token'])===64);
+dbAccountCheck($reset->redeem(['token'=>$recoveryQuery['token'],'newPassword'=>'Another synthetic recovery passphrase'])['reset']);
 $exp=$profiles->setContact($created['account']['subjectId'],'phone','+12025550100');
 $expIssue=$verification->issue($exp,$vctx);dbAccountCheck($expIssue['issued']);
 $age->execute([$app,$exp]);

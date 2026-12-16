@@ -34,6 +34,14 @@ final class NotificationService
             throw new \InvalidArgumentException('Invalid messenger destination');
         return $v;
     }
+    private static function resetUrl(mixed $value):string
+    {
+        if(!is_string($value)||strlen($value)>2048||preg_match('/[\x00-\x20\x7f]/',$value))throw new \InvalidArgumentException('Invalid password reset URL');
+        $parts=parse_url($value);
+        if(!is_array($parts)||strtolower($parts['scheme']??'')!=='https'||empty($parts['host'])||
+            isset($parts['user'])||isset($parts['pass'])||isset($parts['fragment']))throw new \InvalidArgumentException('Invalid password reset URL');
+        return $value;
+    }
     private function render(string $kind,array $data):array
     {
         $app=$this->applicationName;$ru=$this->locale==='ru';
@@ -46,6 +54,12 @@ final class NotificationService
         }
         if($kind==='password_changed')return ['subject'=>$ru?$app.': пароль изменён':$app.': password changed',
             'body'=>$ru?'Пароль вашей учётной записи в '.$app.' был изменён. Если это сделали не вы, обратитесь в службу поддержки приложения.':'Your '.$app.' account password was changed. If this was not you, contact application support.'];
+        if($kind==='password_reset'){
+            $url=self::resetUrl($data['resetUrl']??null);$expires=$data['expiresAt']??null;$now=($this->clock)();
+            if(!is_int($now)||!is_int($expires)||$expires<=$now||$expires-$now>3600)throw new \InvalidArgumentException('Invalid password reset message');
+            return ['subject'=>$ru?$app.': восстановление доступа':$app.': password reset',
+                'body'=>$ru?'Для смены пароля перейдите по ссылке: '.$url.'. Если вы не запрашивали восстановление, проигнорируйте это сообщение. Ссылка действует ограниченное время.':'To reset your password, open: '.$url.'. If you did not request this, ignore this message. The link expires soon.'];
+        }
         if(in_array($kind,['reminder','system'],true))return ['subject'=>$app.': '.self::text($data['title']??null,140),
             'body'=>self::text($data['body']??null,1000,true)];
         throw new \InvalidArgumentException('Unknown notification kind');
@@ -55,7 +69,7 @@ final class NotificationService
         $channel=$input['channel']??null;$kind=$input['kind']??null;
         if(!in_array($channel,self::CHANNELS,true)||!is_string($kind))throw new \InvalidArgumentException('Invalid notification request');
         $to=self::destination($channel,$input['to']??null);
-        if($kind==='contact_verification'&&!in_array($channel,['email','phone'],true))throw new \InvalidArgumentException('Unsupported verification channel');
+        if(in_array($kind,['contact_verification','password_reset'],true)&&!in_array($channel,['email','phone'],true))throw new \InvalidArgumentException('Unsupported verification channel');
         $message=$this->render($kind,$input['data']??[]);
         return ['channel'=>$channel,'destination'=>$to,'subject'=>$message['subject'],'body'=>$message['body'],'kind'=>$kind];
     }
@@ -71,5 +85,10 @@ final class NotificationService
     {
         return $this->send(['channel'=>$message['channel']??null,'to'=>$message['destination']??null,'kind'=>'contact_verification',
             'data'=>['code'=>$message['code']??null,'expiresAt'=>$message['expiresAt']??null]])['accepted'];
+    }
+    public function deliverPasswordReset(array $message):bool
+    {
+        return $this->send(['channel'=>$message['channel']??null,'to'=>$message['destination']??null,'kind'=>'password_reset',
+            'data'=>['resetUrl'=>$message['resetUrl']??null,'expiresAt'=>$message['expiresAt']??null]])['accepted'];
     }
 }

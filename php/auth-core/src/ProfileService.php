@@ -121,10 +121,18 @@ final class ProfileService
                 'isPrimary'=>$r['isPrimary'],'verifiedAt'=>$r['verifiedAt']];
         },$rows);
     }
-    public function findVerifiedContact(string $channel,string $value):?array
+    public function getVerifiedContact(string $channel,string $value):?array
     {
         $normalized=$this->normalizeContact($channel,$value);
         $r=$this->store->findContact($this->applicationId,$channel,$this->digest($channel,$normalized),true);
+        if($r===null||($r['verifiedAt']??null)===null||($r['channel']??null)!==$channel)return null;
+        $payload=$this->open($r['envelope'],$r['subjectId'],$r['contactId']);
+        if(($payload['value']??null)!==$normalized)return null;
+        return ['subjectId'=>$r['subjectId'],'contactId'=>$r['contactId'],'channel'=>$channel,'value'=>$payload['value']];
+    }
+    public function findVerifiedContact(string $channel,string $value):?array
+    {
+        $r=$this->getVerifiedContact($channel,$value);
         return $r?['subjectId'=>$r['subjectId'],'contactId'=>$r['contactId']]:null;
     }
     public function markContactVerified(string $subjectId,string $contactId,array $trustedContext):bool

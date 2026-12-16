@@ -39,6 +39,7 @@ jobs:
       - run: node --test interop/envelope.test.mjs
 
       - run: php -l php/auth-core/src/SessionStore.php && php -l php/auth-core/src/SessionService.php && php -l php/auth-core/tests/sessions.php
+      - run: php -l php/auth-core/src/AccountRecovery.php && php -l php/auth-core/tests/recovery.php && php php/auth-core/tests/recovery.php
       - run: php php/auth-core/tests/sessions.php
       - run: php -l php/notification-core/src/NotificationService.php && php php/notification-core/tests/notifications.php
       - run: php -l php/notification-core/src/Transports.php && php php/notification-core/tests/transports.php
@@ -87,6 +88,7 @@ jobs:
           php -l php/auth-core/src/ProfileStore.php
           php -l php/auth-core/src/PdoAccountStore.php
           php -l php/auth-core/src/ProfileService.php
+          php -l php/auth-core/src/AccountRecovery.php
           php -l php/notification-core/src/PdoMaxStore.php
           php -l php/notification-core/src/PdoNotificationQueueStore.php
           php -l php/auth-core/tests/mysql.php

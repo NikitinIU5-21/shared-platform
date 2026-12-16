@@ -35,6 +35,7 @@ test('contact endpoints are encrypted, HMAC-indexed and require trusted verifica
   assert.equal(await service.markContactVerified('u1',saved.contactId,{verificationAuthorized:false}),false);
   assert.equal(await service.markContactVerified('u1',saved.contactId,{verificationAuthorized:true}),true);
   assert.deepEqual(await service.findVerifiedContact('email','USER@example.test'),{subjectId:'u1',contactId:saved.contactId});
+  assert.deepEqual(await service.getVerifiedContact('email','USER@example.test'),{subjectId:'u1',contactId:saved.contactId,channel:'email',value:'user@example.test'});
   assert.equal((await service.listContacts('u1'))[0].value,'user@example.test');
 });
 test('phone normalization and messenger endpoints',async()=>{
