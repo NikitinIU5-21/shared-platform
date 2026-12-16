@@ -23,8 +23,8 @@ foreach($targets as $target){
     if($target['driver']==='mysql'){
         $exists=(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_media_objects'")->fetchColumn()>0;
     }else{
-        $exists=$pdo->query("SELECT to_regclass('public.shared_media_objects') IS NOT NULL")->fetchColumn()===true||
-            $pdo->query("SELECT to_regclass('public.shared_media_objects') IS NOT NULL")->fetchColumn()==='t';
+        $present=$pdo->query("SELECT to_regclass('public.shared_media_objects') IS NOT NULL")->fetchColumn();
+        $exists=$present===true||$present===1||$present==='1'||$present==='t';
     }
     if(!$exists)applySql($pdo,$target['migration']);
     $store=new PdoMediaMetadataStore($pdo);$app='media-it-'.bin2hex(random_bytes(8));

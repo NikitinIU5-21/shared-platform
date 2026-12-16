@@ -12,7 +12,6 @@ CREATE TABLE shared_media_objects (
   PRIMARY KEY (application_id, object_id),
   KEY shared_media_objects_owner (application_id, owner_id, created_at),
   CHECK (OCTET_LENGTH(application_id) BETWEEN 1 AND 256),
-  CHECK (object_id REGEXP '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
   CHECK (OCTET_LENGTH(owner_id) BETWEEN 1 AND 256),
   CHECK (mime_type IN ('image/jpeg','image/png','image/webp')),
   CHECK (size_bytes BETWEEN 1 AND 10485760),
