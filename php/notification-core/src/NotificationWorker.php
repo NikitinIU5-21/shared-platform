@@ -20,11 +20,11 @@ final class NotificationWorker
             $ok=$this->queue->acknowledge($job);return ['processed'=>true,'jobId'=>$job['jobId'],'status'=>$ok?'sent':'lease_lost'];
         }
         if(is_array($result)&&($result['retryable']??null)===true){
-            $delay=$result['retryAfterSeconds']??30;if(!is_int($delay)||$delay<1||$delay>3600)$delay=30;
-            $code=is_string($result['code']??null)&&preg_match('/\\A[a-z0-9_]{1,64}\\z/D',$result['code'])===1?$result['code']:'temporary_failure';
+            $delay=$result['retryAfterSeconds']??30;if(!is_int($delay))$delay=30;
+            $code=is_string($result['code']??null)?$result['code']:'temporary_failure';
             $ok=$this->queue->retry($job,$code,$delay);return ['processed'=>true,'jobId'=>$job['jobId'],'status'=>$ok?'retry':'lease_lost'];
         }
-        $code=is_array($result)&&is_string($result['code']??null)&&preg_match('/\\A[a-z0-9_]{1,64}\\z/D',$result['code'])===1?$result['code']:'delivery_failed';
+        $code=is_array($result)&&is_string($result['code']??null)?$result['code']:'delivery_failed';
         $ok=$this->queue->fail($job,$code);return ['processed'=>true,'jobId'=>$job['jobId'],'status'=>$ok?'failed':'lease_lost'];
     }
 }

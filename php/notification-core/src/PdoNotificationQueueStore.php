@@ -46,23 +46,26 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
         return $this->tx(function()use($c):?array{
             $now=$this->clock();
             $this->run("UPDATE shared_notification_jobs SET status='failed',lease_token=NULL,lease_until_ms=NULL,last_error_code='lease_expired',updated_at_ms=? WHERE application_id=? AND status='processing' AND lease_until_ms<=? AND attempts>=max_attempts",[$now,$c['applicationId'],$now]);
-            $row=$this->run("SELECT job_id,rate_key,min_interval_ms,payload_envelope,attempts,status FROM shared_notification_jobs WHERE application_id=? AND attempts<max_attempts AND available_at_ms<=? AND (status IN ('queued','retry') OR (status='processing' AND lease_until_ms<=?)) ORDER BY available_at_ms,created_at_ms,job_id LIMIT 1 FOR UPDATE SKIP LOCKED",
-                [$c['applicationId'],$now,$now])->fetch(\PDO::FETCH_ASSOC);
-            if(!$row)return null;
-            $this->run('INSERT IGNORE INTO shared_notification_rate_limits(application_id,rate_key,next_allowed_at_ms) VALUES(?,?,0)',[$c['applicationId'],$row['rate_key']]);
-            $rate=$this->run('SELECT next_allowed_at_ms FROM shared_notification_rate_limits WHERE application_id=? AND rate_key=? FOR UPDATE',[$c['applicationId'],$row['rate_key']])->fetchColumn();
-            $next=(int)$rate;
-            if($next>$now){
-                $this->run("UPDATE shared_notification_jobs SET status=CASE WHEN status='processing' THEN 'retry' ELSE status END,available_at_ms=?,lease_token=NULL,lease_until_ms=NULL,updated_at_ms=? WHERE application_id=? AND job_id=?",[$next,$now,$c['applicationId'],$row['job_id']]);
-                return null;
+            for($scan=0;$scan<25;$scan++){
+                $row=$this->run("SELECT job_id,rate_key,min_interval_ms,payload_envelope,attempts,status FROM shared_notification_jobs WHERE application_id=? AND attempts<max_attempts AND available_at_ms<=? AND (status IN ('queued','retry') OR (status='processing' AND lease_until_ms<=?)) ORDER BY available_at_ms,created_at_ms,job_id LIMIT 1 FOR UPDATE SKIP LOCKED",
+                    [$c['applicationId'],$now,$now])->fetch(\PDO::FETCH_ASSOC);
+                if(!$row)return null;
+                $this->run('INSERT IGNORE INTO shared_notification_rate_limits(application_id,rate_key,next_allowed_at_ms) VALUES(?,?,0)',[$c['applicationId'],$row['rate_key']]);
+                $rate=$this->run('SELECT next_allowed_at_ms FROM shared_notification_rate_limits WHERE application_id=? AND rate_key=? FOR UPDATE',[$c['applicationId'],$row['rate_key']])->fetchColumn();
+                $next=(int)$rate;
+                if($next>$now){
+                    $this->run("UPDATE shared_notification_jobs SET status=CASE WHEN status='processing' THEN 'retry' ELSE status END,available_at_ms=?,lease_token=NULL,lease_until_ms=NULL,updated_at_ms=? WHERE application_id=? AND job_id=?",[$next,$now,$c['applicationId'],$row['job_id']]);
+                    continue;
+                }
+                $token=bin2hex(random_bytes(32));
+                $this->run('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=? WHERE application_id=? AND rate_key=?',[$now+(int)$row['min_interval_ms'],$c['applicationId'],$row['rate_key']]);
+                $this->run("UPDATE shared_notification_jobs SET status='processing',attempts=attempts+1,lease_token=?,lease_until_ms=?,updated_at_ms=? WHERE application_id=? AND job_id=?",
+                    [$token,$now+$c['leaseSeconds']*1000,$now,$c['applicationId'],$row['job_id']]);
+                $claimed=$this->run('SELECT job_id,payload_envelope,attempts,lease_token FROM shared_notification_jobs WHERE application_id=? AND job_id=?',[$c['applicationId'],$row['job_id']])->fetch(\PDO::FETCH_ASSOC);
+                $envelope=json_decode($claimed['payload_envelope'],true,16,JSON_THROW_ON_ERROR);
+                return ['jobId'=>$claimed['job_id'],'envelope'=>$envelope,'attempts'=>(int)$claimed['attempts'],'leaseToken'=>$claimed['lease_token']];
             }
-            $token=bin2hex(random_bytes(32));
-            $this->run('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=? WHERE application_id=? AND rate_key=?',[$now+(int)$row['min_interval_ms'],$c['applicationId'],$row['rate_key']]);
-            $this->run("UPDATE shared_notification_jobs SET status='processing',attempts=attempts+1,lease_token=?,lease_until_ms=?,updated_at_ms=? WHERE application_id=? AND job_id=?",
-                [$token,$now+$c['leaseSeconds']*1000,$now,$c['applicationId'],$row['job_id']]);
-            $claimed=$this->run('SELECT job_id,payload_envelope,attempts,lease_token FROM shared_notification_jobs WHERE application_id=? AND job_id=?',[$c['applicationId'],$row['job_id']])->fetch(\PDO::FETCH_ASSOC);
-            $envelope=json_decode($claimed['payload_envelope'],true,16,JSON_THROW_ON_ERROR);
-            return ['jobId'=>$claimed['job_id'],'envelope'=>$envelope,'attempts'=>(int)$claimed['attempts'],'leaseToken'=>$claimed['lease_token']];
+            return null;
         });
     }
     public function acknowledge(array $c):bool
