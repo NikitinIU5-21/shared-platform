@@ -8,7 +8,8 @@
     "./sessions": "./sessions.js",
     "./registration-policy": "./registration-policy.js",
     "./accounts": "./accounts.js",
-    "./password-login": "./password-login.js"
+    "./password-login": "./password-login.js",
+    "./password-reset": "./password-reset.js"
   },
   "engines": {
     "node": ">=22"
