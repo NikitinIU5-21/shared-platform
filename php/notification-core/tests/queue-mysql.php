@@ -23,6 +23,7 @@ $first=$queue->enqueue(['idempotencyKey'=>'event-1','message'=>$message('same@ex
 $duplicate=$queue->enqueue(['idempotencyKey'=>'event-1','message'=>$message('same@example.test','One')]);
 $second=$queue->enqueue(['idempotencyKey'=>'event-2','message'=>$message('same@example.test','Two')]);
 $other=$queue->enqueue(['idempotencyKey'=>'event-3','message'=>$message('other@example.test','Other')]);
+$pdo->prepare('UPDATE shared_notification_jobs SET available_at_ms=0,created_at_ms=CASE job_id WHEN ? THEN 1 WHEN ? THEN 2 WHEN ? THEN 3 ELSE created_at_ms END WHERE application_id=?')->execute([$first['jobId'],$second['jobId'],$other['jobId'],$app]);
 mysqlQueueCheck(!$first['duplicate']&&$duplicate['duplicate']&&$first['jobId']===$duplicate['jobId']);
 $q=$pdo->prepare('SELECT payload_envelope,status,rate_key FROM shared_notification_jobs WHERE application_id=? AND job_id=?');$q->execute([$app,$first['jobId']]);$stored=$q->fetch(PDO::FETCH_ASSOC);
 mysqlQueueCheck($stored['status']==='queued'&&!str_contains($stored['payload_envelope'],'same@example.test')&&!str_contains($stored['payload_envelope'],'Завтра тренировка'));

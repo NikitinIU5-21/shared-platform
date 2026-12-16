@@ -23,6 +23,7 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     const duplicate=await queue.enqueue({idempotencyKey:'event-1',message:message('same@example.test','One')});
     const second=await queue.enqueue({idempotencyKey:'event-2',message:message('same@example.test','Two')});
     const other=await queue.enqueue({idempotencyKey:'event-3',message:message('other@example.test','Other')});
+    await pool.query('UPDATE shared_notification_jobs SET available_at_ms=0,created_at_ms=CASE job_id WHEN $2 THEN 1 WHEN $3 THEN 2 WHEN $4 THEN 3 ELSE created_at_ms END WHERE application_id=$1',[app,first.jobId,second.jobId,other.jobId]);
     assert.equal(first.duplicate,false);assert.equal(duplicate.duplicate,true);assert.equal(first.jobId,duplicate.jobId);
     const stored=(await pool.query('SELECT payload_envelope,rate_key,status FROM shared_notification_jobs WHERE application_id=$1 AND job_id=$2',[app,first.jobId])).rows[0];
     assert.equal(stored.status,'queued');assert.equal(JSON.stringify(stored.payload_envelope).includes('same@example.test'),false);
