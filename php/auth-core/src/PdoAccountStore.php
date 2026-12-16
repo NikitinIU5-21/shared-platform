@@ -191,22 +191,16 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     public function putContact(array $record):bool
     {
         try{return $this->transaction(function()use($record):bool{
-            $a=$this->run("SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",
-                [$record['applicationId'],$record['subjectId']])->fetch(\PDO::FETCH_ASSOC);
+            $a=$this->run("SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",[$record['applicationId'],$record['subjectId']])->fetch(\PDO::FETCH_ASSOC);
             if(($a['status']??null)!=='active')return false;
-            if($record['isPrimary'])$this->run("UPDATE shared_auth_contacts SET is_primary=0,updated_at=? WHERE application_id=? AND subject_id=? AND channel=?",
-                [$record['updatedAt'],$record['applicationId'],$record['subjectId'],$record['channel']]);
-            $existing=$this->run("SELECT subject_id FROM shared_auth_contacts WHERE application_id=? AND contact_id=? FOR UPDATE",
-                [$record['applicationId'],$record['contactId']])->fetchColumn();
+            $existing=$this->run("SELECT subject_id,channel,lookup_digest FROM shared_auth_contacts WHERE application_id=? AND contact_id=? FOR UPDATE",[$record['applicationId'],$record['contactId']])->fetch(\PDO::FETCH_ASSOC);
+            if($existing&&($existing['subject_id']!==$record['subjectId']||$existing['channel']!==$record['channel']||$existing['lookup_digest']!==$record['lookupDigest']))return false;
+            if($record['isPrimary'])$this->run("UPDATE shared_auth_contacts SET is_primary=0,updated_at=? WHERE application_id=? AND subject_id=? AND channel=?",[$record['updatedAt'],$record['applicationId'],$record['subjectId'],$record['channel']]);
             $envelope=json_encode($record['envelope'],JSON_THROW_ON_ERROR);
-            if($existing!==false){
-                if($existing!==$record['subjectId'])return false;
-                $this->run("UPDATE shared_auth_contacts SET lookup_digest=?,contact_envelope=?,is_primary=?,verified_at=?,updated_at=? WHERE application_id=? AND contact_id=?",
-                    [$record['lookupDigest'],$envelope,(int)$record['isPrimary'],$record['verifiedAt'],$record['updatedAt'],$record['applicationId'],$record['contactId']]);
+            if($existing){
+                $this->run("UPDATE shared_auth_contacts SET contact_envelope=?,is_primary=?,updated_at=? WHERE application_id=? AND contact_id=?",[$envelope,(int)$record['isPrimary'],$record['updatedAt'],$record['applicationId'],$record['contactId']]);
             }else{
-                $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    [$record['applicationId'],$record['contactId'],$record['subjectId'],$record['channel'],$record['lookupDigest'],
-                        $envelope,(int)$record['isPrimary'],$record['verifiedAt'],$record['createdAt'],$record['updatedAt']]);
+                $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,NULL,?,?)",[$record['applicationId'],$record['contactId'],$record['subjectId'],$record['channel'],$record['lookupDigest'],$envelope,(int)$record['isPrimary'],$record['createdAt'],$record['updatedAt']]);
             }
             return true;
         });}catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}

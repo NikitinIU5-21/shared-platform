@@ -101,3 +101,44 @@ dbAccountCheck(is_string($otherContact));
 dbAccountCheck($profiles->findVerifiedContact('email','teacher@example.test')['subjectId']===$created['account']['subjectId']);
 
 echo "MySQL account/profile integration passed\n";
+
+
+require __DIR__.'/../src/ContactVerificationStore.php';
+require __DIR__.'/../src/PdoVerificationStore.php';
+require __DIR__.'/../src/ContactVerification.php';
+$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/003_contact_verification.sql'));
+$target=$profiles->setContact($created['account']['subjectId'],'email','verify@example.test');
+$sent=[];
+$verification=new \SharedPlatform\Auth\ContactVerification(new \SharedPlatform\Auth\PdoVerificationStore($pdo),$app,str_repeat("\x33",32),
+    static fn(string $id)=>$id==='key-1'?$encKey:null,
+    static function(array $message)use(&$sent):bool{$sent[]=$message;return true;});
+$vctx=['subjectId'=>$created['account']['subjectId'],'sessionVerified'=>true,'reauthenticated'=>true];
+dbAccountCheck(!$verification->issue($target,array_replace($vctx,['reauthenticated'=>false]))['issued']);
+dbAccountCheck(!$verification->issue($target,array_replace($vctx,['subjectId'=>$other['account']['subjectId']]))['issued']);
+$first=$verification->issue($target,$vctx);
+dbAccountCheck($first['issued']&&!isset($first['code'])&&$sent[0]['destination']==='verify@example.test'&&strlen($sent[0]['code'])===8);
+dbAccountCheck(!$verification->issue($target,$vctx)['issued']);
+$read=$pdo->prepare('SELECT code_digest FROM shared_auth_contact_challenges WHERE application_id=? AND contact_id=?');
+$read->execute([$app,$target]);$stored=$read->fetchColumn();
+dbAccountCheck(strlen($stored)===64&&$stored!==$sent[0]['code']);
+$input=['contactId'=>$target,'challengeId'=>$first['challengeId'],'code'=>$sent[0]['code']];
+$wrong=$input['code']==='00000000'?'11111111':'00000000';
+for($i=0;$i<5;$i++)dbAccountCheck(!$verification->confirm(array_replace($input,['code'=>$wrong]),$vctx)['verified']);
+dbAccountCheck(!$verification->confirm($input,$vctx)['verified']);
+$age=$pdo->prepare('UPDATE shared_auth_contact_challenges SET issued_at=issued_at-601,expires_at=expires_at-601,window_started_at=window_started_at-601 WHERE application_id=? AND contact_id=?');
+$age->execute([$app,$target]);
+$second=$verification->issue($target,$vctx);dbAccountCheck($second['issued']);
+dbAccountCheck(!$verification->confirm($input,$vctx)['verified']);
+$current=['contactId'=>$target,'challengeId'=>$second['challengeId'],'code'=>$sent[1]['code']];
+dbAccountCheck($verification->confirm($current,$vctx)['verified']);
+dbAccountCheck(!$verification->confirm($current,$vctx)['verified']);
+dbAccountCheck($profiles->findVerifiedContact('email','verify@example.test')['subjectId']===$created['account']['subjectId']);
+dbAccountCheck($profiles->setContact($created['account']['subjectId'],'email','verify@example.test',true)===$target);
+dbAccountCheck($profiles->findVerifiedContact('email','verify@example.test')!==null);
+$exp=$profiles->setContact($created['account']['subjectId'],'phone','+12025550100');
+$expIssue=$verification->issue($exp,$vctx);dbAccountCheck($expIssue['issued']);
+$age->execute([$app,$exp]);
+dbAccountCheck(!$verification->confirm(['contactId'=>$exp,'challengeId'=>$expIssue['challengeId'],'code'=>$sent[2]['code']],$vctx)['verified']);
+dbAccountCheck($profiles->deleteContact($created['account']['subjectId'],$exp));
+$read->execute([$app,$exp]);dbAccountCheck($read->fetchColumn()===false);
+echo "MySQL contact verification integration passed\n";

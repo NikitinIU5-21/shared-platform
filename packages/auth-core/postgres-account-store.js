@@ -203,18 +203,19 @@ export function createPostgresAccountStore(pool) {
       } finally { db.release(); }
     },
     async putContact(r) {
-      return transaction(async db => {
-        const a = await db.query("SELECT status FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2 FOR UPDATE",
-          [r.applicationId,r.subjectId]);
+      try { return await transaction(async db => {
+        const a = await db.query("SELECT status FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2 FOR UPDATE",[r.applicationId,r.subjectId]);
         if (a.rows[0]?.status !== 'active') return false;
-        if (r.isPrimary) await db.query(
-          "UPDATE shared_auth_contacts SET is_primary=false,updated_at=$4 WHERE application_id=$1 AND subject_id=$2 AND channel=$3",
-          [r.applicationId,r.subjectId,r.channel,r.updatedAt]);
-        await db.query(
-          "INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (application_id,contact_id) DO UPDATE SET lookup_digest=EXCLUDED.lookup_digest,contact_envelope=EXCLUDED.contact_envelope,is_primary=EXCLUDED.is_primary,verified_at=EXCLUDED.verified_at,updated_at=EXCLUDED.updated_at",
-          [r.applicationId,r.contactId,r.subjectId,r.channel,r.lookupDigest,r.envelope,r.isPrimary,r.verifiedAt,r.createdAt,r.updatedAt]);
+        const old=(await db.query("SELECT subject_id,channel,lookup_digest FROM shared_auth_contacts WHERE application_id=$1 AND contact_id=$2 FOR UPDATE",[r.applicationId,r.contactId])).rows[0];
+        if(old&&(old.subject_id!==r.subjectId||old.channel!==r.channel||old.lookup_digest!==r.lookupDigest))return false;
+        if(r.isPrimary)await db.query("UPDATE shared_auth_contacts SET is_primary=false,updated_at=$4 WHERE application_id=$1 AND subject_id=$2 AND channel=$3",[r.applicationId,r.subjectId,r.channel,r.updatedAt]);
+        if(old){
+          await db.query("UPDATE shared_auth_contacts SET contact_envelope=$3,is_primary=$4,updated_at=$5 WHERE application_id=$1 AND contact_id=$2",[r.applicationId,r.contactId,r.envelope,r.isPrimary,r.updatedAt]);
+        }else{
+          await db.query("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8,$9)",[r.applicationId,r.contactId,r.subjectId,r.channel,r.lookupDigest,r.envelope,r.isPrimary,r.createdAt,r.updatedAt]);
+        }
         return true;
-      });
+      }); } catch(e){if(e.code==='23505')return false;throw e;}
     },
     async markContactVerified(applicationId, subjectId, contactId, verifiedAt) {
       const db = await pool.connect();
