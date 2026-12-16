@@ -59,7 +59,7 @@ final class ProfileService
             }
             if(!is_string($v)||strlen($v)>200||!preg_match('//u',$v)||preg_match('/[\x00-\x1f\x7f]/',$v))throw new \InvalidArgumentException('Invalid profile field');
             $v=trim($v);
-            if(mb_strlen($v,'UTF-8')>100)throw new \InvalidArgumentException('Invalid profile field');
+            if(preg_match_all('/./us',$v)>100)throw new \InvalidArgumentException('Invalid profile field');
             $out[$k]=$v===''?null:$v;
         }
         foreach($this->required as $k)if(empty($out[$k]))throw new \InvalidArgumentException('Required profile field missing');
