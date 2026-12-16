@@ -1,0 +1,90 @@
+<?php
+declare(strict_types=1);
+namespace SharedPlatform\Notification;
+final class PdoNotificationQueueStore implements NotificationQueueStore
+{
+    public function __construct(private \PDO $pdo)
+    {
+        if($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql'||$pdo->getAttribute(\PDO::ATTR_ERRMODE)!==\PDO::ERRMODE_EXCEPTION||$pdo->getAttribute(\PDO::ATTR_EMULATE_PREPARES))
+            throw new \InvalidArgumentException('Expected MySQL PDO with exceptions and native prepares');
+    }
+    private function run(string $sql,array $args=[]):\PDOStatement{$s=$this->pdo->prepare($sql);$s->execute($args);return $s;}
+    private function clock():int{return (int)$this->run('SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED)')->fetchColumn();}
+    private function tx(callable $fn):mixed
+    {
+        if($this->pdo->inTransaction())throw new \LogicException('Nested notification queue transaction');
+        $this->pdo->beginTransaction();try{$r=$fn();$this->pdo->commit();return $r;}
+        catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
+    private static function valid(array $c):bool
+    {
+        return is_string($c['applicationId']??null)&&is_string($c['jobId']??null)&&is_string($c['leaseToken']??null)&&
+            preg_match('/\A[a-f0-9]{64}\z/D',$c['jobId'])===1&&preg_match('/\A[a-f0-9]{64}\z/D',$c['leaseToken'])===1;
+    }
+    public function enqueue(array $c):array
+    {
+        if(!is_string($c['applicationId']??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$c['jobId']??'')||
+            !preg_match('/\A[a-f0-9]{64}\z/D',$c['idempotencyDigest']??'')||!in_array($c['channel']??null,['email','phone','telegram','max'],true)||
+            !in_array($c['kind']??null,['password_changed','reminder','system'],true)||!preg_match('/\A[a-f0-9]{64}\z/D',$c['rateKey']??'')||
+            !is_int($c['minIntervalMs']??null)||$c['minIntervalMs']<0||$c['minIntervalMs']>60000||
+            !is_int($c['maxAttempts']??null)||$c['maxAttempts']<1||$c['maxAttempts']>10||!is_array($c['envelope']))throw new \InvalidArgumentException('Invalid notification queue job');
+        return $this->tx(function()use($c):array{
+            $now=$this->clock();
+            $s=$this->run("INSERT IGNORE INTO shared_notification_jobs(application_id,job_id,idempotency_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,attempts,max_attempts,available_at_ms,created_at_ms,updated_at_ms) VALUES(?,?,?,?,?,?,?,?,'queued',0,?,?,?,?)",
+                [$c['applicationId'],$c['jobId'],$c['idempotencyDigest'],$c['channel'],$c['kind'],$c['rateKey'],$c['minIntervalMs'],
+                    json_encode($c['envelope'],JSON_THROW_ON_ERROR),$c['maxAttempts'],$now,$now,$now]);
+            if($s->rowCount()===1)return ['queued'=>true,'duplicate'=>false,'jobId'=>$c['jobId'],'status'=>'queued'];
+            $old=$this->run('SELECT job_id,status FROM shared_notification_jobs WHERE application_id=? AND idempotency_digest=?',[$c['applicationId'],$c['idempotencyDigest']])->fetch(\PDO::FETCH_ASSOC);
+            if(!$old)throw new \RuntimeException('Notification idempotency conflict');
+            return ['queued'=>true,'duplicate'=>true,'jobId'=>$old['job_id'],'status'=>$old['status']];
+        });
+    }
+    public function claim(array $c):?array
+    {
+        if(!is_string($c['applicationId']??null)||!is_int($c['leaseSeconds']??null)||$c['leaseSeconds']<10||$c['leaseSeconds']>300)
+            throw new \InvalidArgumentException('Invalid notification claim');
+        return $this->tx(function()use($c):?array{
+            $now=$this->clock();
+            $this->run("UPDATE shared_notification_jobs SET status='failed',lease_token=NULL,lease_until_ms=NULL,last_error_code='lease_expired',updated_at_ms=? WHERE application_id=? AND status='processing' AND lease_until_ms<=? AND attempts>=max_attempts",[$now,$c['applicationId'],$now]);
+            for($scan=0;$scan<25;$scan++){
+                $row=$this->run("SELECT job_id,rate_key,min_interval_ms,payload_envelope,attempts,status FROM shared_notification_jobs WHERE application_id=? AND attempts<max_attempts AND available_at_ms<=? AND (status IN ('queued','retry') OR (status='processing' AND lease_until_ms<=?)) ORDER BY available_at_ms,created_at_ms,job_id LIMIT 1 FOR UPDATE SKIP LOCKED",
+                    [$c['applicationId'],$now,$now])->fetch(\PDO::FETCH_ASSOC);
+                if(!$row)return null;
+                $this->run('INSERT IGNORE INTO shared_notification_rate_limits(application_id,rate_key,next_allowed_at_ms) VALUES(?,?,0)',[$c['applicationId'],$row['rate_key']]);
+                $rate=$this->run('SELECT next_allowed_at_ms FROM shared_notification_rate_limits WHERE application_id=? AND rate_key=? FOR UPDATE',[$c['applicationId'],$row['rate_key']])->fetchColumn();
+                $next=(int)$rate;
+                if($next>$now){
+                    $this->run("UPDATE shared_notification_jobs SET status=CASE WHEN status='processing' THEN 'retry' ELSE status END,available_at_ms=?,lease_token=NULL,lease_until_ms=NULL,updated_at_ms=? WHERE application_id=? AND job_id=?",[$next,$now,$c['applicationId'],$row['job_id']]);
+                    continue;
+                }
+                $token=bin2hex(random_bytes(32));
+                $this->run('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=? WHERE application_id=? AND rate_key=?',[$now+(int)$row['min_interval_ms'],$c['applicationId'],$row['rate_key']]);
+                $this->run("UPDATE shared_notification_jobs SET status='processing',attempts=attempts+1,lease_token=?,lease_until_ms=?,updated_at_ms=? WHERE application_id=? AND job_id=?",
+                    [$token,$now+$c['leaseSeconds']*1000,$now,$c['applicationId'],$row['job_id']]);
+                $claimed=$this->run('SELECT job_id,payload_envelope,attempts,lease_token FROM shared_notification_jobs WHERE application_id=? AND job_id=?',[$c['applicationId'],$row['job_id']])->fetch(\PDO::FETCH_ASSOC);
+                $envelope=json_decode($claimed['payload_envelope'],true,16,JSON_THROW_ON_ERROR);
+                return ['jobId'=>$claimed['job_id'],'envelope'=>$envelope,'attempts'=>(int)$claimed['attempts'],'leaseToken'=>$claimed['lease_token']];
+            }
+            return null;
+        });
+    }
+    public function acknowledge(array $c):bool
+    {
+        if(!self::valid($c))return false;$now=$this->clock();
+        return $this->run("UPDATE shared_notification_jobs SET status='sent',sent_at_ms=?,lease_token=NULL,lease_until_ms=NULL,last_error_code=NULL,updated_at_ms=? WHERE application_id=? AND job_id=? AND status='processing' AND lease_token=?",
+            [$now,$now,$c['applicationId'],$c['jobId'],$c['leaseToken']])->rowCount()===1;
+    }
+    public function retry(array $c):bool
+    {
+        if(!self::valid($c)||!is_int($c['delaySeconds']??null)||$c['delaySeconds']<1||$c['delaySeconds']>3600||!preg_match('/\A[a-z0-9_]{1,64}\z/D',$c['errorCode']??''))return false;
+        $now=$this->clock();
+        return $this->run("UPDATE shared_notification_jobs SET status=CASE WHEN attempts<max_attempts THEN 'retry' ELSE 'failed' END,available_at_ms=CASE WHEN attempts<max_attempts THEN ? ELSE available_at_ms END,lease_token=NULL,lease_until_ms=NULL,last_error_code=?,updated_at_ms=? WHERE application_id=? AND job_id=? AND status='processing' AND lease_token=?",
+            [$now+$c['delaySeconds']*1000,$c['errorCode'],$now,$c['applicationId'],$c['jobId'],$c['leaseToken']])->rowCount()===1;
+    }
+    public function fail(array $c):bool
+    {
+        if(!self::valid($c)||!preg_match('/\A[a-z0-9_]{1,64}\z/D',$c['errorCode']??''))return false;$now=$this->clock();
+        return $this->run("UPDATE shared_notification_jobs SET status='failed',lease_token=NULL,lease_until_ms=NULL,last_error_code=?,updated_at_ms=? WHERE application_id=? AND job_id=? AND status='processing' AND lease_token=?",
+            [$c['errorCode'],$now,$c['applicationId'],$c['jobId'],$c['leaseToken']])->rowCount()===1;
+    }
+}

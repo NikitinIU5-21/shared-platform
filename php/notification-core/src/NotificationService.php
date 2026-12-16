@@ -50,15 +50,20 @@ final class NotificationService
             'body'=>self::text($data['body']??null,1000,true)];
         throw new \InvalidArgumentException('Unknown notification kind');
     }
-    public function send(array $input):array
+    public function prepare(array $input):array
     {
         $channel=$input['channel']??null;$kind=$input['kind']??null;
         if(!in_array($channel,self::CHANNELS,true)||!is_string($kind))throw new \InvalidArgumentException('Invalid notification request');
         $to=self::destination($channel,$input['to']??null);
         if($kind==='contact_verification'&&!in_array($channel,['email','phone'],true))throw new \InvalidArgumentException('Unsupported verification channel');
         $message=$this->render($kind,$input['data']??[]);
+        return ['channel'=>$channel,'destination'=>$to,'subject'=>$message['subject'],'body'=>$message['body'],'kind'=>$kind];
+    }
+    public function send(array $input):array
+    {
+        $message=$this->prepare($input);$channel=$message['channel'];
         if(!isset($this->routes[$channel]))return ['accepted'=>false,'reason'=>'channel_disabled'];
-        try{$ok=($this->routes[$channel])(['channel'=>$channel,'destination'=>$to,'subject'=>$message['subject'],'body'=>$message['body'],'kind'=>$kind]);}
+        try{$ok=($this->routes[$channel])($message);}
         catch(\Throwable){$ok=false;}
         return $ok===true?['accepted'=>true]:['accepted'=>false,'reason'=>'delivery_failed'];
     }

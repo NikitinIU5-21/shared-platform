@@ -43,6 +43,7 @@ jobs:
       - run: php -l php/notification-core/src/Transports.php && php php/notification-core/tests/transports.php
       - run: php -l php/notification-core/src/TelegramLink.php && php php/notification-core/tests/telegram-link.php
       - run: php -l php/notification-core/src/MaxLink.php && php -l php/notification-core/src/MaxTransport.php && php -l php/notification-core/src/PdoMaxStore.php && php php/notification-core/tests/max.php
+      - run: php -l php/notification-core/src/NotificationQueueStore.php && php -l php/notification-core/src/NotificationQueue.php && php -l php/notification-core/src/NotificationWorker.php && php php/notification-core/tests/queue.php
   database-integration:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -74,6 +75,10 @@ jobs:
         run: node --test interop/postgres-accounts.test.mjs
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
+      - name: Test PostgreSQL notification queue
+        run: node --test interop/postgres-notification-queue.test.mjs
+        env:
+          TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
       - name: Test MySQL session adapter
         run: |
           php -r 'exit(extension_loaded("pdo_mysql") ? 0 : 1);'
@@ -82,10 +87,13 @@ jobs:
           php -l php/auth-core/src/PdoAccountStore.php
           php -l php/auth-core/src/ProfileService.php
           php -l php/notification-core/src/PdoMaxStore.php
+          php -l php/notification-core/src/PdoNotificationQueueStore.php
           php -l php/auth-core/tests/mysql.php
           php -l php/auth-core/tests/accounts-mysql.php
+          php -l php/notification-core/tests/queue-mysql.php
           php php/auth-core/tests/mysql.php
           php php/auth-core/tests/accounts-mysql.php
+          php php/notification-core/tests/queue-mysql.php
         env:
           TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=3306;dbname=session_test;charset=utf8mb4"
           TEST_MYSQL_USER: ci_user
