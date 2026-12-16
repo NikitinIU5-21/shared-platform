@@ -1,0 +1,32 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createSmtpTransport,createTelegramTransport} from '@nikitiniu5-21/notification-core/transports';
+test('SMTP enforces TLS and single-recipient plain text',async()=>{
+  let config, sent=[];
+  const send=createSmtpTransport({host:'smtp.example.test',port:587,username:'synthetic',password:'synthetic',from:'app@example.test',createTransport:c=>{config=c;return {async sendMail(m){sent.push(m);return {accepted:[m.to],rejected:[]};}}}});
+  assert.equal(config.requireTLS,true);assert.equal(config.tls.rejectUnauthorized,true);assert.equal(config.debug,false);
+  const m={channel:'email',destination:'test@example.test',subject:'Test',body:'Code 012345',kind:'contact_verification'};
+  assert.equal(await send(m),true);
+  assert.deepEqual(sent[0].envelope,{from:'app@example.test',to:['test@example.test']});
+  assert.equal(sent[0].text,m.body);assert.equal('html' in sent[0],false);
+  assert.equal(await send({...m,destination:'test@example.test,other@example.test'}),false);
+  assert.equal(await send({...m,subject:'bad\nheader'}),false);
+  assert.equal(sent.length,1);
+});
+test('Telegram sends only to numeric private chat ID; no parse mode or paid broadcast',async()=>{
+  const calls=[];
+  const token='123:'+ 'a'.repeat(32);
+  const send=createTelegramTransport({botToken:token,fetchImpl:async(url,opts)=>{calls.push({url,opts});return new Response(JSON.stringify({ok:true,result:{message_id:1,chat:{id:12345,type:'private'}}}),{status:200});}});
+  const m={channel:'telegram',destination:'12345',subject:'Reminder',body:'Practice tomorrow',kind:'reminder'};
+  assert.equal(await send(m),true);
+  const req=JSON.parse(calls[0].opts.body);
+  assert.equal(req.chat_id,12345);assert.equal(req.protect_content,true);assert.equal(req.link_preview_options.is_disabled,true);
+  assert.equal('parse_mode' in req,false);assert.equal('allow_paid_broadcast' in req,false);assert.equal(calls[0].opts.redirect,'error');
+  for(const destination of ['@user','-123','123\n','9007199254740991'])assert.equal(await send({...m,destination}),false);
+  assert.equal(await send({...m,kind:'contact_verification'}),false);
+  assert.equal(calls.length,1);
+  const fail=createTelegramTransport({botToken:token,fetchImpl:async()=>new Response('{"ok":false}',{status:429})});
+  assert.equal(await fail(m),false);
+  const mismatch=createTelegramTransport({botToken:token,fetchImpl:async()=>new Response('{"ok":true,"result":{"message_id":1,"chat":{"type":"private","id":9}}}')});
+  assert.equal(await mismatch(m),false);
+});
