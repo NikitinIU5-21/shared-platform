@@ -1,0 +1,27 @@
+{
+  "name": "nikitiniu5-21/shared-platform",
+  "description": "Experimental shared server-side components for independent applications",
+  "type": "library",
+  "require": {
+    "php": ">=8.2",
+    "ext-json": "*",
+    "ext-openssl": "*",
+    "ext-pdo": "*"
+  },
+  "suggest": {
+    "ext-pdo_mysql": "Required by the MySQL/PDO adapters",
+    "ext-pdo_pgsql": "Required by PostgreSQL integrations"
+  },
+  "autoload": {
+    "psr-4": {
+      "SharedPlatform\\Security\\": "php/security-core/src/",
+      "SharedPlatform\\Auth\\": "php/auth-core/src/",
+      "SharedPlatform\\Notification\\": "php/notification-core/src/",
+      "SharedPlatform\\Media\\": "php/media-core/src/"
+    }
+  },
+  "config": {
+    "sort-packages": true,
+    "allow-plugins": false
+  }
+}
