@@ -39,6 +39,7 @@ jobs:
 
       - run: php -l php/auth-core/src/SessionStore.php && php -l php/auth-core/src/SessionService.php && php -l php/auth-core/tests/sessions.php
       - run: php php/auth-core/tests/sessions.php
+      - run: php -l php/notification-core/src/NotificationService.php && php php/notification-core/tests/notifications.php
   database-integration:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
