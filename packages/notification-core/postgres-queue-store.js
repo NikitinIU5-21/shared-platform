@@ -25,22 +25,19 @@ export function createPostgresNotificationQueueStore(pool){
       return tx(async db=>{
         const now=await clock(db);
         await db.query("UPDATE shared_notification_jobs SET status='failed',lease_token=NULL,lease_until_ms=NULL,last_error_code='lease_expired',updated_at_ms=$2 WHERE application_id=$1 AND status='processing' AND lease_until_ms<=$2 AND attempts>=max_attempts",[c.applicationId,now]);
-        for(let scan=0;scan<25;scan++){
-          const row=(await db.query("SELECT job_id,rate_key,min_interval_ms,payload_envelope,attempts,status FROM shared_notification_jobs WHERE application_id=$1 AND attempts<max_attempts AND available_at_ms<=$2 AND (status IN ('queued','retry') OR (status='processing' AND lease_until_ms<=$2)) ORDER BY available_at_ms,created_at_ms,job_id LIMIT 1 FOR UPDATE SKIP LOCKED",[c.applicationId,now])).rows[0];
-          if(!row)return null;
-          await db.query('INSERT INTO shared_notification_rate_limits(application_id,rate_key,next_allowed_at_ms) VALUES($1,$2,0) ON CONFLICT DO NOTHING',[c.applicationId,row.rate_key]);
-          const rate=(await db.query('SELECT next_allowed_at_ms FROM shared_notification_rate_limits WHERE application_id=$1 AND rate_key=$2 FOR UPDATE',[c.applicationId,row.rate_key])).rows[0];
-          const next=Number(rate.next_allowed_at_ms);
-          if(next>now){
-            await db.query("UPDATE shared_notification_jobs SET status=CASE WHEN status='processing' THEN 'retry' ELSE status END,available_at_ms=$3,lease_token=NULL,lease_until_ms=NULL,updated_at_ms=$2 WHERE application_id=$1 AND job_id=$4",[c.applicationId,now,next,row.job_id]);
-            continue;
-          }
-          const token=randomBytes(32).toString('hex');
-          await db.query('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=$3 WHERE application_id=$1 AND rate_key=$2',[c.applicationId,row.rate_key,now+row.min_interval_ms]);
-          const claimed=(await db.query("UPDATE shared_notification_jobs SET status='processing',attempts=attempts+1,lease_token=$3,lease_until_ms=$4,updated_at_ms=$5 WHERE application_id=$1 AND job_id=$2 RETURNING job_id,payload_envelope,attempts,lease_token",[c.applicationId,row.job_id,token,now+c.leaseSeconds*1000,now])).rows[0];
-          return claimed?{jobId:claimed.job_id,envelope:claimed.payload_envelope,attempts:claimed.attempts,leaseToken:claimed.lease_token}:null;
+        const row=(await db.query("SELECT job_id,rate_key,min_interval_ms,payload_envelope,attempts,status FROM shared_notification_jobs WHERE application_id=$1 AND attempts<max_attempts AND available_at_ms<=$2 AND (status IN ('queued','retry') OR (status='processing' AND lease_until_ms<=$2)) ORDER BY available_at_ms,created_at_ms,job_id FOR UPDATE SKIP LOCKED LIMIT 1",[c.applicationId,now])).rows[0];
+        if(!row)return null;
+        await db.query('INSERT INTO shared_notification_rate_limits(application_id,rate_key,next_allowed_at_ms) VALUES($1,$2,0) ON CONFLICT DO NOTHING',[c.applicationId,row.rate_key]);
+        const rate=(await db.query('SELECT next_allowed_at_ms FROM shared_notification_rate_limits WHERE application_id=$1 AND rate_key=$2 FOR UPDATE',[c.applicationId,row.rate_key])).rows[0];
+        const next=Number(rate.next_allowed_at_ms);
+        if(next>now){
+          await db.query("UPDATE shared_notification_jobs SET status=CASE WHEN status='processing' THEN 'retry' ELSE status END,available_at_ms=$3,lease_token=NULL,lease_until_ms=NULL,updated_at_ms=$2 WHERE application_id=$1 AND job_id=$4",[c.applicationId,now,next,row.job_id]);
+          return null;
         }
-        return null;
+        const token=randomBytes(32).toString('hex');
+        await db.query('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=$3 WHERE application_id=$1 AND rate_key=$2',[c.applicationId,row.rate_key,now+row.min_interval_ms]);
+        const claimed=(await db.query("UPDATE shared_notification_jobs SET status='processing',attempts=attempts+1,lease_token=$3,lease_until_ms=$4,updated_at_ms=$5 WHERE application_id=$1 AND job_id=$2 RETURNING job_id,payload_envelope,attempts,lease_token",[c.applicationId,row.job_id,token,now+c.leaseSeconds*1000,now])).rows[0];
+        return claimed?{jobId:claimed.job_id,envelope:claimed.payload_envelope,attempts:claimed.attempts,leaseToken:claimed.lease_token}:null;
       });
     },
     async acknowledge(c){
