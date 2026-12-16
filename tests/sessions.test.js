@@ -43,6 +43,8 @@ test('scope, revoke and malformed token',async()=>{
 test('rejects invalid input and corrupted records',async()=>{
   const {service,records}=fixture();
   await assert.rejects(service.issue(''));
+  await assert.rejects(service.issue('user\n'));
+  assert.throws(()=>sessionTokenDigest('a'.repeat(64)+'\n'));
   const {token}=await service.issue('user');
   const [record]=records.values();
   record.subjectId=''; assert.equal(await service.verify(token),null);
