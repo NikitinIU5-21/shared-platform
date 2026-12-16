@@ -48,3 +48,5 @@ require __DIR__ . '/login.php';
 require __DIR__ . '/reset.php';
 
 require __DIR__ . '/oauth-attempts.php';
+
+require __DIR__ . '/yandex.php';
