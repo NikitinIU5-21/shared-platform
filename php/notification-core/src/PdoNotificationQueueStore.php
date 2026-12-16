@@ -25,13 +25,13 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
     {
         if(!is_string($c['applicationId']??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$c['jobId']??'')||
             !preg_match('/\A[a-f0-9]{64}\z/D',$c['idempotencyDigest']??'')||!in_array($c['channel']??null,['email','phone','telegram','max','webpush'],true)||
-            !in_array($c['kind']??null,['password_changed','reminder','system'],true)||!preg_match('/\A[a-f0-9]{64}\z/D',$c['rateKey']??'')||
+            !in_array($c['kind']??null,['password_changed','reminder','system'],true)||(!is_null($c['ownerDigest']??null)&&!preg_match('/\A[a-f0-9]{64}\z/D',$c['ownerDigest']))||!preg_match('/\A[a-f0-9]{64}\z/D',$c['rateKey']??'')||
             !is_int($c['minIntervalMs']??null)||$c['minIntervalMs']<0||$c['minIntervalMs']>60000||
             !is_int($c['maxAttempts']??null)||$c['maxAttempts']<1||$c['maxAttempts']>10||!is_array($c['envelope']))throw new \InvalidArgumentException('Invalid notification queue job');
         return $this->tx(function()use($c):array{
             $now=$this->clock();
-            $s=$this->run("INSERT IGNORE INTO shared_notification_jobs(application_id,job_id,idempotency_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,attempts,max_attempts,available_at_ms,created_at_ms,updated_at_ms) VALUES(?,?,?,?,?,?,?,?,'queued',0,?,?,?,?)",
-                [$c['applicationId'],$c['jobId'],$c['idempotencyDigest'],$c['channel'],$c['kind'],$c['rateKey'],$c['minIntervalMs'],
+            $s=$this->run("INSERT IGNORE INTO shared_notification_jobs(application_id,job_id,idempotency_digest,owner_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,attempts,max_attempts,available_at_ms,created_at_ms,updated_at_ms) VALUES(?,?,?,?,?,?,?,?,?,'queued',0,?,?,?,?)",
+                [$c['applicationId'],$c['jobId'],$c['idempotencyDigest'],$c['ownerDigest']??null,$c['channel'],$c['kind'],$c['rateKey'],$c['minIntervalMs'],
                     json_encode($c['envelope'],JSON_THROW_ON_ERROR),$c['maxAttempts'],$now,$now,$now]);
             if($s->rowCount()===1)return ['queued'=>true,'duplicate'=>false,'jobId'=>$c['jobId'],'status'=>'queued'];
             $old=$this->run('SELECT job_id,status FROM shared_notification_jobs WHERE application_id=? AND idempotency_digest=?',[$c['applicationId'],$c['idempotencyDigest']])->fetch(\PDO::FETCH_ASSOC);
@@ -86,5 +86,27 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
         if(!self::valid($c)||!preg_match('/\A[a-z0-9_]{1,64}\z/D',$c['errorCode']??''))return false;$now=$this->clock();
         return $this->run("UPDATE shared_notification_jobs SET status='failed',lease_token=NULL,lease_until_ms=NULL,last_error_code=?,updated_at_ms=? WHERE application_id=? AND job_id=? AND status='processing' AND lease_token=?",
             [$c['errorCode'],$now,$c['applicationId'],$c['jobId'],$c['leaseToken']])->rowCount()===1;
+    }
+    public function listHistory(array $c):array
+    {
+        if(!is_string($c['applicationId']??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$c['ownerDigest']??'')||
+            !is_int($c['limit']??null)||$c['limit']<1||$c['limit']>101||
+            (isset($c['beforeCreatedAtMs'])&&(!is_int($c['beforeCreatedAtMs'])||$c['beforeCreatedAtMs']<0||!preg_match('/\A[a-f0-9]{64}\z/D',$c['beforeJobId']??''))))
+            throw new \InvalidArgumentException('Invalid notification history query');
+        $sql='SELECT job_id,channel,kind,status,attempts,max_attempts,last_error_code,created_at_ms,updated_at_ms,sent_at_ms FROM shared_notification_jobs WHERE application_id=? AND owner_digest=?';
+        $args=[$c['applicationId'],$c['ownerDigest']];
+        if(isset($c['beforeCreatedAtMs'])){$sql.=' AND (created_at_ms<? OR (created_at_ms=? AND job_id<?))';array_push($args,$c['beforeCreatedAtMs'],$c['beforeCreatedAtMs'],$c['beforeJobId']);}
+        $sql.=' ORDER BY created_at_ms DESC,job_id DESC LIMIT '.(int)$c['limit'];
+        return $this->run($sql,$args)->fetchAll(\PDO::FETCH_ASSOC);
+    }
+    public function pruneHistory(array $c):int
+    {
+        if(!is_string($c['applicationId']??null)||!is_int($c['beforeMs']??null)||$c['beforeMs']<=0||!is_int($c['limit']??null)||$c['limit']<1||$c['limit']>5000)
+            throw new \InvalidArgumentException('Invalid notification history retention request');
+        return $this->tx(function()use($c):int{
+            if($c['beforeMs']>$this->clock())throw new \InvalidArgumentException('Notification history cutoff is in the future');
+            $s=$this->run("DELETE FROM shared_notification_jobs WHERE application_id=? AND status IN ('sent','failed') AND updated_at_ms<? ORDER BY updated_at_ms,job_id LIMIT ".(int)$c['limit'],[$c['applicationId'],$c['beforeMs']]);
+            return $s->rowCount();
+        });
     }
 }

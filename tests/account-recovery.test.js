@@ -67,7 +67,7 @@ test('password reset messages cannot enter the durable notification queue',async
   const notification=createNotificationService({applicationName:'Demo',now:()=>1000,transports:{}});
   const message=notification.prepare({channel:'email',to:'member@example.test',kind:'password_reset',
     data:{resetUrl:'https://app.example.test/reset?token='+('d'.repeat(64)),expiresAt:1600}});
-  const queue=createNotificationQueue({store:{enqueue:async()=>{},claim:async()=>null,acknowledge:async()=>true,retry:async()=>true,fail:async()=>true},
+  const queue=createNotificationQueue({store:{enqueue:async()=>{},claim:async()=>null,acknowledge:async()=>true,retry:async()=>true,fail:async()=>true,listHistory:async()=>[],pruneHistory:async()=>0},
     applicationId:'demo-app',activeKeyId:'k1',getEncryptionKey:()=>Buffer.alloc(32,1),lookupKey:Buffer.alloc(32,2),
     providerScopes:{email:'smtp-primary'},minIntervalMs:{email:0}});
   await assert.rejects(queue.enqueue({idempotencyKey:'recovery-1',message}),TypeError);

@@ -8,12 +8,12 @@ export function createPostgresNotificationQueueStore(pool){
   async function clock(db){return Number((await db.query('SELECT floor(extract(epoch from clock_timestamp())*1000)::bigint AS t')).rows[0].t);}
   return {
     async enqueue(c){
-      if(!id(c.applicationId)||!hex(c.jobId)||!hex(c.idempotencyDigest)||!channels.has(c.channel)||!kinds.has(c.kind)||!hex(c.rateKey)||
+      if(!id(c.applicationId)||!hex(c.jobId)||!hex(c.idempotencyDigest)||(c.ownerDigest!==null&&c.ownerDigest!==undefined&&!hex(c.ownerDigest))||!channels.has(c.channel)||!kinds.has(c.kind)||!hex(c.rateKey)||
         !Number.isInteger(c.minIntervalMs)||c.minIntervalMs<0||c.minIntervalMs>60000||!Number.isInteger(c.maxAttempts)||c.maxAttempts<1||c.maxAttempts>10||!c.envelope)throw new TypeError('Invalid notification queue job');
       return tx(async db=>{
         const now=await clock(db);
-        const inserted=await db.query("INSERT INTO shared_notification_jobs(application_id,job_id,idempotency_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,attempts,max_attempts,available_at_ms,created_at_ms,updated_at_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'queued',0,$9,$10,$10,$10) ON CONFLICT(application_id,idempotency_digest) DO NOTHING RETURNING job_id,status",
-          [c.applicationId,c.jobId,c.idempotencyDigest,c.channel,c.kind,c.rateKey,c.minIntervalMs,c.envelope,c.maxAttempts,now]);
+        const inserted=await db.query("INSERT INTO shared_notification_jobs(application_id,job_id,idempotency_digest,owner_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,attempts,max_attempts,available_at_ms,created_at_ms,updated_at_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'queued',0,$10,$11,$11,$11) ON CONFLICT(application_id,idempotency_digest) DO NOTHING RETURNING job_id,status",
+          [c.applicationId,c.jobId,c.idempotencyDigest,c.ownerDigest??null,c.channel,c.kind,c.rateKey,c.minIntervalMs,c.envelope,c.maxAttempts,now]);
         if(inserted.rowCount===1)return {queued:true,duplicate:false,jobId:inserted.rows[0].job_id,status:inserted.rows[0].status};
         const old=(await db.query('SELECT job_id,status FROM shared_notification_jobs WHERE application_id=$1 AND idempotency_digest=$2',[c.applicationId,c.idempotencyDigest])).rows[0];
         if(!old)throw Error('Notification idempotency conflict');
@@ -50,6 +50,25 @@ export function createPostgresNotificationQueueStore(pool){
     async retry(c){
       const r=await pool.query("UPDATE shared_notification_jobs SET status=CASE WHEN attempts<max_attempts THEN 'retry' ELSE 'failed' END,available_at_ms=CASE WHEN attempts<max_attempts THEN floor(extract(epoch from clock_timestamp())*1000)::bigint+$4*1000 ELSE available_at_ms END,lease_token=NULL,lease_until_ms=NULL,last_error_code=$5,updated_at_ms=floor(extract(epoch from clock_timestamp())*1000)::bigint WHERE application_id=$1 AND job_id=$2 AND status='processing' AND lease_token=$3",[c.applicationId,c.jobId,c.leaseToken,c.delaySeconds,c.errorCode]);
       return r.rowCount===1;
+    },
+    async listHistory(c){
+      if(!id(c.applicationId)||!hex(c.ownerDigest)||!Number.isInteger(c.limit)||c.limit<1||c.limit>101||
+        (c.beforeCreatedAtMs!==undefined&&(!Number.isSafeInteger(c.beforeCreatedAtMs)||c.beforeCreatedAtMs<0||!hex(c.beforeJobId))))throw new TypeError('Invalid notification history query');
+      const args=[c.applicationId,c.ownerDigest];let before='';
+      if(c.beforeCreatedAtMs!==undefined){args.push(c.beforeCreatedAtMs,c.beforeJobId);before=' AND (created_at_ms<$3 OR (created_at_ms=$3 AND job_id<$4))';}
+      const r=await pool.query(`SELECT job_id,channel,kind,status,attempts,max_attempts,last_error_code,created_at_ms,updated_at_ms,sent_at_ms FROM shared_notification_jobs WHERE application_id=$1 AND owner_digest=$2${before} ORDER BY created_at_ms DESC,job_id DESC LIMIT ${c.limit}`,args);
+      return r.rows;
+    },
+    async pruneHistory(c){
+      if(!id(c.applicationId)||!Number.isSafeInteger(c.beforeMs)||c.beforeMs<=0||!Number.isInteger(c.limit)||c.limit<1||c.limit>5000)throw new TypeError('Invalid notification history retention request');
+      return tx(async db=>{
+        const now=await clock(db);if(c.beforeMs>now)throw new TypeError('Notification history cutoff is in the future');
+        const r=await db.query(`WITH doomed AS (
+          SELECT job_id FROM shared_notification_jobs WHERE application_id=$1 AND status IN ('sent','failed') AND updated_at_ms<$2
+          ORDER BY updated_at_ms,job_id LIMIT $3 FOR UPDATE SKIP LOCKED
+        ) DELETE FROM shared_notification_jobs j USING doomed d WHERE j.application_id=$1 AND j.job_id=d.job_id`,[c.applicationId,c.beforeMs,c.limit]);
+        return r.rowCount;
+      });
     },
     async fail(c){
       const r=await pool.query("UPDATE shared_notification_jobs SET status='failed',lease_token=NULL,lease_until_ms=NULL,last_error_code=$4,updated_at_ms=floor(extract(epoch from clock_timestamp())*1000)::bigint WHERE application_id=$1 AND job_id=$2 AND status='processing' AND lease_token=$3",[c.applicationId,c.jobId,c.leaseToken,c.errorCode]);
