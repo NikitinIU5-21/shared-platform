@@ -30,18 +30,22 @@ export function createNotificationService({applicationName,transports,locale='ru
     if(kind==='reminder'||kind==='system')return {subject:app+': '+text(data?.title,140),body:text(data?.body,1000,true)};
     throw new TypeError('Unknown notification kind');
   }
-  async function send({channel,to,kind,data}={}){
+  function prepare({channel,to,kind,data}={}){
     if(!channels.has(channel))throw new TypeError('Invalid channel');
     const target=destination(channel,to);
     if(kind==='contact_verification'&&!['email','phone'].includes(channel))throw new TypeError('Unsupported verification channel');
     const message=render(kind,data);
+    return {channel,destination:target,subject:message.subject,body:message.body,kind};
+  }
+  async function send(input={}){
+    const message=prepare(input),channel=message.channel;
     if(!routes.has(channel))return {accepted:false,reason:'channel_disabled'};
     try{
-      const ok=await routes.get(channel)({channel,destination:target,subject:message.subject,body:message.body,kind});
+      const ok=await routes.get(channel)(message);
       return ok===true?{accepted:true}:{accepted:false,reason:'delivery_failed'};
     }catch{return {accepted:false,reason:'delivery_failed'};}
   }
-  return {send,async deliverContactVerification({channel,destination,code,expiresAt}={}){
+  return {prepare,send,async deliverContactVerification({channel,destination,code,expiresAt}={}){
     return (await send({channel,to:destination,kind:'contact_verification',data:{code,expiresAt}})).accepted;
   }};
 }

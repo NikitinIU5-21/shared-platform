@@ -10,7 +10,9 @@
     "./postgres-telegram-store": "./postgres-telegram-store.js",
     "./max-transport": "./max-transport.js",
     "./max-link": "./max-link.js",
-    "./postgres-max-store": "./postgres-max-store.js"
+    "./postgres-max-store": "./postgres-max-store.js",
+    "./queue": "./queue.js",
+    "./postgres-queue-store": "./postgres-queue-store.js"
   },
   "engines": {
     "node": ">=22"
