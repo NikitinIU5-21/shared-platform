@@ -15,7 +15,7 @@ final class YandexIdProvider
             !is_callable($http)||$timeoutMs<1000||$timeoutMs>15000)throw new \InvalidArgumentException('Invalid Yandex configuration');
         $parts=parse_url($redirectUri);
         $local=is_array($parts)&&in_array($parts['host']??'', ['localhost','127.0.0.1','::1'],true);
-        if(!is_array($parts)||(!($parts['scheme']??null)==='https')||
+        if(!is_array($parts)||
             (($parts['scheme']??null)!=='https'&&!(($parts['scheme']??null)==='http'&&$local))||
             isset($parts['user'])||isset($parts['pass'])||isset($parts['fragment'])||
             filter_var($redirectUri,FILTER_VALIDATE_URL)===false)throw new \InvalidArgumentException('Invalid redirect URI');
