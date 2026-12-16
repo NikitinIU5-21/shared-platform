@@ -1,0 +1,13 @@
+{
+  "name": "nikitiniu5-21/auth-core",
+  "description": "Experimental PHP session primitives",
+  "type": "library",
+  "require": {
+    "php": ">=8.2"
+  },
+  "autoload": {
+    "psr-4": {
+      "SharedPlatform\\Auth\\": "src/"
+    }
+  }
+}
