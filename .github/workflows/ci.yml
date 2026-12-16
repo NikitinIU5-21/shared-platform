@@ -66,7 +66,7 @@ jobs:
       - name: Install local database services without Docker
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql postgresql-client mysql-server php-mysql
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql postgresql-client mysql-server php-mysql php-pgsql
           sudo systemctl start postgresql
           sudo systemctl start mysql
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE ci_user LOGIN PASSWORD 'ci_only_password';"
