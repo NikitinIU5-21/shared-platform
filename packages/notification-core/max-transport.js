@@ -44,8 +44,9 @@ export function createMaxLinkCodeSender({accessToken,fetchImpl=globalThis.fetch,
 export function createMaxWebhookVerifier(secret){
   if(typeof secret!=='string'||secret.length<32||secret.length>256||/[^A-Za-z0-9_-]/.test(secret))throw new TypeError('Invalid MAX webhook secret');
   return provided=>{
-    if(typeof provided!=='string'||provided.length!==secret.length)return false;
-    return timingSafeEqual(Buffer.from(provided),Buffer.from(secret));
+    if(typeof provided!=='string'||provided.length!==secret.length||/[^A-Za-z0-9_-]/.test(provided))return false;
+    const a=Buffer.from(provided),b=Buffer.from(secret);
+    return a.length===b.length&&timingSafeEqual(a,b);
   };
 }
 export function createMaxWebhookSubscription({accessToken,fetchImpl=globalThis.fetch,timeoutMs=5000}){
