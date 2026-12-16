@@ -39,3 +39,40 @@ jobs:
 
       - run: php -l php/auth-core/src/SessionStore.php && php -l php/auth-core/src/SessionService.php && php -l php/auth-core/tests/sessions.php
       - run: php php/auth-core/tests/sessions.php
+  database-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install local database services without Docker
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql postgresql-client mysql-server php-mysql
+          sudo systemctl start postgresql
+          sudo systemctl start mysql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE ci_user LOGIN PASSWORD 'ci_only_password';"
+          sudo -u postgres createdb -O ci_user session_test
+          sudo mysql -uroot -e "CREATE DATABASE session_test; CREATE USER 'ci_user'@'%' IDENTIFIED BY 'ci_only_password'; GRANT ALL PRIVILEGES ON session_test.* TO 'ci_user'@'%';"
+          pg_isready -h 127.0.0.1 -p 5432
+          mysqladmin ping -h 127.0.0.1
+      - name: Install disposable PostgreSQL test driver
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3
+      - name: Test PostgreSQL session adapter
+        run: node --test interop/postgres-sessions.test.mjs
+        env:
+          TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
+      - name: Test MySQL session adapter
+        run: |
+          php -r 'exit(extension_loaded("pdo_mysql") ? 0 : 1);'
+          php -l php/auth-core/src/PdoSessionStore.php
+          php -l php/auth-core/tests/mysql.php
+          php php/auth-core/tests/mysql.php
+        env:
+          TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=3306;dbname=session_test;charset=utf8mb4"
+          TEST_MYSQL_USER: ci_user
+          TEST_MYSQL_PASSWORD: ci_only_password
