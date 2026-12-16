@@ -56,6 +56,30 @@ export function createPostgresMaxStore(pool,{applicationId,botId,activeKeyId,get
         await clear(db,s);return result.rowCount===1;
       });
     },
+    async revokeByUserId(userId){
+      if(!validUser(userId))return false;
+      const userDigest=digest(userId);
+      return tx(async db=>{
+        const found=await db.query(
+          'SELECT subject_id FROM shared_max_bindings WHERE application_id=$1 AND bot_id=$2 AND user_digest=$3 UNION SELECT subject_id FROM shared_max_attempts WHERE application_id=$1 AND bot_id=$2 AND user_digest=$3 ORDER BY subject_id',
+          [applicationId,botId,userDigest]
+        );
+        for(const row of found.rows){
+          await db.query('SELECT subject_id FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2 FOR UPDATE',[applicationId,row.subject_id]);
+        }
+        await db.query('UPDATE shared_max_attempts SET attempts_left=0,user_digest=NULL,user_envelope=NULL,code_digest=NULL WHERE application_id=$1 AND bot_id=$2 AND user_digest=$3',[applicationId,botId,userDigest]);
+        await db.query('DELETE FROM shared_max_bindings WHERE application_id=$1 AND bot_id=$2 AND user_digest=$3',[applicationId,botId,userDigest]);
+        return true;
+      });
+    },
+    async isDestinationActive(userId){
+      if(!validUser(userId))return false;
+      const r=await pool.query(
+        'SELECT 1 FROM shared_max_bindings b JOIN shared_auth_accounts a ON a.application_id=b.application_id AND a.subject_id=b.subject_id WHERE b.application_id=$1 AND b.bot_id=$2 AND b.user_digest=$3 AND a.status=\'active\' LIMIT 1',
+        [applicationId,botId,digest(userId)]
+      );
+      return r.rowCount===1;
+    },
     async getDestination(subjectId){
       if(!validId(subjectId))return null;
       return tx(async db=>{

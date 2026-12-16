@@ -71,6 +71,25 @@ final class PdoMaxStore implements MaxLinkStore
             $this->clear($s);return $ok;
         });
     }
+    public function revokeByUserId(string $userId):bool{
+        if(!self::user($userId))return false;
+        return $this->tx(function()use($userId):bool{
+            $digest=$this->digest($userId);
+            $subjects=$this->run('SELECT subject_id FROM shared_max_bindings WHERE application_id=? AND bot_id=? AND user_digest=? UNION SELECT subject_id FROM shared_max_attempts WHERE application_id=? AND bot_id=? AND user_digest=? ORDER BY subject_id',
+                [$this->applicationId,$this->botId,$digest,$this->applicationId,$this->botId,$digest])->fetchAll(\PDO::FETCH_COLUMN);
+            foreach($subjects as $subjectId){
+                $this->run('SELECT subject_id FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$this->applicationId,$subjectId])->fetchColumn();
+            }
+            $this->run('UPDATE shared_max_attempts SET attempts_left=0,user_digest=NULL,user_envelope=NULL,code_digest=NULL WHERE application_id=? AND bot_id=? AND user_digest=?',[$this->applicationId,$this->botId,$digest]);
+            $this->run('DELETE FROM shared_max_bindings WHERE application_id=? AND bot_id=? AND user_digest=?',[$this->applicationId,$this->botId,$digest]);
+            return true;
+        });
+    }
+    public function isDestinationActive(string $userId):bool{
+        if(!self::user($userId))return false;
+        return $this->run('SELECT 1 FROM shared_max_bindings b INNER JOIN shared_auth_accounts a ON a.application_id=b.application_id AND a.subject_id=b.subject_id WHERE b.application_id=? AND b.bot_id=? AND b.user_digest=? AND a.status=? LIMIT 1',
+            [$this->applicationId,$this->botId,$this->digest($userId),'active'])->fetchColumn()!==false;
+    }
     public function getDestination(string $subjectId):?string{
         if(!self::id($subjectId))return null;
         return $this->tx(function()use($subjectId):?string{

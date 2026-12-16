@@ -33,6 +33,16 @@ export function createMaxTransport({accessToken,fetchImpl=globalThis.fetch,timeo
     return send({accessToken,fetchImpl,timeoutMs,destination:m.destination,body});
   };
 }
+// Queue-safe transport: the application-owned binding must still be active immediately before dispatch.
+export function createMaxBoundTransport({accessToken,isDestinationActive,fetchImpl=globalThis.fetch,timeoutMs=5000}){
+  if(typeof isDestinationActive!=='function')throw new TypeError('Invalid MAX binding guard');
+  const send=createMaxTransport({accessToken,fetchImpl,timeoutMs});
+  return async m=>{
+    if(m?.channel!=='max'||!userId(m.destination))return false;
+    try{if(await isDestinationActive(m.destination)!==true)return false;}catch{return false;}
+    return send(m);
+  };
+}
 // Internal enrollment-only path. Never expose this as a generic user-controlled message operation.
 export function createMaxLinkCodeSender({accessToken,fetchImpl=globalThis.fetch,timeoutMs=5000}){
   config(accessToken,fetchImpl,timeoutMs);
