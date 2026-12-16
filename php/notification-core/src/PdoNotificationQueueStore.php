@@ -61,9 +61,9 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
                 $this->run('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=? WHERE application_id=? AND rate_key=?',[$now+(int)$row['min_interval_ms'],$c['applicationId'],$row['rate_key']]);
                 $this->run("UPDATE shared_notification_jobs SET status='processing',attempts=attempts+1,lease_token=?,lease_until_ms=?,updated_at_ms=? WHERE application_id=? AND job_id=?",
                     [$token,$now+$c['leaseSeconds']*1000,$now,$c['applicationId'],$row['job_id']]);
-                $claimed=$this->run('SELECT job_id,payload_envelope,attempts,lease_token FROM shared_notification_jobs WHERE application_id=? AND job_id=?',[$c['applicationId'],$row['job_id']])->fetch(\PDO::FETCH_ASSOC);
+                $claimed=$this->run('SELECT job_id,payload_envelope,attempts,lease_token,owner_digest FROM shared_notification_jobs WHERE application_id=? AND job_id=?',[$c['applicationId'],$row['job_id']])->fetch(\PDO::FETCH_ASSOC);
                 $envelope=json_decode($claimed['payload_envelope'],true,16,JSON_THROW_ON_ERROR);
-                return ['jobId'=>$claimed['job_id'],'envelope'=>$envelope,'attempts'=>(int)$claimed['attempts'],'leaseToken'=>$claimed['lease_token']];
+                return ['jobId'=>$claimed['job_id'],'envelope'=>$envelope,'attempts'=>(int)$claimed['attempts'],'leaseToken'=>$claimed['lease_token'],'ownerDigest'=>$claimed['owner_digest']];
             }
             return null;
         });

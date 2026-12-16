@@ -59,7 +59,7 @@ export function createNotificationQueue({store,applicationId,activeKeyId,getEncr
     const row=await store.claim({applicationId,leaseSeconds});if(!row)return null;
     try{
       const payload=JSON.parse(decryptBytes(row.envelope,{key:keyFor(row.envelope.keyId),keyId:row.envelope.keyId,context:context(row.jobId)}).toString('utf8'));
-      return {jobId:row.jobId,leaseToken:row.leaseToken,attempts:row.attempts,message:validateMessage(payload)};
+      return {applicationId,ownerDigest:row.ownerDigest??null,jobId:row.jobId,leaseToken:row.leaseToken,attempts:row.attempts,message:validateMessage(payload)};
     }catch{await store.fail({applicationId,jobId:row.jobId,leaseToken:row.leaseToken,errorCode:'invalid_payload'});return null;}
   }
   async function acknowledge(claimed){if(!claimed||!ascii(claimed.jobId)||!ascii(claimed.leaseToken))return false;return store.acknowledge({applicationId,jobId:claimed.jobId,leaseToken:claimed.leaseToken});}
@@ -91,13 +91,21 @@ export function createNotificationQueue({store,applicationId,activeKeyId,getEncr
   }
   return {enqueue,claim,acknowledge,retry,fail,listHistory,pruneHistory};
 }
-export function createNotificationWorker({queue,transports}){
+export function createNotificationWorker({queue,transports,preferences=null}){
   if(!queue||!['claim','acknowledge','retry','fail'].every(k=>typeof queue[k]==='function')||!transports||typeof transports!=='object')throw new TypeError('Invalid notification worker');
+  if(preferences!==null&&typeof preferences.allows!=='function')throw new TypeError('Invalid notification preferences');
   for(const [channel,send] of Object.entries(transports))if(!channels.has(channel)||typeof send!=='function')throw new TypeError('Invalid notification worker transport');
   return {async runOnce(){
     const job=await queue.claim();if(!job)return {processed:false};
     const send=transports[job.message.channel];
     if(!send){await queue.fail(job,{errorCode:'channel_disabled'});return {processed:true,jobId:job.jobId,status:'failed'};}
+    if(preferences!==null&&job.message.kind!=='password_changed'){
+      let allowed;try{allowed=await preferences.allows(job);}catch{
+        const ok=await queue.retry(job,{errorCode:'preferences_unavailable',delaySeconds:30});
+        return {processed:true,jobId:job.jobId,status:ok?'retry':'lease_lost'};
+      }
+      if(allowed!==true){const ok=await queue.fail(job,{errorCode:'preferences_disabled'});return {processed:true,jobId:job.jobId,status:ok?'failed':'lease_lost'};}
+    }
     let result=false;try{result=await send(job.message);}catch{result=false;}
     if(result===true||result?.accepted===true){const ok=await queue.acknowledge(job);return {processed:true,jobId:job.jobId,status:ok?'sent':'lease_lost'};}
     if(result&&result.retryable===true){

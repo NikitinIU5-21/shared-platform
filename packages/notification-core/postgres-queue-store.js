@@ -37,8 +37,8 @@ export function createPostgresNotificationQueueStore(pool){
           }
           const token=randomBytes(32).toString('hex');
           await db.query('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=$3 WHERE application_id=$1 AND rate_key=$2',[c.applicationId,row.rate_key,now+row.min_interval_ms]);
-          const claimed=(await db.query("UPDATE shared_notification_jobs SET status='processing',attempts=attempts+1,lease_token=$3,lease_until_ms=$4,updated_at_ms=$5 WHERE application_id=$1 AND job_id=$2 RETURNING job_id,payload_envelope,attempts,lease_token",[c.applicationId,row.job_id,token,now+c.leaseSeconds*1000,now])).rows[0];
-          return claimed?{jobId:claimed.job_id,envelope:claimed.payload_envelope,attempts:claimed.attempts,leaseToken:claimed.lease_token}:null;
+          const claimed=(await db.query("UPDATE shared_notification_jobs SET status='processing',attempts=attempts+1,lease_token=$3,lease_until_ms=$4,updated_at_ms=$5 WHERE application_id=$1 AND job_id=$2 RETURNING job_id,payload_envelope,attempts,lease_token,owner_digest",[c.applicationId,row.job_id,token,now+c.leaseSeconds*1000,now])).rows[0];
+          return claimed?{jobId:claimed.job_id,envelope:claimed.payload_envelope,attempts:claimed.attempts,leaseToken:claimed.lease_token,ownerDigest:claimed.owner_digest}:null;
         }
         return null;
       });

@@ -81,6 +81,10 @@ Node.js: queue.listHistory({ownerId, limit:20, cursor}) returns a paginated list
 
 Call pruneHistory with an application-defined cutoff and a bounded batch size. It deletes only terminal sent/failed jobs older than the cutoff; queued, retry and processing jobs are preserved. The idempotency record is part of the job row, so a key may be reused after that job has been pruned. The application owns the retention schedule and must account for its legal and operational requirements.
 
+## Notification preferences
+
+See [Notification preferences](notification-preferences.md) for migration 009 and optional worker integration. Without an installed preferences service the worker retains its previous behavior; applications enabling it must supply trusted owner IDs and configure defaults explicitly.
+
 ## Worker and operations
 
 Run a dedicated worker under the application's process supervisor (systemd/container/orchestrator). Poll \`runOnce()\` until no work is available, then sleep briefly; multiple workers may run concurrently. Do not execute provider calls inside an HTTP request or hold a database transaction while sending.
