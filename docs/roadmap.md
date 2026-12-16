@@ -7,7 +7,7 @@
 0.3 Auth and accounts (implemented experimentally):
 - PHP/MySQL and Node.js/PostgreSQL account stores;
 - password registration/login/reset and persistent sessions;
-- app-scoped external identity links;
+- app-scoped external identity links (Yandex ID, VK ID, Google ID and Apple ID adapters; experimental);
 - optional encrypted profile fields (first/last/middle name, birth date);
 - encrypted email/phone/Telegram/MAX contacts with keyed HMAC lookup;
 - one-time invitations and consent audit records;

@@ -19,7 +19,9 @@
     "./profile": "./profile.js",
     "./contact-verification": "./contact-verification.js",
     "./postgres-verification-store": "./postgres-verification-store.js",
-    "./account-recovery": "./account-recovery.js"
+    "./account-recovery": "./account-recovery.js",
+    "./google-id": "./google-id.js",
+    "./apple-id": "./apple-id.js"
   },
   "engines": {
     "node": ">=22"

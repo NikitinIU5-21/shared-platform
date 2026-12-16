@@ -45,6 +45,14 @@ jobs:
       - run: php php/security-core/tests/key-management.php && php php/security-core/tests/request-security.php
       - run: node --test interop/envelope.test.mjs
 
+      - name: Test Google and Apple ID provider adapters
+        run: |
+          php -l php/auth-core/src/GoogleIdProvider.php
+          php -l php/auth-core/src/AppleIdProvider.php
+          php -l php/auth-core/tests/google-id.php
+          php -l php/auth-core/tests/apple-id.php
+          php php/auth-core/tests/google-id.php
+          php php/auth-core/tests/apple-id.php
       - run: php -l php/auth-core/src/SessionStore.php && php -l php/auth-core/src/SessionService.php && php -l php/auth-core/tests/sessions.php
       - run: php -l php/auth-core/src/AccountRecovery.php && php -l php/auth-core/tests/recovery.php && php php/auth-core/tests/recovery.php
       - run: php php/auth-core/tests/sessions.php
