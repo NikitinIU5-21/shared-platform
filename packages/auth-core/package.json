@@ -16,7 +16,9 @@
     "./external-identities": "./external-identities.js",
     "./postgres-store": "./postgres-store.js",
     "./postgres-account-store": "./postgres-account-store.js",
-    "./profile": "./profile.js"
+    "./profile": "./profile.js",
+    "./contact-verification": "./contact-verification.js",
+    "./postgres-verification-store": "./postgres-verification-store.js"
   },
   "engines": {
     "node": ">=22"
