@@ -48,6 +48,9 @@ export function createVkIdProvider({clientId,redirectUri,fetchImpl=globalThis.fe
         !Number.isSafeInteger(token.expires_in)||token.expires_in<=0)throw new Error('VK ID token response invalid');
       // Keep VK access/refresh/ID tokens server-side only; this adapter discards them.
       return {provider:'vk',subject:userId};
+    },
+    authenticateResponse(response={},attempt={}){
+      return this.authenticate({code:response.code,deviceId:response.device_id??response.deviceId,state:response.state,verifier:attempt.verifier});
     }
   };
 }

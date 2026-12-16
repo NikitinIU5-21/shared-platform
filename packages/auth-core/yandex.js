@@ -43,6 +43,9 @@ export function createYandexIdProvider({clientId,redirectUri,fetchImpl=globalThi
       if(!profile||profile.client_id!==clientId||typeof profile.psuid!=='string'||profile.psuid.length<1||profile.psuid.length>256||/[\x00-\x20\x7f]/.test(profile.psuid))throw new Error('Yandex identity response invalid');
       // Deliberately discard OAuth access/refresh tokens and unrequested personal data.
       return {provider:'yandex',subject:profile.psuid};
+    },
+    authenticateResponse(response={},attempt={}){
+      return this.authenticate({code:response.code,verifier:attempt.verifier});
     }
   };
 }

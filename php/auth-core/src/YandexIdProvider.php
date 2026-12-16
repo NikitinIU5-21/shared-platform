@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace SharedPlatform\Auth;
 
-final class YandexIdProvider
+final class YandexIdProvider implements OAuthProviderAdapter
 {
     private const AUTHORIZE='https://oauth.yandex.ru/authorize';
     private const TOKEN='https://oauth.yandex.ru/token';
@@ -73,4 +73,10 @@ final class YandexIdProvider
             throw new \RuntimeException('Yandex identity response invalid');
         return ['provider'=>'yandex','subject'=>$profile['psuid']];
     }
+
+    public function authenticateResponse(array $response,array $attempt):array
+    {
+        return $this->authenticate($response['code']??null,$attempt['verifier']??null);
+    }
+
 }

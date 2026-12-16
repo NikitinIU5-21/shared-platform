@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace SharedPlatform\Auth;
 
-final class VkIdProvider
+final class VkIdProvider implements OAuthProviderAdapter
 {
     private const AUTHORIZE='https://id.vk.ru/authorize';
     private const TOKEN='https://id.vk.ru/oauth2/auth';
@@ -73,4 +73,11 @@ final class VkIdProvider
             $token['expires_in']<=0)throw new \RuntimeException('VK ID token response invalid');
         return ['provider'=>'vk','subject'=>(string)$userId];
     }
+
+    public function authenticateResponse(array $response,array $attempt):array
+    {
+        return $this->authenticate($response['code']??null,$response['device_id']??$response['deviceId']??null,
+            $response['state']??null,$attempt['verifier']??null);
+    }
+
 }

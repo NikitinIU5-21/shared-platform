@@ -79,6 +79,9 @@ export function createAppleIdProvider({clientId,redirectUri,clientSecretProvider
         audience:clientId,algorithms:['RS256']});}
       catch{throw new Error('Apple ID token signature verification failed');}
       return validateClaims(claims,nonce);
+    },
+    authenticateResponse(response={},attempt={}){
+      return this.authenticate({code:response.code,nonce:attempt.nonce});
     }
   };
 }

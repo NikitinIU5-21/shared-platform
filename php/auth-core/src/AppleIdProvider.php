@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace SharedPlatform\Auth;
-final class AppleIdProvider
+final class AppleIdProvider implements OAuthProviderAdapter
 {
     private const AUTHORIZE='https://appleid.apple.com/auth/authorize';
     private const TOKEN='https://appleid.apple.com/auth/token';
@@ -90,4 +90,10 @@ final class AppleIdProvider
         catch(\Throwable){throw new \RuntimeException('Apple ID token signature verification failed');}
         return $this->claims($claims,$nonce);
     }
+
+    public function authenticateResponse(array $response,array $attempt):array
+    {
+        return $this->authenticate($response['code']??null,$attempt['nonce']??null);
+    }
+
 }
