@@ -70,11 +70,13 @@ export function createNotificationWorker({queue,transports}){
     let result=false;try{result=await send(job.message);}catch{result=false;}
     if(result===true||result?.accepted===true){const ok=await queue.acknowledge(job);return {processed:true,jobId:job.jobId,status:ok?'sent':'lease_lost'};}
     if(result&&result.retryable===true){
-      const delay=Number.isInteger(result.retryAfterSeconds)?result.retryAfterSeconds:30;
-      const ok=await queue.retry(job,{errorCode:typeof result.code==='string'?result.code:'temporary_failure',delaySeconds:delay});
+      const delay=Number.isInteger(result.retryAfterSeconds)&&result.retryAfterSeconds>=1&&result.retryAfterSeconds<=3600?result.retryAfterSeconds:30;
+      const code=typeof result.code==='string'&&/^[a-z0-9_]{1,64}$/.test(result.code)?result.code:'temporary_failure';
+      const ok=await queue.retry(job,{errorCode:code,delaySeconds:delay});
       return {processed:true,jobId:job.jobId,status:ok?'retry':'lease_lost'};
     }
-    const ok=await queue.fail(job,{errorCode:typeof result?.code==='string'?result.code:'delivery_failed'});
+    const code=typeof result?.code==='string'&&/^[a-z0-9_]{1,64}$/.test(result.code)?result.code:'delivery_failed';
+    const ok=await queue.fail(job,{errorCode:code});
     return {processed:true,jobId:job.jobId,status:ok?'failed':'lease_lost'};
   }};
 }
