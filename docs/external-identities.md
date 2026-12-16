@@ -1,6 +1,6 @@
 # External identity linking (experimental)
 
-The service resolves and explicitly links provider subjects to local account IDs. It never uses email, login, name or other profile attributes to auto-link. The only identity key is (application_id, provider, provider_subject). Provider is an application-configured allowlist.
+The service resolves and explicitly links provider subjects to local account IDs. Experimental provider adapters are available for Yandex ID, VK ID, Google ID and Apple ID; see the provider-specific guides for protocol and verification requirements. It never uses email, login, name or other profile attributes to auto-link. The only identity key is (application_id, provider, provider_subject). Provider is an application-configured allowlist.
 
 Link and unlink operations require trusted server-side context: authenticated local subject from a verified session, recent reauthentication, and explicit confirmation. Never construct these flags from request body/query parameters. The HTTP layer must verify CSRF, enforce rate limits and ask for fresh proof of control of the external provider before linking. The provider subject must come directly from the validated provider adapter, never from browser input.
 

@@ -14,6 +14,8 @@ $symbols=[
     ['interface','SharedPlatform\\Auth\\AccountStore'],
     ['class','SharedPlatform\\Auth\\SessionService'],
     ['class','SharedPlatform\\Auth\\PdoAccountStore'],
+    ['class','SharedPlatform\\Auth\\GoogleIdProvider'],
+    ['class','SharedPlatform\\Auth\\AppleIdProvider'],
     ['class','SharedPlatform\\Notification\\NotificationService'],
     ['class','SharedPlatform\\Notification\\NotificationQueue'],
     ['class','SharedPlatform\\Notification\\NotificationWorker'],
