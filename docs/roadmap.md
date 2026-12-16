@@ -1,8 +1,27 @@
 # Roadmap
 
 0.1 Foundation: каркас, примитивы безопасности, тесты, облачный CI.
+
 0.2 Audit: ревизия реализации MySportDiary без переноса секретов; контракты OAuth/OIDC, ролей и хранения; типы TypeScript.
-0.3 Auth: адаптеры БД и провайдеров, сессии с TTL/отзывом, CSRF, rate limiting, интеграционные тесты.
-0.4 Media: приватное файловое хранилище, авторизация объектов, проверка формата и размера изображений, обработка EXIF, ротация ключей, удаление и резервное восстановление.
-0.5 Pilot: подключение к тестовой среде нового приложения, затем контролируемая миграция существующего приложения.
-Далее: user/legal/audit/notification/PWA/QR/UI/billing, по потребности.
+
+0.3 Auth and accounts (implemented experimentally):
+- PHP/MySQL and Node.js/PostgreSQL account stores;
+- password registration/login/reset and persistent sessions;
+- app-scoped external identity links;
+- optional encrypted profile fields (first/last/middle name, birth date);
+- encrypted email/phone/Telegram/MAX contacts with keyed HMAC lookup;
+- one-time invitations and consent audit records;
+- real database integration tests.
+
+0.35 Production hardening (next):
+- key provider, key rotation and backup/restore drills;
+- verified contact delivery and recovery flow;
+- HTTP middleware, CSRF, rate limiting, audit events;
+- account export/deletion and retention workflows;
+- transaction/race-condition review and independent security audit.
+
+0.4 Media: private object storage, object ACL, content sniffing, image decode/re-encode, EXIF policy, key rotation, deletion and backup recovery.
+
+0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
+
+Later: user/legal/audit/notification/PWA/QR/UI/billing, as needed.
