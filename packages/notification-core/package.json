@@ -12,7 +12,8 @@
     "./max-link": "./max-link.js",
     "./postgres-max-store": "./postgres-max-store.js",
     "./queue": "./queue.js",
-    "./postgres-queue-store": "./postgres-queue-store.js"
+    "./postgres-queue-store": "./postgres-queue-store.js",
+    "./preferences": "./preferences.js"
   },
   "engines": {
     "node": ">=22"

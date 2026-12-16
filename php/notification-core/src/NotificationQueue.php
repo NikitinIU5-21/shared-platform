@@ -93,7 +93,7 @@ final class NotificationQueue
         try{
             $envelope=$row['envelope'];
             $json=Envelope::decrypt($envelope,$this->key($envelope['keyId']??''),$envelope['keyId']??'',$this->context($row['jobId']));
-            return ['jobId'=>$row['jobId'],'leaseToken'=>$row['leaseToken'],'attempts'=>$row['attempts'],'message'=>self::message(json_decode($json,true,16,JSON_THROW_ON_ERROR))];
+            return ['applicationId'=>$this->applicationId,'ownerDigest'=>$row['ownerDigest']??null,'jobId'=>$row['jobId'],'leaseToken'=>$row['leaseToken'],'attempts'=>$row['attempts'],'message'=>self::message(json_decode($json,true,16,JSON_THROW_ON_ERROR))];
         }catch(\Throwable){
             $this->store->fail(['applicationId'=>$this->applicationId,'jobId'=>$row['jobId'],'leaseToken'=>$row['leaseToken'],'errorCode'=>'invalid_payload']);
             return null;

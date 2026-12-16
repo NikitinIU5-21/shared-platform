@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {createNotificationPreferences,createPostgresNotificationPreferenceStore} from '../packages/notification-core/preferences.js';
 import {createNotificationService} from '../packages/notification-core/index.js';
-import {createNotificationQueue} from '../packages/notification-core/queue.js';
+import {createNotificationQueue,createNotificationWorker} from '../packages/notification-core/queue.js';
 import {createPostgresNotificationQueueStore} from '../packages/notification-core/postgres-queue-store.js';
 
 test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-limited',async()=>{
@@ -16,6 +17,8 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
       await pool.query(await readFile(new URL('../database/postgresql/006_notification_queue.sql',import.meta.url),'utf8'));
     const historyColumn=await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='shared_notification_jobs' AND column_name='owner_digest'");
     if(historyColumn.rowCount===0)await pool.query(await readFile(new URL('../database/postgresql/008_notification_history.sql',import.meta.url),'utf8'));
+    if(!(await pool.query("SELECT to_regclass('public.shared_notification_preferences') AS t")).rows[0].t)
+      await pool.query(await readFile(new URL('../database/postgresql/009_notification_preferences.sql',import.meta.url),'utf8'));
     const app='queue-it-'+randomUUID(),key=Buffer.alloc(32,0x33),lookup=Buffer.alloc(32,0x44);
     const queue=createNotificationQueue({store:createPostgresNotificationQueueStore(pool),applicationId:app,activeKeyId:'k1',
       getEncryptionKey:id=>id==='k1'?key:null,lookupKey:lookup,providerScopes:{email:'smtp-primary',webpush:'webpush-primary'},minIntervalMs:{email:1000,webpush:500}});
@@ -70,5 +73,23 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     const pushClaim=await queue.claim();assert.equal(pushClaim.jobId,pushJob.jobId);assert.equal(pushClaim.message.channel,'webpush');
     assert.equal(pushClaim.message.destination,'b'.repeat(64));assert.equal(await queue.acknowledge(pushClaim),true);
     await assert.rejects(queue.enqueue({idempotencyKey:'webpush-invalid',message:{...pushMessage,destination:'https://push.example.test/endpoint'}}));
+    const preferenceStore=createPostgresNotificationPreferenceStore(pool);
+    const preferences=createNotificationPreferences({store:preferenceStore,applicationId:app,lookupKey:lookup});
+    let sends=0;const worker=createNotificationWorker({queue,preferences,transports:{email:async()=>{sends++;return true;}}});
+    const add=(id,ownerId,kind='reminder')=>queue.enqueue({idempotencyKey:id,ownerId,message:{channel:'email',destination:id+'@example.test',subject:'Test',body:'Test',kind}});
+    await preferences.set({ownerId:'user-a',key:'channel:email',enabled:true});
+    await preferences.set({ownerId:'user-a',key:'kind:reminder',enabled:true});
+    await add('prefs-denied','user-a');
+    await preferences.set({ownerId:'user-a',key:'kind:reminder',enabled:false});
+    assert.equal((await worker.runOnce()).status,'failed');assert.equal(sends,0);
+    assert.equal((await queue.listHistory({ownerId:'user-a'})).items.find(x=>x.lastErrorCode==='preferences_disabled').status,'failed');
+    await preferences.set({ownerId:'user-a',key:'kind:reminder',enabled:true});
+    await add('prefs-allowed','user-a');assert.equal((await worker.runOnce()).status,'sent');
+    await add('prefs-other','user-b');assert.equal((await worker.runOnce()).status,'failed');
+    await add('prefs-ownerless',null);assert.equal((await worker.runOnce()).status,'failed');
+    await add('prefs-security','user-b','password_changed');assert.equal((await worker.runOnce()).status,'sent');assert.equal(sends,2);
+    const otherApp=createNotificationPreferences({store:preferenceStore,applicationId:app+'-other',lookupKey:lookup});
+    assert.equal((await otherApp.get('user-a'))['channel:email'],false);
+    assert.equal((await createNotificationPreferences({store:preferenceStore,applicationId:app,lookupKey:lookup}).get('user-a'))['kind:reminder'],true);
   }finally{await pool.end();}
 });

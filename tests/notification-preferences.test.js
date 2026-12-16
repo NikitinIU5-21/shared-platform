@@ -1,0 +1,30 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {createNotificationPreferences} from '@nikitiniu5-21/notification-core/preferences';
+import {createNotificationWorker} from '@nikitiniu5-21/notification-core/queue';
+test('preferences require both settings, isolate scopes and protect security notices',async()=>{
+  const data=new Map(),lookupKey=Buffer.alloc(32,42),applicationId='demo';
+  const store={read:async c=>data.get(c.applicationId+':'+c.ownerDigest)??{},write:async c=>{
+    const k=c.applicationId+':'+c.ownerDigest;data.set(k,{...data.get(k),[c.key]:c.enabled});
+  }};
+  const prefs=createNotificationPreferences({store,lookupKey,applicationId});
+  const ownerDigest=createHmac('sha256',lookupKey).update(['notification-owner-v1',applicationId,'u'].join('\0')).digest('hex');
+  const job={applicationId,ownerDigest,jobId:'job',message:{channel:'email',kind:'reminder'}};
+  assert.equal(await prefs.allows(job),false);
+  await prefs.set({ownerId:'u',key:'channel:email',enabled:true});assert.equal(await prefs.allows(job),false);
+  await prefs.set({ownerId:'u',key:'kind:reminder',enabled:true});assert.equal(await prefs.allows(job),true);
+  assert.equal(await prefs.allows({...job,applicationId:'other'}),false);
+  assert.equal(await prefs.allows({...job,ownerDigest:null}),false);
+  assert.equal((await prefs.get('other'))['channel:email'],false);
+  await assert.rejects(prefs.set({ownerId:'u',key:'kind:password_changed',enabled:false}));
+  let sends=0,errors=[];
+  const queue={claim:async()=>job,acknowledge:async()=>true,fail:async(j,c)=>{errors.push(c.errorCode);return true;},retry:async(j,c)=>{errors.push(c.errorCode);return true;}};
+  const worker=createNotificationWorker({queue,preferences:prefs,transports:{email:async()=>{sends++;return true;}}});
+  await prefs.set({ownerId:'u',key:'channel:email',enabled:false});
+  assert.equal((await worker.runOnce()).status,'failed');assert.equal(sends,0);
+  store.read=async()=>{throw Error('offline');};
+  assert.equal((await worker.runOnce()).status,'retry');assert.equal(sends,0);
+  job.message.kind='password_changed';assert.equal((await worker.runOnce()).status,'sent');assert.equal(sends,1);
+  assert.deepEqual(errors,['preferences_disabled','preferences_unavailable']);
+});
