@@ -99,8 +99,12 @@ $history2=$queue->listHistory('user-a',1,$history1['nextCursor']);
 queueCheck(count($history2['items'])===1&&$history2['items'][0]['jobId']===$a['jobId']&&$history2['nextCursor']===null&&!isset($history2['items'][0]['message'])&&!isset($history2['items'][0]['destination']));
 $historyB=$queue->listHistory('user-b');
 queueCheck(count($historyB['items'])===1&&$historyB['items'][0]['jobId']===$other['jobId']);
+$pending=$queue->enqueue(['idempotencyKey'=>'event-pending','ownerId'=>'user-a','message'=>$message('pending@example.test','Pending')]);
+$store->jobs[$pending['jobId']]['updatedAtMs']=0;
 $store->jobs[$a['jobId']]['updatedAtMs']=1;$store->jobs[$second['jobId']]['updatedAtMs']=2;
-queueCheck($queue->pruneHistory(3,1)===1&&$queue->pruneHistory(3,10)===1&&$queue->listHistory('user-a')['items']===[]);
+queueCheck($queue->pruneHistory(3,1)===1&&$queue->pruneHistory(3,10)===1);
+$afterPrune=$queue->listHistory('user-a');
+queueCheck(count($afterPrune['items'])===1&&$afterPrune['items'][0]['jobId']===$pending['jobId']&&$afterPrune['items'][0]['status']==='queued');
 try{$queue->listHistory('user-a',1,'invalid-cursor');throw new RuntimeException('Invalid history cursor accepted');}catch(InvalidArgumentException){}
 
 $verification=$service->prepare(['channel'=>'email','to'=>'secret@example.test','kind'=>'contact_verification','data'=>['code'=>'001234','expiresAt'=>1600]]);

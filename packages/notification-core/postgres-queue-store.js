@@ -56,8 +56,7 @@ export function createPostgresNotificationQueueStore(pool){
         (c.beforeCreatedAtMs!==undefined&&(!Number.isSafeInteger(c.beforeCreatedAtMs)||c.beforeCreatedAtMs<0||!hex(c.beforeJobId))))throw new TypeError('Invalid notification history query');
       const args=[c.applicationId,c.ownerDigest];let before='';
       if(c.beforeCreatedAtMs!==undefined){args.push(c.beforeCreatedAtMs,c.beforeJobId);before=' AND (created_at_ms<$3 OR (created_at_ms=$3 AND job_id<$4))';}
-      args.push(c.limit);
-      const r=await pool.query(`SELECT job_id,channel,kind,status,attempts,max_attempts,last_error_code,created_at_ms,updated_at_ms,sent_at_ms FROM shared_notification_jobs WHERE application_id=$1 AND owner_digest=$2${before} ORDER BY created_at_ms DESC,job_id DESC LIMIT ${args.length}`,args);
+      const r=await pool.query(`SELECT job_id,channel,kind,status,attempts,max_attempts,last_error_code,created_at_ms,updated_at_ms,sent_at_ms FROM shared_notification_jobs WHERE application_id=$1 AND owner_digest=$2${before} ORDER BY created_at_ms DESC,job_id DESC LIMIT ${c.limit}`,args);
       return r.rows;
     },
     async pruneHistory(c){

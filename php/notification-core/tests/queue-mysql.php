@@ -52,7 +52,11 @@ $historyB=$queue->listHistory('user-b');
 mysqlQueueCheck(count($historyB['items'])===1&&$historyB['items'][0]['jobId']===$other['jobId']);
 $ownerDigest=$pdo->prepare('SELECT owner_digest FROM shared_notification_jobs WHERE application_id=? AND job_id=?');$ownerDigest->execute([$app,$first['jobId']]);$ownerHash=$ownerDigest->fetchColumn();
 mysqlQueueCheck(is_string($ownerHash)&&preg_match('/\A[a-f0-9]{64}\z/D',$ownerHash)===1&&$ownerHash!=='user-a');
-mysqlQueueCheck($queue->pruneHistory(3,1)===1&&$queue->pruneHistory(3,10)===1&&$queue->listHistory('user-a')['items']===[]);
+$pending=$queue->enqueue(['idempotencyKey'=>'event-pending','ownerId'=>'user-a','message'=>$message('pending@example.test','Pending')]);
+$pdo->prepare('UPDATE shared_notification_jobs SET updated_at_ms=0 WHERE application_id=? AND job_id=?')->execute([$app,$pending['jobId']]);
+mysqlQueueCheck($queue->pruneHistory(3,1)===1&&$queue->pruneHistory(3,10)===1);
+$afterPrune=$queue->listHistory('user-a');
+mysqlQueueCheck(count($afterPrune['items'])===1&&$afterPrune['items'][0]['jobId']===$pending['jobId']&&$afterPrune['items'][0]['status']==='queued');
 try{$queue->listHistory('user-a',1,'not-a-valid-cursor');throw new RuntimeException('Invalid history cursor accepted');}catch(InvalidArgumentException){}
 $pushRef=str_repeat('b',64);
 $pushMessage=['channel'=>'webpush','destination'=>$pushRef,'subject'=>'MySportDiary','body'=>'Workout reminder','kind'=>'reminder'];
