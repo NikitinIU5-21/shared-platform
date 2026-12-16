@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createVkIdProvider} from '@nikitiniu5-21/auth-core/vk-id';
-const secret='A'.repeat(43),challenge=createHash('sha256').update(secret).digest('base64url');
+const secret='A'.repeat(43),challenge=createHash('sha256').update(secret).digest('base64url'),state=createHash('sha256').update('vk-state').digest('base64url'),wrongState=createHash('sha256').update('wrong-vk-state').digest('base64url');
 function response(status,value){return {status,async text(){return JSON.stringify(value);}};}
 test('authorization URL uses VK ID host, exact callback and S256',()=>{
   const provider=createVkIdProvider({clientId:'54965517',redirectUri:'https://app.example.test/auth/vk/callback',fetchImpl:async()=>{}});
@@ -20,7 +20,6 @@ test('exchanges code with device_id, verifier and state; returns only provider s
     return response(200,{access_token:'secret-access',refresh_token:'secret-refresh',token_type:'bearer',
       expires_in:3600,state, user_id:123456789,scope:''});
   }});
-  const state='B'.repeat(43);
   const result=await provider.authenticate({code:'vk-code',deviceId:'device-123',state,verifier:secret});
   assert.deepEqual(result,{provider:'vk',subject:'123456789'});
   assert.equal(calls.length,1);assert.equal(calls[0].options.method,'POST');
@@ -37,9 +36,9 @@ test('exchanges code with device_id, verifier and state; returns only provider s
 });
 test('rejects state mismatch, invalid device, identity and insecure callback',async()=>{
   const provider=createVkIdProvider({clientId:'54965517',redirectUri:'https://app.example.test/callback',fetchImpl:async()=>response(200,{
-    access_token:'token',token_type:'bearer',expires_in:3600,state:'C'.repeat(43),user_id:123
+    access_token:'token',token_type:'bearer',expires_in:3600,state:wrongState,user_id:123
   })});
-  await assert.rejects(provider.authenticate({code:'code',deviceId:'device-123',state:'B'.repeat(43),verifier:secret}),/token response invalid/);
+  await assert.rejects(provider.authenticate({code:'code',deviceId:'device-123',state,verifier:secret}),/token response invalid/);
   await assert.rejects(provider.authenticate({code:'code',deviceId:'x',state:'B'.repeat(43),verifier:secret}),/Invalid VK ID authorization response/);
   assert.throws(()=>createVkIdProvider({clientId:'x',redirectUri:'http://example.test/callback',fetchImpl:async()=>{}}));
   assert.throws(()=>createVkIdProvider({clientId:'1',redirectUri:'https://example.test/cb#fragment',fetchImpl:async()=>{}}));
