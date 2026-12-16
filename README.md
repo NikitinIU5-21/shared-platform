@@ -24,7 +24,7 @@
 Для MySQL:
 - `database/mysql/001_sessions.sql`
 - `database/mysql/002_accounts_profiles.sql`
-- PHP adapter: `SharedPlatform\\Auth\\PdoAccountStore`
+- PHP adapter: `SharedPlatform\Auth\PdoAccountStore`
 
 Миграции применяются к отдельной БД приложения. Не запускать их в production без резервной копии и проверенного плана миграции.
 
