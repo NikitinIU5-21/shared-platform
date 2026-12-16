@@ -11,7 +11,7 @@
 | account stores | PostgreSQL для Node.js; MySQL/PDO для PHP | Требуют отдельного применения SQL-миграций |
 | profile | Опциональные поля ФИО/дата рождения и контакты email/phone/Telegram/MAX в AES-256-GCM envelope; HMAC lookup; поиск подтверждённого контакта | Публичные HTTP endpoints и rate limits остаются в приложении |
 | notification-core | SMTP/Telegram/MAX transports; verification/password-reset direct delivery; durable queue, deduplication, retries, leases and rate limiting | Reset links and verification codes bypass queue; requires migration 006 for durable queue; at-least-once delivery |
-| media-core | Шифрование файловых байтов | ACL, сканирование, декодирование, хранение и выдача — следующий этап |
+| media-core | Private object/metadata store contracts, owner ACL hook, content sniffing, mandatory image re-encode/EXIF-strip processor contract, encrypted upload/read/delete (Node/PHP) | Concrete image codec and per-app private object/metadata adapters remain application-owned; see docs/media-core.md |
 
 Профиль и контакты разделены с учётными данными. Поля персонального профиля задаются allowlist/required policy каждого приложения. Данные разных приложений изолированы по `application_id`; ключи шифрования и HMAC должны быть отдельными для каждого приложения и среды.
 

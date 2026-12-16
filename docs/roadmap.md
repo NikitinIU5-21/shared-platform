@@ -22,7 +22,7 @@
 - account export/deletion and retention workflows;
 - transaction/race-condition review and independent security audit.
 
-0.4 Media: private object storage, object ACL, content sniffing, image decode/re-encode, EXIF policy, key rotation, deletion and backup recovery.
+0.4 Media (experimental primitives implemented): private object/metadata store contracts, owner ACL hook, content sniffing, mandatory decode/re-encode and metadata-strip processor contract, encrypted upload/read/delete; application adapters, real codec, bounded rotation jobs and backup/restore drills remain.
 
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
 
