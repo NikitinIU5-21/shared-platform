@@ -166,7 +166,7 @@ export function createPostgresAccountStore(pool) {
     async getProfile(applicationId, subjectId) {
       const db = await pool.connect();
       try {
-        const r = await db.query("SELECT schema_version,profile_envelope,updated_at FROM shared_auth_profiles WHERE application_id=$1 AND subject_id=$2",
+        const r = await db.query("SELECT p.schema_version,p.profile_envelope,p.updated_at FROM shared_auth_profiles p JOIN shared_auth_accounts a USING(application_id,subject_id) WHERE p.application_id=$1 AND p.subject_id=$2 AND a.status='active'",
           [applicationId,subjectId]);
         const x = r.rows[0];
         return x ? {schemaVersion:x.schema_version,envelope:x.profile_envelope,updatedAt:safeTime(x.updated_at)} : null;
@@ -197,7 +197,7 @@ export function createPostgresAccountStore(pool) {
       const db = await pool.connect();
       try {
         const r = await db.query(
-          "SELECT contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at FROM shared_auth_contacts WHERE application_id=$1 AND subject_id=$2 ORDER BY channel,is_primary DESC,created_at",
+          "SELECT contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a USING(application_id,subject_id) WHERE c.application_id=$1 AND c.subject_id=$2 AND a.status='active' ORDER BY channel,is_primary DESC,created_at",
           [applicationId,subjectId]);
         return r.rows.map(x=>({contactId:x.contact_id,subjectId:x.subject_id,channel:x.channel,lookupDigest:x.lookup_digest,envelope:x.contact_envelope,isPrimary:x.is_primary,verifiedAt:x.verified_at===null?null:safeTime(x.verified_at),createdAt:safeTime(x.created_at),updatedAt:safeTime(x.updated_at)}));
       } finally { db.release(); }
@@ -220,7 +220,7 @@ export function createPostgresAccountStore(pool) {
       const db = await pool.connect();
       try {
         const r = await db.query(
-          "UPDATE shared_auth_contacts SET verified_at=$4,updated_at=$4 WHERE application_id=$1 AND subject_id=$2 AND contact_id=$3 AND verified_at IS NULL",
+          "UPDATE shared_auth_contacts SET verified_at=$4,updated_at=$4 WHERE application_id=$1 AND subject_id=$2 AND contact_id=$3 AND verified_at IS NULL AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
           [applicationId,subjectId,contactId,verifiedAt]);
         return r.rowCount === 1;
       } finally { db.release(); }
@@ -228,7 +228,7 @@ export function createPostgresAccountStore(pool) {
     async deleteContact(applicationId, subjectId, contactId) {
       const db = await pool.connect();
       try {
-        const r = await db.query("DELETE FROM shared_auth_contacts WHERE application_id=$1 AND subject_id=$2 AND contact_id=$3",
+        const r = await db.query("DELETE FROM shared_auth_contacts WHERE application_id=$1 AND subject_id=$2 AND contact_id=$3 AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
           [applicationId,subjectId,contactId]);
         return r.rowCount === 1;
       } finally { db.release(); }

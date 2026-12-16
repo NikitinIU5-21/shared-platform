@@ -104,9 +104,9 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     public function consumeAndReset(array $command):bool
     {
         return $this->transaction(function()use($command):bool{
-            $r=$this->run("SELECT a.status,p.expires_at FROM shared_auth_accounts a JOIN shared_auth_password_resets p ON p.application_id=a.application_id AND p.subject_id=a.subject_id WHERE a.application_id=? AND a.subject_id=? AND p.digest=? FOR UPDATE",
+            $r=$this->run("SELECT a.status,p.expires_at,UNIX_TIMESTAMP() AS db_now FROM shared_auth_accounts a JOIN shared_auth_password_resets p ON p.application_id=a.application_id AND p.subject_id=a.subject_id WHERE a.application_id=? AND a.subject_id=? AND p.digest=? FOR UPDATE",
                 [$command['applicationId'],$command['subjectId'],$command['digest']])->fetch(\PDO::FETCH_ASSOC);
-            if(!$r||$r['status']!=='active'||self::timeValue($r['expires_at'])<=time())return false;
+            if(!$r||$r['status']!=='active'||self::timeValue($r['expires_at'])<=self::timeValue($r['db_now']))return false;
             $this->run("UPDATE shared_auth_accounts SET password_hash=?,updated_at=UNIX_TIMESTAMP() WHERE application_id=? AND subject_id=? AND status='active'",
                 [$command['passwordHash'],$command['applicationId'],$command['subjectId']]);
             $this->run("DELETE FROM shared_auth_password_resets WHERE application_id=? AND subject_id=?",
@@ -159,7 +159,7 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     }
     public function getProfile(string $applicationId,string $subjectId):?array
     {
-        $r=$this->run("SELECT schema_version,profile_envelope,updated_at FROM shared_auth_profiles WHERE application_id=? AND subject_id=?",
+        $r=$this->run("SELECT p.schema_version,p.profile_envelope,p.updated_at FROM shared_auth_profiles p JOIN shared_auth_accounts a ON a.application_id=p.application_id AND a.subject_id=p.subject_id WHERE p.application_id=? AND p.subject_id=? AND a.status='active'",
             [$applicationId,$subjectId])->fetch(\PDO::FETCH_ASSOC);
         return $r?['schemaVersion'=>(int)$r['schema_version'],'envelope'=>json_decode($r['profile_envelope'],true,16,JSON_THROW_ON_ERROR),
             'updatedAt'=>self::timeValue($r['updated_at'])]:null;
@@ -184,7 +184,7 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     }
     public function listContacts(string $applicationId,string $subjectId):array
     {
-        $rows=$this->run("SELECT contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at FROM shared_auth_contacts WHERE application_id=? AND subject_id=? ORDER BY channel,is_primary DESC,created_at",
+        $rows=$this->run("SELECT contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a ON a.application_id=c.application_id AND a.subject_id=c.subject_id WHERE c.application_id=? AND c.subject_id=? AND a.status='active' ORDER BY channel,is_primary DESC,created_at",
             [$applicationId,$subjectId])->fetchAll(\PDO::FETCH_ASSOC);
         return array_map([self::class,'contactRow'],$rows);
     }
@@ -213,12 +213,12 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     }
     public function markContactVerified(string $applicationId,string $subjectId,string $contactId,int $verifiedAt):bool
     {
-        return $this->run("UPDATE shared_auth_contacts SET verified_at=?,updated_at=? WHERE application_id=? AND subject_id=? AND contact_id=? AND verified_at IS NULL",
+        return $this->run("UPDATE shared_auth_contacts SET verified_at=?,updated_at=? WHERE application_id=? AND subject_id=? AND contact_id=? AND verified_at IS NULL AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
             [$verifiedAt,$verifiedAt,$applicationId,$subjectId,$contactId])->rowCount()===1;
     }
     public function deleteContact(string $applicationId,string $subjectId,string $contactId):bool
     {
-        return $this->run("DELETE FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=?",
+        return $this->run("DELETE FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
             [$applicationId,$subjectId,$contactId])->rowCount()===1;
     }
     public function recordConsent(array $record):bool

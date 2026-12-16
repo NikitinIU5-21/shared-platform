@@ -43,7 +43,7 @@ function contactValue(channel,value){
 }
 export function createProfileService({store,applicationId,activeKeyId,getEncryptionKey,lookupKey,allowedFields=['firstName','lastName','middleName','birthDate'],requiredFields=[]}){
   if(!id(applicationId)||!store||!['getProfile','putProfile','findContact','listContacts','putContact','markContactVerified','deleteContact'].every(k=>typeof store[k]==='function'))throw new TypeError('Invalid profile store');
-  if(typeof activeKeyId!=='string'||!id(activeKeyId)||typeof getEncryptionKey!=='function'||!Buffer.isBuffer(lookupKey)||lookupKey.length<32)throw new TypeError('Invalid profile keys');
+  if(typeof activeKeyId!=='string'||!id(activeKeyId)||activeKeyId.length>128||typeof getEncryptionKey!=='function'||!Buffer.isBuffer(lookupKey)||lookupKey.length<32)throw new TypeError('Invalid profile keys');
   const allowed=new Set(allowedFields),required=new Set(requiredFields);
   if([...allowed].some(x=>!fields.has(x))||[...required].some(x=>!allowed.has(x)))throw new TypeError('Invalid profile field policy');
   function key(keyId){const k=getEncryptionKey(keyId);if(!Buffer.isBuffer(k)||k.length!==32)throw new TypeError('Invalid encryption key');return k;}
