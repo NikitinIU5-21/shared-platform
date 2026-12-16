@@ -66,12 +66,21 @@ jobs:
         run: node --test interop/postgres-sessions.test.mjs
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
+      - name: Test PostgreSQL account and encrypted profile adapter
+        run: node --test interop/postgres-accounts.test.mjs
+        env:
+          TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
       - name: Test MySQL session adapter
         run: |
           php -r 'exit(extension_loaded("pdo_mysql") ? 0 : 1);'
           php -l php/auth-core/src/PdoSessionStore.php
+          php -l php/auth-core/src/ProfileStore.php
+          php -l php/auth-core/src/PdoAccountStore.php
+          php -l php/auth-core/src/ProfileService.php
           php -l php/auth-core/tests/mysql.php
+          php -l php/auth-core/tests/accounts-mysql.php
           php php/auth-core/tests/mysql.php
+          php php/auth-core/tests/accounts-mysql.php
         env:
           TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=3306;dbname=session_test;charset=utf8mb4"
           TEST_MYSQL_USER: ci_user
