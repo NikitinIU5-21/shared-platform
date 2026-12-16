@@ -13,6 +13,8 @@ Password-reset links and contact-verification codes are delivered directly and a
 
 The authenticated MAX webhook handler must pass bot_stopped updates to the link service's stop method. The store revokes the encrypted binding and clears pending enrollment state by the HMAC lookup digest; raw MAX user IDs are not persisted. Use the binding-aware MAX transport for queue workers so a revoked or disabled binding blocks delivery at dispatch time. The host application still owns the HTTPS webhook route, event acknowledgement, consent/preferences and process supervision.
 
+Notification Queue also exposes per-user delivery history using an application-scoped HMAC owner digest. History returns delivery metadata only, never destination or message content; retention is explicitly pruned by the application.
+
 ## Web Push adapter contract
 
 For `webpush`, the destination must be the lowercase SHA-256 hash/reference already used by the application to identify a stored subscription. The queue encrypts this reference with the message and never receives the raw endpoint URL, `p256dh` or `auth` keys. The application worker resolves the reference against its own subscription table, verifies that the subscription is still active and sends a plain-text payload through its installed Web Push library.

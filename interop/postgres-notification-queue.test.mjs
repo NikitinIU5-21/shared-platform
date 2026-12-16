@@ -14,15 +14,17 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     const exists=await pool.query("SELECT to_regclass('public.shared_notification_jobs') AS jobs,to_regclass('public.shared_notification_rate_limits') AS rates");
     if(!exists.rows[0].jobs||!exists.rows[0].rates)
       await pool.query(await readFile(new URL('../database/postgresql/006_notification_queue.sql',import.meta.url),'utf8'));
+    const historyColumn=await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='shared_notification_jobs' AND column_name='owner_digest'");
+    if(historyColumn.rowCount===0)await pool.query(await readFile(new URL('../database/postgresql/008_notification_history.sql',import.meta.url),'utf8'));
     const app='queue-it-'+randomUUID(),key=Buffer.alloc(32,0x33),lookup=Buffer.alloc(32,0x44);
     const queue=createNotificationQueue({store:createPostgresNotificationQueueStore(pool),applicationId:app,activeKeyId:'k1',
       getEncryptionKey:id=>id==='k1'?key:null,lookupKey:lookup,providerScopes:{email:'smtp-primary',webpush:'webpush-primary'},minIntervalMs:{email:1000,webpush:500}});
     const service=createNotificationService({applicationName:'Queue Test',transports:{},locale:'ru'});
     const message=(to,title)=>service.prepare({channel:'email',to,kind:'reminder',data:{title,body:'Тренировка завтра в 10:00'}});
-    const first=await queue.enqueue({idempotencyKey:'event-1',message:message('same@example.test','One')});
-    const duplicate=await queue.enqueue({idempotencyKey:'event-1',message:message('same@example.test','One')});
-    const second=await queue.enqueue({idempotencyKey:'event-2',message:message('same@example.test','Two')});
-    const other=await queue.enqueue({idempotencyKey:'event-3',message:message('other@example.test','Other')});
+    const first=await queue.enqueue({idempotencyKey:'event-1',ownerId:'user-a',message:message('same@example.test','One')});
+    const duplicate=await queue.enqueue({idempotencyKey:'event-1',ownerId:'user-a',message:message('same@example.test','One')});
+    const second=await queue.enqueue({idempotencyKey:'event-2',ownerId:'user-a',message:message('same@example.test','Two')});
+    const other=await queue.enqueue({idempotencyKey:'event-3',ownerId:'user-b',message:message('other@example.test','Other')});
     await pool.query('UPDATE shared_notification_jobs SET available_at_ms=0,created_at_ms=CASE job_id WHEN $2 THEN 1 WHEN $3 THEN 2 WHEN $4 THEN 3 ELSE created_at_ms END WHERE application_id=$1',[app,first.jobId,second.jobId,other.jobId]);
     assert.equal(first.duplicate,false);assert.equal(duplicate.duplicate,true);assert.equal(first.jobId,duplicate.jobId);
     const stored=(await pool.query('SELECT payload_envelope,rate_key,status FROM shared_notification_jobs WHERE application_id=$1 AND job_id=$2',[app,first.jobId])).rows[0];
@@ -44,6 +46,20 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     assert.equal(await queue.fail(retried,{errorCode:'test_terminal'}),true);
     const final=(await pool.query('SELECT status,attempts,last_error_code FROM shared_notification_jobs WHERE application_id=$1 AND job_id=$2',[app,second.jobId])).rows[0];
     assert.deepEqual(final,{status:'failed',attempts:2,last_error_code:'test_terminal'});
+    await pool.query('UPDATE shared_notification_jobs SET updated_at_ms=CASE job_id WHEN $2 THEN 1 WHEN $3 THEN 2 ELSE updated_at_ms END WHERE application_id=$1',[app,first.jobId,second.jobId]);
+    const history1=await queue.listHistory({ownerId:'user-a',limit:1});
+    assert.equal(history1.items.length,1);assert.equal(history1.items[0].jobId,second.jobId);assert.equal(history1.items[0].status,'failed');assert.ok(history1.nextCursor);
+    const history2=await queue.listHistory({ownerId:'user-a',limit:1,cursor:history1.nextCursor});
+    assert.equal(history2.items.length,1);assert.equal(history2.items[0].jobId,first.jobId);assert.equal(history2.nextCursor,null);
+    assert.equal('destination' in history2.items[0],false);assert.equal('subject' in history2.items[0],false);assert.equal('body' in history2.items[0],false);
+    const historyB=await queue.listHistory({ownerId:'user-b'});
+    assert.equal(historyB.items.length,1);assert.equal(historyB.items[0].jobId,other.jobId);
+    const ownerRow=(await pool.query('SELECT owner_digest FROM shared_notification_jobs WHERE application_id=$1 AND job_id=$2',[app,first.jobId])).rows[0];
+    assert.match(ownerRow.owner_digest,/^[a-f0-9]{64}$/);assert.notEqual(ownerRow.owner_digest,'user-a');
+    assert.equal(await queue.pruneHistory({beforeMs:3,limit:1}),1);
+    assert.equal(await queue.pruneHistory({beforeMs:3,limit:10}),1);
+    assert.deepEqual((await queue.listHistory({ownerId:'user-a'})).items,[]);
+    await assert.rejects(queue.listHistory({ownerId:'user-a',cursor:'not-a-valid-cursor'}));
     const pushMessage={channel:'webpush',destination:'b'.repeat(64),subject:'MySportDiary',body:'Workout reminder',kind:'reminder'};
     const pushJob=await queue.enqueue({idempotencyKey:'webpush-event-1',message:pushMessage});
     await pool.query('UPDATE shared_notification_jobs SET available_at_ms=0 WHERE application_id=$1 AND job_id=$2',[app,pushJob.jobId]);

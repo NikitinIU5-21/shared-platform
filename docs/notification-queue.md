@@ -14,7 +14,7 @@ Durable, encrypted outbox for application notifications. The Node.js and PHP API
 - Retry is opt-in per transport result: return \`{accepted:false,retryable:true,code:'provider_busy',retryAfterSeconds:30}\` only when the provider has definitely rejected the request and a retry is safe. Boolean \`false\`, exceptions and ambiguous timeouts are terminal by default. This prevents accidental duplicate sends after uncertain outcomes.
 - Default maximum: five attempts. Retry delays are bounded to 1–3600 seconds. Error codes are short allowlisted-format identifiers; upstream response bodies and secrets are never persisted.
 - Delivery is **at least once**, not exactly once. If a provider accepts a message and the worker crashes before acknowledging it, a reclaimed lease can cause a duplicate. Use provider idempotency keys where supported and design messages accordingly.
-- The queue records status and a compact error code, not provider response bodies. Rate-limit rows and job history need an application retention/purge policy.
+- The queue records status and a compact error code, not provider response bodies. Use pruneHistory for bounded terminal-job retention; rate-limit rows have a separate application retention policy.
 
 ## PostgreSQL / Node.js
 

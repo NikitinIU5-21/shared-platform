@@ -52,17 +52,35 @@ final class NotificationQueue
         return $key;
     }
     private function context(string $jobId):array{return ['applicationId'=>$this->applicationId,'ownerId'=>'notification-queue','objectId'=>$jobId];}
+    private static function decodeHistoryCursor(?string $cursor):?array
+    {
+        if($cursor===null)return null;
+        if(strlen($cursor)>160||preg_match('/\A[A-Za-z0-9_-]+\z/D',$cursor)!==1)throw new \InvalidArgumentException('Invalid notification history cursor');
+        $padded=strtr($cursor,'-_','+/').str_repeat('=',(4-strlen($cursor)%4)%4);
+        $raw=base64_decode($padded,true);
+        if($raw===false||rtrim(strtr(base64_encode($raw),'+/','-_'),'=')!==$cursor||preg_match('/\A([0-9]{1,16}):([a-f0-9]{64})\z/D',$raw,$m)!==1)
+            throw new \InvalidArgumentException('Invalid notification history cursor');
+        $createdAtMs=(int)$m[1];
+        if($createdAtMs<0)throw new \InvalidArgumentException('Invalid notification history cursor');
+        return ['beforeCreatedAtMs'=>$createdAtMs,'beforeJobId'=>$m[2]];
+    }
+    private static function encodeHistoryCursor(array $item):string
+    {
+        return rtrim(strtr(base64_encode($item['createdAtMs'].':'.$item['jobId']),'+/','-_'),'=');
+    }
     private function digest(array $parts):string{return hash_hmac('sha256',implode("\0",$parts),$this->lookupKey);}
     public function enqueue(array $input):array
     {
-        $idempotency=$input['idempotencyKey']??null;
+        $idempotency=$input['idempotencyKey']??null;$ownerId=$input['ownerId']??null;
         if(!self::ascii($idempotency)||strlen($idempotency)>128)throw new \InvalidArgumentException('Invalid notification idempotency key');
+        if($ownerId!==null&&!self::ascii($ownerId))throw new \InvalidArgumentException('Invalid notification history owner');
         $message=self::message($input['message']??null);$channel=$message['channel'];
         if(!isset($this->scopes[$channel]))throw new \InvalidArgumentException('Notification channel is not configured');
         $jobId=bin2hex(random_bytes(32));
         $envelope=Envelope::encrypt(json_encode($message,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$this->key($this->activeKeyId),$this->activeKeyId,$this->context($jobId));
         return $this->store->enqueue(['applicationId'=>$this->applicationId,'jobId'=>$jobId,
             'idempotencyDigest'=>$this->digest(['notification-idempotency-v1',$this->applicationId,$idempotency]),
+            'ownerDigest'=>$ownerId===null?null:$this->digest(['notification-owner-v1',$this->applicationId,$ownerId]),
             'channel'=>$channel,'kind'=>$message['kind'],
             'rateKey'=>$this->digest(['notification-rate-v1',$this->applicationId,$this->scopes[$channel],$channel,$message['destination']]),
             'minIntervalMs'=>$this->intervals[$channel],'envelope'=>$envelope,'maxAttempts'=>$this->maxAttempts]);
@@ -97,5 +115,26 @@ final class NotificationQueue
         if(!self::ascii($claim['jobId']??null)||!self::ascii($claim['leaseToken']??null)||!preg_match('/\A[a-z0-9_]{1,64}\z/D',$errorCode))
             throw new \InvalidArgumentException('Invalid notification failure');
         return $this->store->fail(['applicationId'=>$this->applicationId,'jobId'=>$claim['jobId'],'leaseToken'=>$claim['leaseToken'],'errorCode'=>$errorCode]);
+    }
+    public function listHistory(string $ownerId,int $limit=20,?string $cursor=null):array
+    {
+        if(!self::ascii($ownerId)||$limit<1||$limit>100)throw new \InvalidArgumentException('Invalid notification history query');
+        $before=self::decodeHistoryCursor($cursor);
+        $rows=$this->store->listHistory(['applicationId'=>$this->applicationId,
+            'ownerDigest'=>$this->digest(['notification-owner-v1',$this->applicationId,$ownerId]),
+            'limit'=>$limit+1]+($before??[]));
+        $hasMore=count($rows)>$limit;$items=[];
+        foreach(array_slice($rows,0,$limit) as $row){
+            $items[]=['jobId'=>$row['job_id'],'channel'=>$row['channel'],'kind'=>$row['kind'],'status'=>$row['status'],
+                'attempts'=>(int)$row['attempts'],'maxAttempts'=>(int)$row['max_attempts'],'lastErrorCode'=>$row['last_error_code']??null,
+                'createdAtMs'=>(int)$row['created_at_ms'],'updatedAtMs'=>(int)$row['updated_at_ms'],
+                'sentAtMs'=>($row['sent_at_ms']??null)===null?null:(int)$row['sent_at_ms']];
+        }
+        return ['items'=>$items,'nextCursor'=>$hasMore?self::encodeHistoryCursor($items[count($items)-1]):null];
+    }
+    public function pruneHistory(int $beforeMs,int $limit=500):int
+    {
+        if($beforeMs<=0||$limit<1||$limit>5000)throw new \InvalidArgumentException('Invalid notification history retention request');
+        return $this->store->pruneHistory(['applicationId'=>$this->applicationId,'beforeMs'=>$beforeMs,'limit'=>$limit]);
     }
 }

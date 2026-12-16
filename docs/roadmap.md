@@ -19,6 +19,8 @@
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
 - [x] PDO MySQL/PostgreSQL atomic rate-limit and append-only audit storage adapters;
+- [x] per-user notification delivery history (HMAC owner lookup, metadata-only pagination and bounded terminal-job retention);
+- [ ] notification preference/settings store and delivery-time preference checks;
 - [ ] framework-specific HTTP middleware and per-app runtime wiring;
 - account export/deletion and retention workflows;
 - transaction/race-condition review and independent security audit.
