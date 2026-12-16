@@ -80,4 +80,10 @@ $retryQueue->enqueue(['idempotencyKey'=>'worker-event','message'=>$retryMessage]
 $worker=new NotificationWorker($retryQueue,['email'=>static function(array $m)use(&$calls):array{$calls++;return $calls===1?['accepted'=>false,'retryable'=>true,'code'=>'provider_busy','retryAfterSeconds'=>5]:['accepted'=>true];}]);
 queueCheck($worker->runOnce()['status']==='retry'&&$worker->runOnce()['processed']===false);
 $retryStore->now+=5000;queueCheck($worker->runOnce()['status']==='sent');
+$webpushStore=new MemoryNotificationQueueStore();
+$webpushQueue=new NotificationQueue($webpushStore,'demo-app','k1',static fn($id)=>$key,$lookup,['webpush'=>'webpush-primary'],['webpush'=>500]);
+$webpushMessage=['channel'=>'webpush','destination'=>str_repeat('b',64),'subject'=>'MySportDiary','body'=>'Workout reminder','kind'=>'reminder'];
+$webpushQueue->enqueue(['idempotencyKey'=>'webpush-event-1','message'=>$webpushMessage]);
+$webpushWorker=new NotificationWorker($webpushQueue,['webpush'=>static fn(array $m):bool=>$m['destination']===str_repeat('b',64)]);
+queueCheck($webpushWorker->runOnce()['status']==='sent');
 echo "Notification queue tests passed\n";
