@@ -11,7 +11,8 @@
     "./encrypted-chunks": "./encrypted-chunks.js",
     "./manifest": "./manifest.js",
     "./producer": "./producer.js",
-    "./postgres-catalog": "./postgres-catalog.js"
+    "./postgres-catalog": "./postgres-catalog.js",
+    "./recovery-passport": "./recovery-passport.js"
   },
   "engines": {
     "node": ">=22"
