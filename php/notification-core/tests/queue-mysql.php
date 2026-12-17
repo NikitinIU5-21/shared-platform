@@ -205,6 +205,7 @@ $before=$archive->download($owner,$ar2['archiveId'],'worker')['bytes'];
 $streamHash=static function($reader)use($owner,$large){$d=$reader->download($owner,$large['archiveId'],'worker');$h=hash_init('sha256');foreach($d['body'] as $part)hash_update($h,$part);return hash_final($h);};
 $original=$streamHash($stream);
 $foreign=new ExportArchive($cb,$archiveStore,$keyProvider,static fn($c)=>true,['app'=>static fn($c)=>[ExportArchive::jsonEntry('x.json',['a'=>1])]]);
+$pdo->prepare("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES(?,?,'active',1,1)")->execute([$cb,$owner]);
 $foreignRow=$foreign->create($owner,'worker');
 $denied=false;try{$rotation->runBatch(array_replace($cfg,['kind'=>'archives','context'=>'guest']));}catch(RuntimeException $e){$denied=str_contains($e->getMessage(),'forbidden');}mysqlQueueCheck($denied);
 $missing=new \SharedPlatform\Auth\ArchiveRotation($ca,$rotationStore,$onlyNew,static fn($c)=>true);

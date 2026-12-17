@@ -170,6 +170,7 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
       const hash=async s=>{const d=await s.download(si),h=archiveHash('sha256');for await(const part of d.body)h.update(part);return h.digest('hex');};
       const original=await hash(stream);
       const foreign=createExportArchive({applicationId:cb,store:archiveStore,keyProvider,authorize:()=>true,providers:{app:()=>[jsonExportEntry('x.json',{a:1})]}});
+      await pool.query("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES($1,$2,'active',1,1)",[cb,owner]);
       const foreignRow=await foreign.create(arInput);
       await assert.rejects(rotation.runBatch({...cfg,kind:'archives',context:'guest'}),/forbidden/);
       const missing=createArchiveRotation({applicationId:ca,store:rotationStore,keyProvider:onlyNew,authorize:()=>true});
