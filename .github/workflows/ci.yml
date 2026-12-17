@@ -228,6 +228,7 @@ jobs:
           php php/security-core/tests/hmac-dependency-inventory-db.php
           node --test interop/postgres-backup-catalog.test.mjs
           php php/backup-core/tests/catalog-db.php
+          node --test interop/postgres-backup-retry-spool.test.mjs
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
           TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=3306;dbname=session_test;charset=utf8mb4"

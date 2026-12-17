@@ -14,7 +14,9 @@
     "./postgres-catalog": "./postgres-catalog.js",
     "./recovery-passport": "./recovery-passport.js",
     "./passport-store": "./passport-store.js",
-    "./passport-distribution": "./passport-distribution.js"
+    "./passport-distribution": "./passport-distribution.js",
+    "./postgres-retry-spool": "./postgres-retry-spool.js",
+    "./retry-worker": "./retry-worker.js"
   },
   "engines": {
     "node": ">=22"
