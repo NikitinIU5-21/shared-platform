@@ -13,19 +13,23 @@ export function createPostgresAccountLifecycleStore(pool){
       const v=await fn(db);await db.query('COMMIT');return v;
     }catch(e){try{await db.query('ROLLBACK');}catch{}throw e;}finally{db.release();}
   }
-  return {
-    async exportMetadata(c){
+  async function exportSnapshot(c,personal){
       const a=args(c);
       return tx(async db=>{
         const row=(await db.query('SELECT subject_id,login,display_name,status,created_at,updated_at FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2',a)).rows[0];
         if(!row)return null;
         const providers=(await db.query('SELECT provider,created_at FROM shared_auth_external_identities WHERE application_id=$1 AND subject_id=$2 ORDER BY provider',a)).rows;
-        const contacts=(await db.query('SELECT channel,is_primary,verified_at,created_at,updated_at FROM shared_auth_contacts WHERE application_id=$1 AND subject_id=$2 ORDER BY channel,contact_id',a)).rows;
+        const contacts=(await db.query('SELECT channel,is_primary,verified_at,created_at,updated_at'+(personal?',contact_id,contact_envelope':'')+' FROM shared_auth_contacts WHERE application_id=$1 AND subject_id=$2 ORDER BY channel,contact_id LIMIT 10001',a)).rows;
+        if(contacts.length>10000)throw new Error('Account export limit exceeded');
+        const profile=personal?(await db.query('SELECT schema_version,profile_envelope FROM shared_auth_profiles WHERE application_id=$1 AND subject_id=$2',a)).rows[0]:null;
         const consents=(await db.query('SELECT purpose,document_version,accepted_at,withdrawn_at FROM shared_auth_consents WHERE application_id=$1 AND subject_id=$2 ORDER BY purpose,document_version',a)).rows;
         const n=v=>v===null?null:Number(v);
-        return {schemaVersion:1,scope:'auth_metadata',account:{subjectId:row.subject_id,login:row.login,displayName:row.display_name,status:row.status,createdAt:n(row.created_at),updatedAt:n(row.updated_at)},providers:providers.map(x=>({provider:x.provider,createdAt:n(x.created_at)})),contacts:contacts.map(x=>({channel:x.channel,isPrimary:x.is_primary,verifiedAt:n(x.verified_at),createdAt:n(x.created_at),updatedAt:n(x.updated_at)})),consents:consents.map(x=>({purpose:x.purpose,documentVersion:x.document_version,acceptedAt:n(x.accepted_at),withdrawnAt:n(x.withdrawn_at)}))};
+        return {schemaVersion:1,scope:'auth_metadata',...(personal?{profileRecord:profile?{schemaVersion:profile.schema_version,envelope:profile.profile_envelope}:null}:{}),account:{subjectId:row.subject_id,login:row.login,displayName:row.display_name,status:row.status,createdAt:n(row.created_at),updatedAt:n(row.updated_at)},providers:providers.map(x=>({provider:x.provider,createdAt:n(x.created_at)})),contacts:contacts.map(x=>({channel:x.channel,isPrimary:x.is_primary,verifiedAt:n(x.verified_at),createdAt:n(x.created_at),updatedAt:n(x.updated_at),...(personal?{contactId:x.contact_id,envelope:x.contact_envelope}:{})})),consents:consents.map(x=>({purpose:x.purpose,documentVersion:x.document_version,acceptedAt:n(x.accepted_at),withdrawnAt:n(x.withdrawn_at)}))};
       },true);
-    },
+  }
+  return {
+    async exportMetadata(c){return exportSnapshot(c,false);},
+    async exportPersonalSnapshot(c){return exportSnapshot(c,true);},
     async freeze(c){
       const a=args(c,true);
       return tx(async db=>{

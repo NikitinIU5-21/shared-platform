@@ -9,6 +9,9 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomBytes,randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {createPersonalDataExport} from '../packages/auth-core/personal-export.js';
+import {createRetentionRunner} from '../packages/auth-core/retention.js';
+import {createPostgresRetentionStore} from '../packages/auth-core/postgres-retention-store.js';
 import {createAccountLifecycle} from '../packages/auth-core/lifecycle.js';
 import {createPostgresAccountLifecycleStore} from '../packages/auth-core/postgres-lifecycle-store.js';
 import {createPostgresAccountStore} from '../packages/auth-core/postgres-account-store.js';
@@ -253,6 +256,7 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.deepEqual(await telegram.confirm({attemptId:exhaustedIssue.attemptId,code:exhaustedClaim.code},tctx),{linked:false});
     await pool.query('UPDATE shared_telegram_attempts SET issued_at=issued_at-61,expires_at=expires_at-61,window_started_at=window_started_at-61,issue_count=5 WHERE application_id=$1 AND bot_id=$2 AND subject_id=$3',[app,'123',tctx.subjectId]);
     assert.deepEqual(await telegram.begin(tctx),{issued:false});
+    {
     if(!(await pool.query("SELECT to_regclass('public.shared_auth_deletion_requests') AS t")).rows[0].t)
       await pool.query(await readFile(new URL('../database/postgresql/010_account_lifecycle.sql',import.meta.url),'utf8'));
     const lifeSubject=randomUUID(),otherApp=app+'-other',lifeLogin='lifecycle'+randomBytes(3).toString('hex');
@@ -262,7 +266,24 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
       await pool.query("INSERT INTO shared_auth_password_resets(application_id,digest,subject_id,created_at,expires_at) VALUES($1,$2,$3,1,100)",[a,'b'.repeat(64),lifeSubject]);
       await pool.query("INSERT INTO shared_auth_consents(application_id,subject_id,purpose,document_version,accepted_at) VALUES($1,$2,'test','v1',1)",[a,lifeSubject]);
     }
+    assert.equal((await profiles.saveProfile(lifeSubject,{firstName:'Synthetic',birthDate:'1990-01-01'})).saved,true);
+    assert.equal((await profiles.setContact(lifeSubject,'email','lifecycle@example.test')).saved,true);
     const lifeStore=createPostgresAccountLifecycleStore(pool);let ready=false;
+    const personal=createPersonalDataExport({applicationId:app,store:lifeStore,getEncryptionKey:id=>id==='k1'?encryptionKey:null,authorize:c=>c.context==='trusted'});
+    await assert.rejects(personal.exportAuth({subjectId:lifeSubject,context:'guest'}),/forbidden/);
+    const full=await personal.exportAuth({subjectId:lifeSubject,context:'trusted'});
+    assert.equal(full.profile.firstName,'Synthetic');assert.equal(full.contacts[0].value,'lifecycle@example.test');assert.equal(full.profile.birthDate,'1990-01-01');
+    assert.ok(!JSON.stringify(full).includes('synthetic-secret-hash'));assert.ok(!('envelope' in full.contacts[0]));
+    const wrong=createPersonalDataExport({applicationId:app,store:lifeStore,getEncryptionKey:()=>null,authorize:()=>true});
+    await assert.rejects(wrong.exportAuth({subjectId:lifeSubject}),/Missing export key/);
+    const ra=app+'-retention';let held=true;
+    const ret=createRetentionRunner({applicationId:ra,store:createPostgresRetentionStore(pool),retentionDays:{sessions:0},authorize:c=>c.context==='trusted',canPrune:()=>!held});
+    for(const [d,expires] of [['1',100],['2',100],['3',Math.floor(Date.now()/1000)+3600]])await pool.query('INSERT INTO shared_auth_sessions(application_id,digest,subject_id,created_at,expires_at) VALUES($1,$2,$3,$4,$5)',[ra,d.repeat(64),lifeSubject,expires-10,expires]);
+    assert.equal((await ret.runBatch({kind:'sessions',context:'trusted'})).status,'held');
+    held=false;assert.equal((await ret.runBatch({kind:'invitations',context:'trusted'})).status,'not_configured');
+    assert.equal((await ret.runBatch({kind:'sessions',context:'trusted',limit:1})).removed,1);
+    assert.equal((await ret.runBatch({kind:'sessions',context:'trusted'})).removed,1);
+    assert.equal((await pool.query('SELECT 1 FROM shared_auth_sessions WHERE application_id=$1',[ra])).rowCount,1);
     const lifecycle=createAccountLifecycle({applicationId:app,store:lifeStore,authorize:({context})=>context==='trusted',canErase:()=>ready});
     const lifeInput={subjectId:lifeSubject,context:'trusted'};
     await assert.rejects(lifecycle.exportMetadata({...lifeInput,context:'untrusted'}),/forbidden/);
@@ -270,6 +291,7 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.equal(exported.account.status,'active');assert.equal(exported.consents[0].purpose,'test');assert.ok(!JSON.stringify(exported).includes('synthetic-secret-hash'));
     assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:'c'.repeat(64)})).erased,false);
     const req=await lifecycle.beginDeletion(lifeInput);
+    assert.equal((await personal.exportAuth(lifeInput)).contacts[0].value,'lifecycle@example.test');
     assert.equal(req.accountStatus,'disabled');assert.equal((await lifecycle.beginDeletion(lifeInput)).requestId,req.requestId);
     assert.equal((await lifecycle.getDeletion(lifeInput)).requestId,req.requestId);
     for(const table of ['shared_auth_sessions','shared_auth_password_resets']){
@@ -283,5 +305,6 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.equal(await lifecycle.exportMetadata(lifeInput),null);assert.equal(await lifecycle.getDeletion(lifeInput),null);
     assert.equal((await pool.query('SELECT 1 FROM shared_auth_consents WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject])).rowCount,0);
     assert.equal((await lifeStore.exportMetadata({applicationId:otherApp,subjectId:lifeSubject})).account.status,'active');
+    }
   }finally{await pool.end();}
 });
