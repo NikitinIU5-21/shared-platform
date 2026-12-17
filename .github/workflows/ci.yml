@@ -239,6 +239,10 @@ jobs:
           php -l php/backup-core/tests/queued-snapshots-db.php
           php php/backup-core/tests/queued-snapshots-db.php
           node --test interop/postgres-backup-delivery-jobs.test.mjs
+          php -l php/backup-core/src/PdoBackupDeliveryJobs.php
+          php -l php/backup-core/src/BackupDeliveryRunner.php
+          php -l php/backup-core/tests/delivery-jobs-db.php
+          php php/backup-core/tests/delivery-jobs-db.php
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
           TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=3306;dbname=session_test;charset=utf8mb4"
