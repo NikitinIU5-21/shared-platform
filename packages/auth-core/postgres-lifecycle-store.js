@@ -54,6 +54,8 @@ export function createPostgresAccountLifecycleStore(pool){
         const d=(await db.query('SELECT request_id FROM shared_auth_deletion_requests WHERE application_id=$1 AND subject_id=$2',a)).rows[0];
         if(d?.request_id!==c.requestId)return false;
         if((await db.query('SELECT 1 FROM shared_auth_preservation_holds WHERE application_id=$1 AND subject_id=$2 LIMIT 1',a)).rowCount)return false;
+        const progress=(await db.query('SELECT step_index,step_count FROM shared_auth_deletion_progress WHERE application_id=$1 AND subject_id=$2 AND request_id=$3 FOR UPDATE',[...a,c.requestId])).rows[0];
+        if(progress&&progress.step_index!==progress.step_count)return false;
         await db.query('DELETE FROM shared_auth_sessions WHERE application_id=$1 AND subject_id=$2',a);
         return (await db.query('DELETE FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2',a)).rowCount===1;
       });

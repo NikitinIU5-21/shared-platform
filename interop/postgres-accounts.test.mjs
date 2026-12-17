@@ -314,6 +314,11 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     await assert.rejects(pool.query('DELETE FROM shared_auth_consents WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject]),{code:'23503'});
     await assert.rejects(pool.query('DELETE FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject]),{code:'23503'});
     const req=await lifecycle.beginDeletion(lifeInput);
+    const frozenContact=(await pool.query('SELECT contact_id FROM shared_auth_contacts WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject])).rows[0].contact_id;
+    assert.equal(await store.markContactVerified(app,lifeSubject,frozenContact,Math.floor(Date.now()/1000)),false);
+    assert.equal(await store.deleteContact(app,lifeSubject,frozenContact),false);
+    assert.equal(await store.recordConsent({applicationId:app,subjectId:lifeSubject,purpose:'new',documentVersion:'v1',acceptedAt:1}),false);
+    assert.equal(await store.withdrawConsent({applicationId:app,subjectId:lifeSubject,purpose:'test',documentVersion:'v1',withdrawnAt:2}),true);
     assert.equal((await personal.exportAuth(lifeInput)).contacts[0].value,'lifecycle@example.test');
     assert.equal(req.accountStatus,'disabled');assert.equal((await lifecycle.beginDeletion(lifeInput)).requestId,req.requestId);
     assert.equal((await lifecycle.getDeletion(lifeInput)).requestId,req.requestId);
@@ -327,6 +332,20 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.equal((await orch.runNext(oi)).status,'held');
     policy=true;
     const sc={applicationId:app,subjectId:lifeSubject,requestId:req.requestId,stepCount:2,planHash:createHash('sha256').update(JSON.stringify(['v1','product','shared'])).digest('hex')};
+    // An independent request without holds must not bypass incomplete orchestration even with a permissive host gate.
+    const guardSubject=randomUUID(),guardReq='e'.repeat(64);
+    await pool.query("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES($1,$2,'active',1,1)",[app,guardSubject]);
+    await lifeStore.freeze({applicationId:app,subjectId:guardSubject,requestId:guardReq});
+    const gs={...sc,subjectId:guardSubject,requestId:guardReq};
+    await orchStore.claim({...gs,token:'f'.repeat(64),leaseSeconds:30});
+    const permissive=createAccountLifecycle({applicationId:app,store:lifeStore,authorize:()=>true,canErase:()=>true});
+    assert.equal((await permissive.finalizeDeletion({subjectId:guardSubject,requestId:guardReq})).erased,false);
+    assert.equal((await lifeStore.getRequest(gs)).requestId,guardReq);
+    await orchStore.settle({...gs,token:'f'.repeat(64),stepIndex:0,done:true,delaySeconds:0});
+    assert.equal(await lifeStore.erase(gs),false);
+    await orchStore.claim({...gs,token:'1'.repeat(64),leaseSeconds:30});
+    await orchStore.settle({...gs,token:'1'.repeat(64),stepIndex:1,done:true,delaySeconds:0});
+    assert.equal(await lifeStore.erase(gs),true);
     const token='d'.repeat(64);
     assert.equal((await orchStore.claim({...sc,token,leaseSeconds:30})).status,'claimed');
     assert.equal((await orch.runNext(oi)).status,'busy');
