@@ -63,6 +63,7 @@ final class PdoMediaMetadataStore implements MediaMetadataStore
             $m['width']*$m['height']>100000000||!self::validId($m['keyId'])||strlen($m['keyId'])>128||
             !in_array($m['status'],['active','deleting'],true))
             throw new \UnexpectedValueException('Persisted media metadata is invalid');
+        if(($r['rotation_target_key_id']??null)!==null){$t=$r['rotation_target_key_id'];if(!self::validId($t)||strlen($t)>128||$t===$m['keyId'])throw new \UnexpectedValueException('Invalid media rotation target');$m['rotationTargetKeyId']=$t;}
         return $m;
     }
     public function insert(array $metadata):bool
@@ -82,7 +83,7 @@ final class PdoMediaMetadataStore implements MediaMetadataStore
     {
         if(!self::validId($applicationId)||!self::validObjectId($objectId))
             throw new \InvalidArgumentException('Invalid media object identifier');
-        $r=$this->run('SELECT application_id,object_id,owner_id,mime_type,size_bytes,width,height,key_id,created_at,status FROM shared_media_objects WHERE application_id=? AND object_id=?',
+        $r=$this->run('SELECT application_id,object_id,owner_id,mime_type,size_bytes,width,height,key_id,created_at,status,rotation_target_key_id FROM shared_media_objects WHERE application_id=? AND object_id=?',
             [$applicationId,$objectId])->fetch(\PDO::FETCH_ASSOC);
         return $r?self::map($r):null;
     }

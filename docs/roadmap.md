@@ -17,7 +17,8 @@
 - [x] key-provider contract and single-envelope key rotation (Node.js/PHP, cross-language tests);
 - [x] bounded profile/contact envelope rotation: app-scoped row locks, exact source key selection, authorized batches and remaining counts (Node/PHP, PostgreSQL/MySQL);
 - [x] bounded notification envelope rotation: queue (non-processing), Telegram/MAX bindings and pending attempts, app/bot isolation and row locks (Node/PHP, PostgreSQL/MySQL);
-- [ ] application-specific secret-manager adapters, media/archive rotation, HMAC migration and backup/restore drills;
+- [x] recoverable filesystem media rotation: durable pending target, atomic replacement and metadata reconciliation (Node/PHP, PostgreSQL/MySQL);
+- [ ] application-specific secret-manager adapters, archive rotation, HMAC migration and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
 - [x] PDO MySQL/PostgreSQL atomic rate-limit and append-only audit storage adapters;
@@ -37,7 +38,7 @@
 - [x] targeted lifecycle hardening review: transactional incomplete-progress guard, serialized contact mutation/consent acceptance, integration tests and deployment checklist;
 - [ ] independent security audit and host-specific transaction/race-condition review.
 
-0.4 Media (experimental primitives and storage adapters implemented): private filesystem object stores (Node/PHP), PostgreSQL metadata store (Node), PDO MySQL/PostgreSQL metadata store (PHP), owner ACL hook, content sniffing, mandatory decode/re-encode and metadata-strip processor contract, encrypted upload/read/delete; S3 adapter, real codec, bounded rotation jobs and backup/restore drills remain.
+0.4 Media (experimental primitives and storage adapters implemented): private filesystem object stores (Node/PHP), PostgreSQL metadata store (Node), PDO MySQL/PostgreSQL metadata store (PHP), owner ACL hook, content sniffing, mandatory decode/re-encode and metadata-strip processor contract, encrypted upload/read/delete; S3 adapter, real codec, scheduler integration and backup/restore drills remain.
 
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
 

@@ -82,7 +82,12 @@ final class MediaService
         if($r===null||$r['status']!=='active')return null;
         $envelope=$this->objects->get($this->applicationId,$objectId);
         if($envelope===null)throw new \RuntimeException('Private media object is missing');
-        if(($envelope['keyId']??null)!==($r['keyId']??null)||!in_array($r['mimeType']??null,self::FORMATS,true)||
+        if(($envelope['keyId']??null)!==$r['keyId']&&($envelope['keyId']??null)!==($r['rotationTargetKeyId']??null)){
+            $fresh=$this->findAuthorized($actorId,$objectId,'read');
+            if($fresh===null||$fresh['status']!=='active'||$fresh['ownerId']!==$r['ownerId'])return null;
+            $r=$fresh;
+        }
+        if(!is_string($envelope['keyId']??null)||($envelope['keyId']!==$r['keyId']&&$envelope['keyId']!==($r['rotationTargetKeyId']??null))||!in_array($r['mimeType']??null,self::FORMATS,true)||
             !is_int($r['sizeBytes']??null)||$r['sizeBytes']<1||!is_int($r['width']??null)||$r['width']<1||$r['width']>$this->maxDimension||
             !is_int($r['height']??null)||$r['height']<1||$r['height']>$this->maxDimension||$r['width']*$r['height']>$this->maxPixels)
             throw new \RuntimeException('Stored media metadata is invalid');

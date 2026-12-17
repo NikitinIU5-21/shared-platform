@@ -1,6 +1,14 @@
 <?php
 declare(strict_types=1);
 if(PHP_SAPI!=='cli')exit(1);
+require __DIR__.'/../../security-core/src/Envelope.php';
+require __DIR__.'/../../security-core/src/KeyProvider.php';
+require __DIR__.'/../src/MediaObjectStore.php';
+require __DIR__.'/../src/FilesystemMediaObjectStore.php';
+require __DIR__.'/../src/MediaService.php';
+require __DIR__.'/../src/MediaRotationStore.php';
+require __DIR__.'/../src/MediaRotation.php';
+require __DIR__.'/../src/PdoMediaRotationStore.php';
 require __DIR__.'/../src/MediaMetadataStore.php';
 require __DIR__.'/../src/PdoMediaMetadataStore.php';
 require __DIR__.'/../src/MediaHoldStore.php';
@@ -34,6 +42,8 @@ foreach($targets as $target){
     if(!$exists)applySql($pdo,$target['migration']);
     $held=$target['driver']==='mysql'?(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_media_holds'")->fetchColumn()>0:in_array($pdo->query("SELECT to_regclass('public.shared_media_holds') IS NOT NULL")->fetchColumn(),[true,1,'1','t'],true);
     if(!$held)applySql($pdo,dirname($target['migration']).'/014_media_holds.sql');
+    $schema=$target['driver']==='mysql'?'DATABASE()':"'public'";
+    if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=$schema AND table_name='shared_media_objects' AND column_name='rotation_target_key_id'")->fetchColumn())applySql($pdo,dirname($target['migration']).'/017_media_rotation.sql');
     $store=new PdoMediaMetadataStore($pdo);$app='media-it-'.bin2hex(random_bytes(8));
     $id='7f4e3b2a-1c9d-4f6e-8a7b-1234567890ab';
     $metadata=['applicationId'=>$app,'objectId'=>$id,'ownerId'=>'user-1','mimeType'=>'image/webp','sizeBytes'=>1234,
@@ -67,6 +77,42 @@ foreach($targets as $target){
         catch(InvalidArgumentException){}
         try{$store->insert(array_merge($metadata,['sizeBytes'=>0]));throw new RuntimeException('Invalid size accepted');}
         catch(InvalidArgumentException){}
+
+        $root=sys_get_temp_dir().'/media-rotation-'.bin2hex(random_bytes(8));$other=$app.'-other';
+        try{
+            $files=new \SharedPlatform\Media\FilesystemMediaObjectStore($root);
+            $old=str_repeat(chr(21),32);$next=str_repeat(chr(22),32);
+            $keys=static fn($k)=>new \SharedPlatform\Security\KeyProvider($k,static fn($id)=>$id==='old'?$old:($id==='new'?$next:null));
+            $bytes=hex2bin('89504e470d0a1a0a000102030405');
+            $processor=static fn($c)=>['bytes'=>$bytes,'mimeType'=>'image/png','width'=>1,'height'=>1,'reencoded'=>true,'metadataRemoved'=>true];
+            $service=static fn($a,$k)=>new \SharedPlatform\Media\MediaService($a,$files,$store,$keys($k),$processor,static fn($c)=>$c['actorId']===$c['ownerId']);
+            $before=$service($app,'old')->upload('u','u',$bytes);$after=$service($app,'new');
+            $held=$service($app,'old')->upload('u','u',$bytes);$foreign=$service($other,'old')->upload('u','u',$bytes);
+            $h=$holds->place(['objectId'=>$held['objectId'],'context'=>'admin']);
+            $rotationStore=new \SharedPlatform\Media\PdoMediaRotationStore($pdo);
+            $allow=static fn($c)=>$c['context']==='worker';
+            $rotation=new \SharedPlatform\Media\MediaRotation($app,$rotationStore,$files,$files->replace(...),$keys('new'),$allow);
+            $input=['sourceKeyId'=>'old','limit'=>1,'context'=>'worker'];
+            $denied=false;try{$rotation->runBatch(array_replace($input,['context'=>'guest']));}catch(RuntimeException $e){$denied=str_contains($e->getMessage(),'forbidden');}metadataCheck($denied);
+            $interrupted=new \SharedPlatform\Media\MediaRotation($app,$rotationStore,$files,static function($a,$id,$e)use($files){$files->replace($a,$id,$e);throw new RuntimeException('simulated crash after replacement');},$keys('new'),$allow);
+            $failed=false;try{$interrupted->runBatch($input);}catch(RuntimeException $e){$failed=str_contains($e->getMessage(),'simulated crash');}metadataCheck($failed);
+            $pending=$store->find($app,$before['objectId']);
+            metadataCheck($pending['keyId']==='old'&&$pending['rotationTargetKeyId']==='new'&&$files->get($app,$before['objectId'])['keyId']==='new');
+            metadataCheck($after->get('u',$before['objectId'])['bytes']===$bytes&&$after->get('guest',$before['objectId'])===null);
+            metadataCheck($rotation->runBatch($input)===['rotated'=>1,'remaining'=>1]);
+            $done=$store->find($app,$before['objectId']);metadataCheck($done['keyId']==='new'&&!isset($done['rotationTargetKeyId'])&&$done['createdAt']===$before['createdAt']);
+            metadataCheck($rotation->runBatch($input)===['rotated'=>0,'remaining'=>1]&&$files->get($other,$foreign['objectId'])['keyId']==='old');
+            metadataCheck($holds->release(['objectId'=>$held['objectId'],'holdId'=>$h['holdId'],'context'=>'admin']));
+            metadataCheck($rotation->runBatch($input)===['rotated'=>1,'remaining'=>0]);
+            metadataCheck($after->delete('u',$before['objectId'])&&$after->delete('u',$held['objectId'])&&$service($other,'old')->delete('u',$foreign['objectId']));
+        }finally{
+            $pdo->prepare('DELETE FROM shared_media_holds WHERE application_id=?')->execute([$other]);
+            $pdo->prepare('DELETE FROM shared_media_objects WHERE application_id=?')->execute([$other]);
+            if(is_dir($root)){
+                $iter=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
+                foreach($iter as $path){if($path->isDir())rmdir($path->getPathname());else unlink($path->getPathname());}rmdir($root);
+            }
+        }
     }finally{
         $pdo->prepare('DELETE FROM shared_media_holds WHERE application_id=?')->execute([$app]);
         $pdo->prepare('DELETE FROM shared_media_objects WHERE application_id=?')->execute([$app]);

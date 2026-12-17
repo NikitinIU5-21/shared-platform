@@ -22,6 +22,7 @@ function mapRow(row){
     value.sizeBytes<1||value.sizeBytes>10*1024*1024||value.width<1||value.width>20000||value.height<1||value.height>20000||
     value.width*value.height>100000000||!validKeyId(value.keyId)||!['active','deleting'].includes(value.status))
     throw new Error('Persisted media metadata is invalid');
+  if(row.rotation_target_key_id!=null){if(!validKeyId(row.rotation_target_key_id)||row.rotation_target_key_id===value.keyId)throw new Error('Invalid media rotation target');value.rotationTargetKeyId=row.rotation_target_key_id;}
   return value;
 }
 export function createPostgresMediaMetadataStore(pool){
@@ -48,7 +49,7 @@ export function createPostgresMediaMetadataStore(pool){
     async find(applicationId,objectId){
       ids(applicationId,objectId);
       const r=await pool.query(
-        'SELECT application_id,object_id,owner_id,mime_type,size_bytes,width,height,key_id,created_at,status FROM shared_media_objects WHERE application_id=$1 AND object_id=$2',
+        'SELECT application_id,object_id,owner_id,mime_type,size_bytes,width,height,key_id,created_at,status,rotation_target_key_id FROM shared_media_objects WHERE application_id=$1 AND object_id=$2',
         [applicationId,objectId]);
       return r.rows[0]?mapRow(r.rows[0]):null;
     },
