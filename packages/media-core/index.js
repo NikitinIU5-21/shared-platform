@@ -65,11 +65,16 @@ export function createMediaService({applicationId,objectStore,metadataStore,keyP
     return {...metadata};
   }
   async function get({actorId,objectId}={}){
-    const metadata=await findAuthorized(actorId,objectId,'read');
+    let metadata=await findAuthorized(actorId,objectId,'read');
     if(!metadata||metadata.status!=='active')return null;
     const envelope=await objectStore.get({applicationId,objectId});
     if(!envelope)throw new Error('Private media object is missing');
-    if(envelope.keyId!==metadata.keyId||!FORMATS.has(metadata.mimeType)||!Number.isSafeInteger(metadata.sizeBytes)||metadata.sizeBytes<1||
+    if(envelope.keyId!==metadata.keyId&&envelope.keyId!==metadata.rotationTargetKeyId){
+      const fresh=await findAuthorized(actorId,objectId,'read');
+      if(!fresh||fresh.status!=='active'||fresh.ownerId!==metadata.ownerId)return null;
+      metadata=fresh;
+    }
+    if((envelope.keyId!==metadata.keyId&&envelope.keyId!==metadata.rotationTargetKeyId)||!FORMATS.has(metadata.mimeType)||!Number.isSafeInteger(metadata.sizeBytes)||metadata.sizeBytes<1||
       !Number.isSafeInteger(metadata.width)||metadata.width<1||metadata.width>maxDimension||!Number.isSafeInteger(metadata.height)||metadata.height<1||metadata.height>maxDimension||metadata.width*metadata.height>maxPixels)
       throw new Error('Stored media metadata is invalid');
     const key=keyProvider.getKey(envelope.keyId);

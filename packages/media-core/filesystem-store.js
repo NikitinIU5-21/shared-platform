@@ -1,5 +1,5 @@
 import {constants} from 'node:fs';
-import {mkdir,lstat,realpath,open,link,unlink,chmod} from 'node:fs/promises';
+import {mkdir,lstat,realpath,open,link,unlink,chmod,rename} from 'node:fs/promises';
 import {isAbsolute,resolve,join} from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
 
@@ -52,8 +52,7 @@ export function createFilesystemMediaObjectStore({rootDir,maxObjectBytes=15*1024
     if(!validObjectId(objectId))throw new TypeError('Invalid media object ID');
     return join(dir,hash(objectId)+'.json');
   }
-  return Object.freeze({
-    async put({applicationId,objectId,envelope}={}){
+  async function write({applicationId,objectId,envelope},replace){
       const dir=await directory(applicationId),target=targetPath(dir,objectId);
       if(!validEnvelope(envelope,maxObjectBytes))throw new TypeError('Invalid encrypted media envelope');
       const payload=Buffer.from(JSON.stringify(envelope),'utf8');
@@ -65,13 +64,22 @@ export function createFilesystemMediaObjectStore({rootDir,maxObjectBytes=15*1024
         await handle.writeFile(payload);
         await handle.sync();
         await handle.close();handle=null;
+        if(replace){
+          const stat=await lstat(target);if(!stat.isFile()||stat.isSymbolicLink())throw new Error('Invalid replacement target');
+          await rename(temporary,target);
+          const d=await open(dir,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);try{await d.sync();}finally{await d.close();}
+          return true;
+        }
         try{await link(temporary,target);return true;}
         catch(error){if(error?.code==='EEXIST')return false;throw error;}
       }finally{
         if(handle)await handle.close().catch(()=>{});
         await unlink(temporary).catch(error=>{if(error?.code!=='ENOENT')throw error;});
       }
-    },
+  }
+  return Object.freeze({
+    async put(input={}){return write(input,false);},
+    async replace(input={}){return write(input,true);},
     async get({applicationId,objectId}={}){
       const dir=await directory(applicationId),target=targetPath(dir,objectId);
       let handle;

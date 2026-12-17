@@ -60,7 +60,9 @@ final class FilesystemMediaObjectStore implements MediaObjectStore
         $decoded=base64_decode($encoded,true);
         return $decoded!==false&&strlen($decoded)>0&&strlen($decoded)<=$this->maxObjectBytes&&base64_encode($decoded)===$encoded;
     }
-    public function put(string $applicationId,string $objectId,array $envelope):bool
+    public function put(string $applicationId,string $objectId,array $envelope):bool{return $this->write($applicationId,$objectId,$envelope,false);}
+    public function replace(string $applicationId,string $objectId,array $envelope):bool{return $this->write($applicationId,$objectId,$envelope,true);}
+    private function write(string $applicationId,string $objectId,array $envelope,bool $replace):bool
     {
         $dir=$this->directory($applicationId);$target=$this->target($dir,$objectId);
         if(!$this->validEnvelope($envelope))throw new \InvalidArgumentException('Invalid encrypted media envelope');
@@ -80,6 +82,14 @@ final class FilesystemMediaObjectStore implements MediaObjectStore
             if(!fflush($handle))throw new \RuntimeException('Unable to flush private media object');
             if(function_exists('fsync')&&!fsync($handle))throw new \RuntimeException('Unable to sync private media object');
             fclose($handle);$handle=null;
+            if($replace){
+                clearstatcache(true,$target);
+                if(is_link($target)||!is_file($target))throw new \RuntimeException('Invalid replacement target');
+                if(!@rename($temporary,$target))throw new \RuntimeException('Unable to replace media object');
+                $directory=@fopen($dir,'rb');if($directory===false)throw new \RuntimeException('Unable to open media directory');
+                try{if(!function_exists('fsync')||!fsync($directory))throw new \RuntimeException('Unable to sync media directory');}finally{fclose($directory);}
+                return true;
+            }
             if(@link($temporary,$target))return true;
             if(file_exists($target)||is_link($target))return false;
             throw new \RuntimeException('Unable to commit private media object');
