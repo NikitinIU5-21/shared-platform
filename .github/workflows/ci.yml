@@ -40,6 +40,7 @@ jobs:
           composer install --no-interaction --no-progress --no-scripts
           php php/tests/composer-autoload.php
       - run: php -l php/media-core/src/MediaObjectStore.php && php -l php/media-core/src/MediaMetadataStore.php && php -l php/media-core/src/MediaService.php && php -l php/media-core/tests/media.php && php php/media-core/tests/media.php
+      - run: php -l php/media-core/src/MediaIntegrityInspector.php && php php/media-core/tests/integrity.php
       - run: php -l php/media-core/src/FilesystemMediaObjectStore.php && php -l php/media-core/tests/filesystem.php && php php/media-core/tests/filesystem.php
       - run: php -l php/media-core/src/PdoMediaMetadataStore.php && php -l php/media-core/tests/metadata.php
       - run: php -l php/security-core/src/PdoRateLimitStore.php && php -l php/security-core/src/PdoAuditStore.php
