@@ -1,0 +1,12 @@
+{
+  "name": "@nikitiniu5-21/backup-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
