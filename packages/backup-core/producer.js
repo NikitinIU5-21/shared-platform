@@ -23,7 +23,7 @@ export function createBackupProducer({router,chunkCodec,manifestCodec,authorize,
     const {scope,targets,sources}=inputs(input),actor=input.actor;
     const gate=async()=>{if(await authorize({...scope,actor,action:'backup_produce'})!==true)throw Error('Backup production denied');};
     await gate();
-    if(await reserveId({...scope,actor})!==true)throw Error('Backup ID unavailable');
+    if(await reserveId({...scope,actor,targets:targets.slice()})!==true)throw Error('Backup ID unavailable');
     const states=new Map(targets.map(t=>[t,'pending']));
     const streams=[];let chunkCount=0,totalBytes=0;
     async function publish(bytes,selected){
