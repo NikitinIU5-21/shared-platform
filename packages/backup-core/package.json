@@ -9,7 +9,8 @@
     "./receiver": "./receiver.js",
     "./receiver-client": "./receiver-client.js",
     "./encrypted-chunks": "./encrypted-chunks.js",
-    "./manifest": "./manifest.js"
+    "./manifest": "./manifest.js",
+    "./producer": "./producer.js"
   },
   "engines": {
     "node": ">=22"
