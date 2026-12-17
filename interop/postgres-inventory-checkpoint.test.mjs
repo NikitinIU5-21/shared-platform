@@ -12,7 +12,7 @@ test('durable inventory cursor survives restart and CAS rejects duplicate commit
   const cursor='7f4e3b2a-1c9d-4f6e-8a7b-1234567890ab';
   const pageCounts={metadata:1,matched:1,missing:0,verified:1,pending:0,failed:0,usesKey:1};
   try{
-    await pool.query(await readFile(new URL('../database/postgresql/026_media_inventory_checkpoints.sql',import.meta.url),'utf8'));
+    await pool.query((await readFile(new URL('../database/postgresql/026_media_inventory_checkpoints.sql',import.meta.url),'utf8')).replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS'));
     const store=createPostgresInventoryCheckpoint(pool);
     let allowed=true;
     const config={store,authorize:()=>true,canMaintain:()=>allowed,inventory:{
@@ -28,5 +28,5 @@ test('durable inventory cursor survives restart and CAS rejects duplicate commit
     assert.equal((await createInventoryCampaign(config)(c)).advanced,false);
     await assert.rejects(createInventoryCampaign(config)({...c,fenceId:'new-fence'}),/scope mismatch/);
     allowed=false;await assert.rejects(createInventoryCampaign(config)(c),/denied/);
-  }finally{await pool.query('DROP TABLE IF EXISTS shared_media_inventory_checkpoints');await pool.end();}
+  }finally{try{await pool.query('DELETE FROM shared_media_inventory_checkpoints WHERE application_id=$1 AND campaign_id=$2',[c.applicationId,c.campaignId]);}finally{await pool.end();}}
 });
