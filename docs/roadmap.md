@@ -79,7 +79,8 @@
 - [x] loopback HTTP Backup Receiver with scoped hashed credentials, separate read/write grants and bounded verified immutable transfers (Node; deployment pending);
 - [x] scoped Node/PHP receiver clients with bounded transfer, strict TLS verification for remote origins and local interoperability tests;
 - [x] authenticated AES-256-GCM encrypted backup chunk format SBK1 with app/environment/backup/stream/index context and Node/PHP interoperability;
-- [ ] portable receiver deployment, SFTP and S3-compatible storage adapters; authenticated backup manifest and producer integration; database/files/configuration capture; durable jobs, scheduling, retries, retention and monitoring; isolated restore and real recovery drills.
+- [x] authenticated backup manifest with ordered chunk references, strict bounds, pinned ciphertext reference and Node/PHP interoperability;
+- [ ] portable receiver deployment, SFTP and S3-compatible storage adapters; producer integration and durable manifest catalog; database/files/configuration capture; durable jobs, scheduling, retries, retention and monitoring; isolated restore and real recovery drills.
 - Architecture: independent per-application backup producers; arbitrary configured storage destinations, multiple targets, no hardcoded Dell or central mandatory server. Only encrypted data may leave trusted source infrastructure; destination outages must not prevent normal application operation.
 
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
