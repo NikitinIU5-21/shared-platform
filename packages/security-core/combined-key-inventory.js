@@ -3,7 +3,7 @@ import {SQL_INVENTORY_SOURCES as sources} from './postgres-paged-sql-inventory.j
 const id=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^\x21-\x7e]/.test(v);
 const campaign=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const nat=v=>Number.isSafeInteger(v)&&v>=0;
-const decimal=v=>typeof v==='string'&&/^(0|[1-9][0-9]*)$/.test(v)&&v.length<=20;
+const decimal=v=>typeof v==='string'&&/^(0|[1-9][0-9]*)$/.test(v)&&v.length<=16&&Number.isSafeInteger(Number(v));
 function indexed(rows,names){
   if(!Array.isArray(rows)||rows.length!==names.length)throw Error('Invalid inventory report');
   const out=new Map();
