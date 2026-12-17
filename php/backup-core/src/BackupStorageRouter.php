@@ -15,7 +15,7 @@ final class BackupStorageRouter
     private static function verified(string $bytes,string $objectId,int $size):bool{return strlen($bytes)===$size&&hash('sha256',$bytes)===$objectId;}
     public function __construct(private array $targets,private \Closure $authorize){
         if(count($targets)<1||count($targets)>32)throw new \InvalidArgumentException('Invalid backup target count');
-        foreach($targets as $name=>$store)if(!self::targetId($name)||!$store instanceof BackupStorage)throw new \InvalidArgumentException('Invalid backup storage adapter');
+        foreach($targets as $name=>$store)if(!self::targetId($name)||!($store instanceof BackupStorage))throw new \InvalidArgumentException('Invalid backup storage adapter');
     }
     private function select(mixed $names):array{
         if(!is_array($names)||!array_is_list($names)||count($names)<1||count($names)>32)throw new \InvalidArgumentException('Invalid backup targets');
@@ -27,13 +27,13 @@ final class BackupStorageRouter
         $size=strlen($bytes);if($size<1||$size>self::MAX_CHUNK_BYTES)throw new \InvalidArgumentException('Invalid backup chunk');
         $objectId=hash('sha256',$bytes);$location=$c+compact('objectId','size');$results=[];
         foreach($names as $target){
-            if(!$this->allowed($location,$target,'backup_publish',$actor)){$results[]=['target'=>$target,'status'=>'denied'];continue;}
             $adapter=$this->targets[$target];
             try{
+                if(!$this->allowed($location,$target,'backup_publish',$actor)){$results[]=['target'=>$target,'status'=>'denied'];continue;}
                 if(!in_array($adapter->put($location,$bytes),['stored','exists'],true))throw new \RuntimeException('Invalid storage result');
                 if(!$this->allowed($location,$target,'backup_verify',$actor)){$results[]=['target'=>$target,'status'=>'unverified'];continue;}
                 $actual=$adapter->get($location,$size);
-                $status=self::verified($actual,$objectId,$size)?'verified':'unverified';
+                $status=self::verified($actual,$objectId,$size)&&$this->allowed($location,$target,'backup_verify',$actor)?'verified':'unverified';
             }catch(\Throwable){$status='unavailable';}
             $results[]=compact('target','status');
         }
