@@ -26,6 +26,7 @@ $symbols=[
     ['class','SharedPlatform\\Notification\\PdoNotificationQueueStore'],
     ['interface','SharedPlatform\\Backup\\BackupStorage'],
     ['class','SharedPlatform\\Backup\\BackupStorageRouter'],
+    ['class','SharedPlatform\\Backup\\ReceiverBackupStorage'],
     ['class','SharedPlatform\\Media\\MediaService'],
     ['interface','SharedPlatform\\Media\\MediaObjectStore'],
     ['interface','SharedPlatform\\Media\\MediaMetadataStore'],
