@@ -20,7 +20,9 @@
     "./queued-producer": "./queued-producer.js",
     "./snapshot-coordinator": "./snapshot-coordinator.js",
     "./postgres-delivery-jobs": "./postgres-delivery-jobs.js",
-    "./delivery-runner": "./delivery-runner.js"
+    "./delivery-runner": "./delivery-runner.js",
+    "./postgres-capture-schedules": "./postgres-capture-schedules.js",
+    "./capture-schedule-runner": "./capture-schedule-runner.js"
   },
   "engines": {
     "node": ">=22"
