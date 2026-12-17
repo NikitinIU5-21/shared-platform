@@ -73,6 +73,11 @@
 
 0.4 Media (experimental primitives and storage adapters implemented): private filesystem object stores (Node/PHP), PostgreSQL metadata store (Node), PDO MySQL/PostgreSQL metadata store (PHP), owner ACL hook, content sniffing, mandatory decode/re-encode and metadata-strip processor contract, encrypted upload/read/delete; S3 adapter, real codec, scheduler integration and backup/restore drills remain.
 
+0.45 Backup (block 19, experimental):
+- [x] portable scoped immutable chunk storage contract and independent multi-target routing with read-back digest verification (Node/PHP; no concrete storage adapters or encryption yet);
+- [ ] local filesystem, portable receiver/SFTP and S3-compatible storage adapters; encrypted authenticated backup format and manifest; database/files/configuration capture; durable jobs, scheduling, retries, retention and monitoring; isolated restore and real recovery drills.
+- Architecture: independent per-application backup producers; arbitrary configured storage destinations, multiple targets, no hardcoded Dell or central mandatory server. Only encrypted data may leave trusted source infrastructure; destination outages must not prevent normal application operation.
+
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
 
 Later: user/legal/audit/notification/PWA/QR/UI/billing, as needed.
