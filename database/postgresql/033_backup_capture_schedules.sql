@@ -1,0 +1,20 @@
+CREATE TABLE shared_backup_capture_schedules (
+ application_id varchar(256) COLLATE "C" NOT NULL,
+ environment varchar(128) COLLATE "C" NOT NULL,
+ revision integer NOT NULL CHECK(revision>=1),
+ profile_id varchar(64) COLLATE "C" NOT NULL CHECK(profile_id ~ '^[a-f0-9]{64}$'),
+ enabled boolean NOT NULL,
+ interval_seconds integer NOT NULL CHECK(interval_seconds BETWEEN 300 AND 2592000),
+ next_run_at timestamptz NOT NULL,
+ active_backup_id varchar(64) COLLATE "C",
+ last_queued_backup_id varchar(64) COLLATE "C",
+ last_queued_at timestamptz,
+ last_abandoned_backup_id varchar(64) COLLATE "C",
+ attempts integer NOT NULL DEFAULT 0 CHECK(attempts>=0),
+ lease_token varchar(64) COLLATE "C",
+ lease_until timestamptz,
+ CHECK((lease_token IS NULL AND lease_until IS NULL) OR (lease_token IS NOT NULL AND lease_until IS NOT NULL AND active_backup_id IS NOT NULL)),
+ CHECK(active_backup_id IS NULL OR enabled),
+ CHECK((last_queued_backup_id IS NULL)=(last_queued_at IS NULL)),
+ PRIMARY KEY(application_id,environment)
+);
