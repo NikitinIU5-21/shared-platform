@@ -37,7 +37,9 @@
     "./legal-holds": "./legal-holds.js",
     "./postgres-hold-store": "./postgres-hold-store.js",
     "./deletion-orchestrator": "./deletion-orchestrator.js",
-    "./postgres-orchestrator-store": "./postgres-orchestrator-store.js"
+    "./postgres-orchestrator-store": "./postgres-orchestrator-store.js",
+    "./profile-rotation": "./profile-rotation.js",
+    "./postgres-profile-rotation-store": "./postgres-profile-rotation-store.js"
   },
   "engines": {
     "node": ">=22"
