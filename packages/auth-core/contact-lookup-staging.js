@@ -4,7 +4,7 @@ const id=v=>typeof v==='string'&&v.length>=1&&v.length<=256&&!/[^\x21-\x7e]/.tes
 const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const channels=new Set(['email','phone','telegram','max']);
 const hmac=(key,value)=>createHmac('sha256',key).update(value,'utf8').digest('hex');
-export function createContactLookupStaging({applicationId,store,sourceKey,targetKey,keyProvider,authorize}){
+export function createContactLookupStaging({applicationId,store,sourceKey,targetKey,keyProvider,authorize,canSwitch}){
   if(!id(applicationId)||!Buffer.isBuffer(sourceKey)||sourceKey.length<32||!Buffer.isBuffer(targetKey)||targetKey.length<32||typeof keyProvider?.getKey!=='function'||typeof authorize!=='function'||!['stageOne','count'].every(k=>typeof store?.[k]==='function'))throw new TypeError('Invalid contact lookup staging configuration');
   const source=Buffer.from(sourceKey),target=Buffer.from(targetKey);
   const marker='contact-lookup-staging-v1\0'+applicationId;
@@ -26,6 +26,12 @@ export function createContactLookupStaging({applicationId,store,sourceKey,target
     }finally{key?.fill(0);plain?.fill(0);}
   }
   return {
+    async switchIndex({context,expectedCount}={}){
+      if(!Number.isInteger(expectedCount)||expectedCount<0||expectedCount>500)throw new TypeError('Invalid cutover count (maximum 500)');
+      await allow('lookup_stage_switch',context);
+      if(typeof canSwitch!=='function'||typeof store.switchIndex!=='function'||await canSwitch({...c,expectedCount,context})!==true)throw new Error('Contact lookup maintenance barrier required');
+      return store.switchIndex({...c,expectedCount},transform);
+    },
     async status({context}={}){await allow('lookup_stage_count',context);return store.count(c);},
     async runBatch({context,limit=20}={}){
       if(!Number.isInteger(limit)||limit<1||limit>50)throw new TypeError('Invalid staging limit');

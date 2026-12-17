@@ -6,7 +6,7 @@ use SharedPlatform\Security\KeyProvider;
 final class ContactLookupStaging
 {
     private array $scope;
-    public function __construct(private string $applicationId,private ContactLookupStagingStore $store,private string $sourceKey,private string $targetKey,private KeyProvider $keys,private \Closure $authorize)
+    public function __construct(private string $applicationId,private ContactLookupStagingStore $store,private string $sourceKey,private string $targetKey,private KeyProvider $keys,private \Closure $authorize,private ?\Closure $canSwitch=null)
     {
         if(!self::validId($applicationId)||strlen($sourceKey)<32||strlen($targetKey)<32)throw new \InvalidArgumentException('Invalid contact lookup staging configuration');
         $marker="contact-lookup-staging-v1\0".$applicationId;
@@ -29,6 +29,14 @@ final class ContactLookupStaging
             if(!hash_equals(hash_hmac('sha256',$message,$this->sourceKey),$r['lookupDigest']))throw new \RuntimeException('Contact source digest mismatch');
             return hash_hmac('sha256',$message,$this->targetKey);
         }finally{unset($key,$plain,$value,$message);}
+    }
+    public function switchIndex(array $input):array
+    {
+        $count=$input['expectedCount']??null;$context=$input['context']??null;
+        if(!is_int($count)||$count<0||$count>500)throw new \InvalidArgumentException('Invalid cutover count (maximum 500)');
+        $this->allow('lookup_stage_switch',$context);
+        if($this->canSwitch===null||!is_callable([$this->store,'switchIndex'])||($this->canSwitch)($this->scope+['expectedCount'=>$count,'context'=>$context])!==true)throw new \RuntimeException('Contact lookup maintenance barrier required');
+        return $this->store->switchIndex($this->scope+['expectedCount'=>$count],$this->transform(...));
     }
     public function status(mixed $context=null):array{$this->allow('lookup_stage_count',$context);return $this->store->count($this->scope);}
     public function runBatch(array $input=[]):array

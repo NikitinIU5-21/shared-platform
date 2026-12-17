@@ -448,6 +448,40 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
       await insert(a,second,'bad@example.test',next);
       await assert.rejects(staging.runBatch(input),/source digest mismatch/);
       assert.deepEqual(await staging.status(input),{total:2,prepared:1,remaining:1});
+      assert.equal(await store.deleteContact(a,subject,second),true);
+      let maintenance=false;
+      const cutover=createContactLookupStaging({...cfg,canSwitch:()=>maintenance});
+      const sw={context:'worker',expectedCount:1};
+      await assert.rejects(staging.switchIndex(sw),/maintenance barrier required/);
+      await assert.rejects(cutover.switchIndex(sw),/maintenance barrier required/);
+      maintenance=true;
+      await assert.rejects(cutover.switchIndex({...sw,context:'guest'}),/forbidden/);
+      await assert.rejects(cutover.switchIndex({...sw,expectedCount:501}),/maximum 500/);
+      await assert.rejects(cutover.switchIndex({...sw,expectedCount:2}),/count mismatch/);
+      await insert(a,second,'second@example.test');
+      await assert.rejects(cutover.switchIndex({...sw,expectedCount:2}),/staging incomplete/);
+      assert.equal(await store.deleteContact(a,subject,second),true);
+      await pool.query('UPDATE shared_auth_contact_lookup_shadow SET target_digest=$3 WHERE application_id=$1 AND contact_id=$2',[a,cid,'a'.repeat(64)]);
+      await assert.rejects(cutover.switchIndex(sw),/target digest mismatch/);
+      assert.equal((await store.findContact(a,'email',row.lookup_digest,true)).contactId,cid);
+      await pool.query('UPDATE shared_auth_contact_lookup_shadow SET target_digest=$3 WHERE application_id=$1 AND contact_id=$2',[a,cid,row.target_digest]);
+      assert.deepEqual(await cutover.switchIndex(sw),{switched:1});
+      assert.equal(await store.findContact(a,'email',row.lookup_digest,true),null);
+      const switched=await store.findContact(a,'email',row.target_digest,true);
+      assert.equal(switched.contactId,cid);assert.equal(switched.verifiedAt,3);assert.equal(switched.updatedAt,7);
+      assert.equal((await store.findContact(b,'email',digest(old,b,'synthetic@example.test'),true)).contactId,cid);
+      await assert.rejects(cutover.switchIndex(sw),/campaign mismatch/);
+      const rollback=createContactLookupStaging({...cfg,sourceKey:next,targetKey:old,canSwitch:()=>maintenance});
+      assert.deepEqual(await rollback.status(input),{total:1,prepared:1,remaining:0});
+      await insert(a,second,'second@example.test',next);
+      await assert.rejects(rollback.switchIndex({...sw,expectedCount:2}),/staging incomplete/);
+      assert.deepEqual(await rollback.runBatch(input),{staged:1,total:2,prepared:2,remaining:0});
+      assert.deepEqual(await rollback.switchIndex({...sw,expectedCount:2}),{switched:2});
+      assert.equal((await store.findContact(a,'email',row.lookup_digest,true)).contactId,cid);
+      assert.equal((await store.findContact(a,'email',digest(old,a,'second@example.test'),true)).contactId,second);
+      assert.equal(await store.findContact(a,'email',row.target_digest,true),null);
+      assert.deepEqual(await cutover.status(input),{total:2,prepared:2,remaining:0});
+
     }
   }finally{await pool.end();}
 });
