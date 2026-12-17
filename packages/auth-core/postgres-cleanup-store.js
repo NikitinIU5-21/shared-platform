@@ -21,7 +21,7 @@ export function createPostgresAccountCleanupStore(pool){
       return tx(c,async db=>{
         const a=[c.applicationId,c.ownerDigest];
         const removed=await db.query(`WITH doomed AS (
-          SELECT job_id FROM shared_notification_jobs WHERE application_id=$1 AND owner_digest=$2 AND status IN ('queued','retry','sent','failed')
+          SELECT job_id FROM shared_notification_jobs WHERE application_id=$1 AND owner_digest=$2 AND status IN ('queued','retry','sent','failed') AND NOT EXISTS (SELECT 1 FROM shared_notification_holds h WHERE h.application_id=shared_notification_jobs.application_id AND h.job_id=shared_notification_jobs.job_id)
           ORDER BY job_id LIMIT $3 FOR UPDATE SKIP LOCKED
         ) DELETE FROM shared_notification_jobs j USING doomed d WHERE j.application_id=$1 AND j.owner_digest=$2 AND j.job_id=d.job_id`,[...a,n]);
         await db.query('DELETE FROM shared_notification_preferences WHERE application_id=$1 AND owner_digest=$2',a);

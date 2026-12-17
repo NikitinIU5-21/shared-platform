@@ -29,7 +29,7 @@ final class PdoAccountCleanupStore implements AccountCleanupStore
         $n=self::limit($c);
         return $this->tx($c,function()use($c,$n):int{
             $a=[$c['applicationId'],$c['ownerDigest']];
-            $count=$this->run("DELETE FROM shared_notification_jobs WHERE application_id=? AND owner_digest=? AND status IN ('queued','retry','sent','failed') ORDER BY job_id LIMIT ".$n,$a)->rowCount();
+            $count=$this->run("DELETE FROM shared_notification_jobs WHERE application_id=? AND owner_digest=? AND status IN ('queued','retry','sent','failed') AND NOT EXISTS (SELECT 1 FROM shared_notification_holds h WHERE h.application_id=shared_notification_jobs.application_id AND h.job_id=shared_notification_jobs.job_id) ORDER BY job_id LIMIT ".$n,$a)->rowCount();
             $this->run('DELETE FROM shared_notification_preferences WHERE application_id=? AND owner_digest=?',$a);
             return $count;
         });
