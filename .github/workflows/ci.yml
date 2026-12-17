@@ -41,6 +41,7 @@ jobs:
           php php/tests/composer-autoload.php
       - run: php -l php/backup-core/src/BackupStorageRouter.php && php php/backup-core/tests/storage-router.php
       - run: php -l php/backup-core/src/BackupProducer.php && php php/backup-core/tests/producer.php
+      - run: php -l php/backup-core/src/PassportDistributor.php && php php/backup-core/tests/passport-distribution.php
       - name: Test Node/PHP portable backup recovery passport
         run: |
           php -l php/backup-core/src/BackupRecoveryPassport.php
