@@ -195,6 +195,7 @@ mysqlQueueCheck($stream->prune('worker',1)===1);
 $s=$pdo->prepare("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_media_holds'");$s->execute();
 if(!(int)$s->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/014_media_holds.sql')) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
 $pdo->prepare('INSERT INTO shared_media_holds(application_id,object_id,hold_id,created_at) VALUES(?,?,?,1)')->execute([$ca,$ids[1],str_repeat('a',64)]);
+if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_preservation_holds'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/015_auth_holds.sql'));
 $req=$lifecycle->beginDeletion($owner,'worker');
 mysqlQueueCheck($stream->download($owner,$large['archiveId'],'worker')===null);
 mysqlQueueCheck($archive->download($owner,$ar2['archiveId'],'worker')===null);
