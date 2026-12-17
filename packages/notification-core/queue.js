@@ -29,12 +29,16 @@ function decodeHistoryCursor(cursor){
   return {beforeCreatedAtMs:createdAtMs,beforeJobId:match[2]};
 }
 function encodeHistoryCursor(item){return Buffer.from(`${item.createdAtMs}:${item.jobId}`,'utf8').toString('base64url');}
-export function createNotificationQueue({store,applicationId,activeKeyId,getEncryptionKey,lookupKey,ownerLookupKey=lookupKey,idempotencyLookupKey=lookupKey,rateLookupKey=lookupKey,providerScopes,minIntervalMs={email:0,phone:1000,telegram:1000,max:500,webpush:500},maxAttempts=5}){
+export function createNotificationQueue({store,applicationId,activeKeyId,getEncryptionKey,lookupKey,ownerLookupKey=lookupKey,idempotencyLookupKey=lookupKey,previousIdempotencyLookupKey=null,rateLookupKey=lookupKey,providerScopes,minIntervalMs={email:0,phone:1000,telegram:1000,max:500,webpush:500},maxAttempts=5}){
   if(!store||!['enqueue','claim','acknowledge','retry','fail','listHistory','pruneHistory'].every(k=>typeof store[k]==='function')||!ascii(applicationId)||!ascii(activeKeyId)||
     typeof getEncryptionKey!=='function'||!Buffer.isBuffer(lookupKey)||lookupKey.length!==32||!providerScopes||typeof providerScopes!=='object'||
     !Number.isInteger(maxAttempts)||maxAttempts<1||maxAttempts>10)throw new TypeError('Invalid notification queue configuration');
   if(![ownerLookupKey,idempotencyLookupKey,rateLookupKey].every(k=>Buffer.isBuffer(k)&&k.length===32))throw new TypeError('Invalid notification domain key');
   const ownerKey=Buffer.from(ownerLookupKey),idemKey=Buffer.from(idempotencyLookupKey),rateKeyMaterial=Buffer.from(rateLookupKey);
+  if(previousIdempotencyLookupKey!==null&&(!Buffer.isBuffer(previousIdempotencyLookupKey)||previousIdempotencyLookupKey.length!==32||previousIdempotencyLookupKey.equals(idemKey)))throw new TypeError('Invalid previous idempotency key');
+  const previous=previousIdempotencyLookupKey===null?null:Buffer.from(previousIdempotencyLookupKey);
+  const idemTag=k=>digest(k,['notification-idempotency-key-v1',applicationId]);
+  const idempotencyKeyTag=idemTag(idemKey),previousIdempotencyKeyTag=previous?idemTag(previous):null;
   const ownerKeyTag=digest(ownerKey,['notification-owner-key-v1',applicationId]);
   const scopes={},intervals={};
   for(const channel of channels){
@@ -55,7 +59,7 @@ export function createNotificationQueue({store,applicationId,activeKeyId,getEncr
     const idempotencyDigest=digest(idemKey,['notification-idempotency-v1',applicationId,idempotencyKey]);
     const ownerDigest=ownerId==null?null:digest(ownerKey,['notification-owner-v1',applicationId,ownerId]);
     const rateKey=digest(rateKeyMaterial,['notification-rate-v1',applicationId,providerScope,clean.channel,clean.destination]);
-    return store.enqueue({applicationId,ownerKeyTag,jobId,idempotencyDigest,ownerDigest,channel:clean.channel,kind:clean.kind,rateKey,minIntervalMs:intervals[clean.channel],envelope,maxAttempts});
+    return store.enqueue({applicationId,ownerKeyTag,jobId,idempotencyDigest,idempotencyKeyTag,previousIdempotencyKeyTag,previousIdempotencyDigest:previous?digest(previous,['notification-idempotency-v1',applicationId,idempotencyKey]):null,ownerDigest,channel:clean.channel,kind:clean.kind,rateKey,minIntervalMs:intervals[clean.channel],envelope,maxAttempts});
   }
   async function claim({leaseSeconds=60}={}){
     if(!Number.isInteger(leaseSeconds)||leaseSeconds<10||leaseSeconds>300)throw new TypeError('Invalid notification lease');

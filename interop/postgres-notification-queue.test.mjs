@@ -1,3 +1,5 @@
+import {createIdempotencyRotation} from '../packages/notification-core/idempotency-rotation.js';
+import {createPostgresIdempotencyRotationStore} from '../packages/notification-core/postgres-idempotency-rotation-store.js';
 import {createNotificationOwnerMigration} from '../packages/notification-core/owner-migration.js';
 import {createPostgresNotificationOwnerMigrationStore} from '../packages/notification-core/postgres-owner-migration-store.js';
 import {createNotificationOwnerRotation} from '../packages/notification-core/owner-rotation.js';
@@ -46,6 +48,7 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     if(!(await pool.query("SELECT to_regclass('public.shared_notification_preferences') AS t")).rows[0].t)
       await pool.query(await readFile(new URL('../database/postgresql/009_notification_preferences.sql',import.meta.url),'utf8'));
     if(!(await pool.query("SELECT to_regclass('public.shared_notification_owner_rotations') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/023_notification_owner_rotation.sql',import.meta.url),'utf8'));
+    if(!(await pool.query("SELECT to_regclass('public.shared_notification_idempotency_keys') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/024_notification_idempotency_keys.sql',import.meta.url),'utf8'));
     if(!(await pool.query("SELECT to_regclass('public.shared_notification_holds') AS t")).rows[0].t)
       await pool.query(await readFile(new URL('../database/postgresql/013_notification_holds.sql',import.meta.url),'utf8'));
     const app='queue-it-'+randomUUID(),key=Buffer.alloc(32,0x33),lookup=Buffer.alloc(32,0x44);
@@ -387,6 +390,49 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
       assert.equal((await pool.query('SELECT count(*) AS n FROM shared_notification_owner_rotation_map WHERE application_id=$1',[a])).rows[0].n,'0');
       await assert.rejects(resumed.begin(op),/campaign mismatch/);
 
+    }
+
+    {
+      const a=app+'-idem-rotation',b=a+'-other',oldKey=Buffer.alloc(32,121),nextKey=Buffer.alloc(32,122),third=Buffer.alloc(32,123);
+      const cfg={store:createPostgresNotificationQueueStore(pool),applicationId:a,activeKeyId:'k1',getEncryptionKey:()=>key,lookupKey:lookup,idempotencyLookupKey:oldKey,providerScopes:{email:'smtp'},minIntervalMs:{email:0}};
+      const old=createNotificationQueue(cfg),newOnly=createNotificationQueue({...cfg,idempotencyLookupKey:nextKey});
+      const dual=createNotificationQueue({...cfg,idempotencyLookupKey:nextKey,previousIdempotencyLookupKey:oldKey});
+      const event=k=>({idempotencyKey:k,ownerId:'owner',message:message('same@example.test','Idempotency')});
+      const first=await old.enqueue(event('old-event'));
+      // Simulate a job persisted before migration 024.
+      await pool.query('UPDATE shared_notification_jobs SET idempotency_key_tag=NULL WHERE application_id=$1 AND job_id=$2',[a,first.jobId]);
+      const second=await old.enqueue(event('tagged-event'));
+      const foreign=createNotificationQueue({...cfg,applicationId:b});
+      const outside=await foreign.enqueue(event('old-event'));
+      let maintain=false,replay=false;
+      const rc={applicationId:a,sourceKey:oldKey,targetKey:nextKey,store:createPostgresIdempotencyRotationStore(pool),authorize:c=>c.context==='worker',canMaintain:()=>maintain,canRetire:()=>replay};
+      const rot=createIdempotencyRotation(rc),op={context:'worker'};
+      await assert.rejects(dual.enqueue(event('old-event')),/transition not configured/);
+      await assert.rejects(rot.begin(op),/maintenance barrier required/);
+      maintain=true;
+      await assert.rejects(rot.begin({context:'guest'}),/forbidden/);
+      await assert.rejects(createIdempotencyRotation({...rc,sourceKey:third}).begin(op),/Unexpected idempotency job key/);
+      assert.deepEqual(await rot.begin(op),{state:'transition',remaining:2});
+      await assert.rejects(rot.begin(op),/campaign mismatch/);
+      await assert.rejects(old.enqueue(event('old-event')),/key mismatch/);
+      await assert.rejects(newOnly.enqueue(event('old-event')),/key mismatch/);
+      assert.equal((await dual.enqueue(event('old-event'))).jobId,first.jobId);
+      assert.equal((await dual.enqueue(event('tagged-event'))).jobId,second.jobId);
+      const concurrent=await Promise.all(Array.from({length:4},()=>dual.enqueue(event('fresh-event'))));
+      assert.equal(new Set(concurrent.map(x=>x.jobId)).size,1);assert.equal(concurrent.filter(x=>!x.duplicate).length,1);
+      const fresh=concurrent[0];
+      assert.deepEqual(await rot.status(op),{state:'transition',remaining:2});
+      await assert.rejects(rot.finish(op),/replay barrier required/);
+      replay=true;
+      await assert.rejects(rot.finish(op),/Legacy idempotency jobs remain/);
+      // Simulate authorized retention after the upstream replay horizon, not production deletion.
+      await pool.query('DELETE FROM shared_notification_jobs WHERE application_id=$1 AND job_id IN ($2,$3)',[a,first.jobId,second.jobId]);
+      assert.deepEqual(await rot.finish(op),{state:'done',remaining:0});
+      await assert.rejects(dual.enqueue(event('fresh-event')),/key mismatch/);
+      await assert.rejects(old.enqueue(event('fresh-event')),/key mismatch/);
+      assert.equal((await newOnly.enqueue(event('fresh-event'))).jobId,fresh.jobId);
+      assert.equal((await foreign.enqueue(event('old-event'))).jobId,outside.jobId);
+      assert.deepEqual(await createIdempotencyRotation({...rc,sourceKey:nextKey,targetKey:third}).begin(op),{state:'transition',remaining:1});
     }
 
   }finally{await pool.end();}

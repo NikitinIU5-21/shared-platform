@@ -10,11 +10,12 @@ final class NotificationQueue
     private array $intervals=[];
     public function __construct(private NotificationQueueStore $store,private string $applicationId,private string $activeKeyId,
         private \Closure $getEncryptionKey,private string $lookupKey,array $providerScopes,
-        array $minIntervalMs=['email'=>0,'phone'=>1000,'telegram'=>1000,'max'=>500,'webpush'=>500],private int $maxAttempts=5,private ?string $ownerLookupKey=null,private ?string $idempotencyLookupKey=null,private ?string $rateLookupKey=null)
+        array $minIntervalMs=['email'=>0,'phone'=>1000,'telegram'=>1000,'max'=>500,'webpush'=>500],private int $maxAttempts=5,private ?string $ownerLookupKey=null,private ?string $idempotencyLookupKey=null,private ?string $rateLookupKey=null,private ?string $previousIdempotencyLookupKey=null)
     {
         if(!self::ascii($applicationId)||!self::ascii($activeKeyId)||strlen($activeKeyId)>128||strlen($lookupKey)!==32||$maxAttempts<1||$maxAttempts>10)
             throw new \InvalidArgumentException('Invalid notification queue configuration');
         foreach([$ownerLookupKey,$idempotencyLookupKey,$rateLookupKey] as $domainKey)if($domainKey!==null&&strlen($domainKey)!==32)throw new \InvalidArgumentException('Invalid notification domain key');
+        if($previousIdempotencyLookupKey!==null&&(strlen($previousIdempotencyLookupKey)!==32||hash_equals($previousIdempotencyLookupKey,$idempotencyLookupKey??$lookupKey)))throw new \InvalidArgumentException('Invalid previous idempotency key');
         foreach(self::CHANNELS as $channel){
             if(isset($providerScopes[$channel])){
                 if(!self::ascii($providerScopes[$channel]))throw new \InvalidArgumentException('Invalid notification provider scope');
@@ -90,6 +91,9 @@ final class NotificationQueue
         $envelope=Envelope::encrypt(json_encode($message,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$this->key($this->activeKeyId),$this->activeKeyId,$this->context($jobId));
         return $this->store->enqueue(['applicationId'=>$this->applicationId,'ownerKeyTag'=>$this->ownerTag(),'jobId'=>$jobId,
             'idempotencyDigest'=>$this->digest(['notification-idempotency-v1',$this->applicationId,$idempotency]),
+            'idempotencyKeyTag'=>hash_hmac('sha256',"notification-idempotency-key-v1\0".$this->applicationId,$this->idempotencyLookupKey??$this->lookupKey),
+            'previousIdempotencyKeyTag'=>$this->previousIdempotencyLookupKey===null?null:hash_hmac('sha256',"notification-idempotency-key-v1\0".$this->applicationId,$this->previousIdempotencyLookupKey),
+            'previousIdempotencyDigest'=>$this->previousIdempotencyLookupKey===null?null:hash_hmac('sha256',"notification-idempotency-v1\0".$this->applicationId."\0".$idempotency,$this->previousIdempotencyLookupKey),
             'ownerDigest'=>$ownerId===null?null:$this->digest(['notification-owner-v1',$this->applicationId,$ownerId]),
             'channel'=>$channel,'kind'=>$message['kind'],
             'rateKey'=>$this->digest(['notification-rate-v1',$this->applicationId,$this->scopes[$channel],$channel,$message['destination']]),

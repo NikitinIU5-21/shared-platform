@@ -16,9 +16,20 @@ export function createPostgresNotificationQueueStore(pool){
         !Number.isInteger(c.minIntervalMs)||c.minIntervalMs<0||c.minIntervalMs>60000||!Number.isInteger(c.maxAttempts)||c.maxAttempts<1||c.maxAttempts>10||!c.envelope)throw new TypeError('Invalid notification queue job');
       return tx(async db=>{
         await ownerGuard(db,c);
+        // Exclusive app-local configuration lock serializes transition-aware enqueues.
+        const m=(await db.query('SELECT active_tag,previous_tag FROM shared_notification_idempotency_keys WHERE application_id=$1 FOR UPDATE',[c.applicationId])).rows[0];
+        if(m){
+          if(m.active_tag!==c.idempotencyKeyTag||m.previous_tag!==(c.previousIdempotencyKeyTag??null))throw new Error('Notification idempotency key mismatch');
+          if(m.previous_tag!==null){
+            if(!hex(c.previousIdempotencyDigest)||c.previousIdempotencyDigest===c.idempotencyDigest)throw new Error('Invalid previous idempotency digest');
+            const matches=(await db.query('SELECT job_id,status FROM shared_notification_jobs WHERE application_id=$1 AND idempotency_digest IN ($2,$3) LIMIT 2',[c.applicationId,c.idempotencyDigest,c.previousIdempotencyDigest])).rows;
+            if(matches.length>1)throw new Error('Notification idempotency indexes disagree');
+            if(matches.length===1)return {queued:true,duplicate:true,jobId:matches[0].job_id,status:matches[0].status};
+          }else if(c.previousIdempotencyDigest!=null)throw new Error('Unexpected previous idempotency digest');
+        }else if(c.previousIdempotencyKeyTag!=null||c.previousIdempotencyDigest!=null)throw new Error('Notification idempotency transition not configured');
         const now=await clock(db);
-        const inserted=await db.query("INSERT INTO shared_notification_jobs(application_id,job_id,idempotency_digest,owner_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,attempts,max_attempts,available_at_ms,created_at_ms,updated_at_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'queued',0,$10,$11,$11,$11) ON CONFLICT(application_id,idempotency_digest) DO NOTHING RETURNING job_id,status",
-          [c.applicationId,c.jobId,c.idempotencyDigest,c.ownerDigest??null,c.channel,c.kind,c.rateKey,c.minIntervalMs,c.envelope,c.maxAttempts,now]);
+        const inserted=await db.query("INSERT INTO shared_notification_jobs(application_id,job_id,idempotency_digest,owner_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,attempts,max_attempts,available_at_ms,created_at_ms,updated_at_ms,idempotency_key_tag) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'queued',0,$10,$11,$11,$11,$12) ON CONFLICT(application_id,idempotency_digest) DO NOTHING RETURNING job_id,status",
+          [c.applicationId,c.jobId,c.idempotencyDigest,c.ownerDigest??null,c.channel,c.kind,c.rateKey,c.minIntervalMs,c.envelope,c.maxAttempts,now,c.idempotencyKeyTag??null]);
         if(inserted.rowCount===1)return {queued:true,duplicate:false,jobId:inserted.rows[0].job_id,status:inserted.rows[0].status};
         const old=(await db.query('SELECT job_id,status FROM shared_notification_jobs WHERE application_id=$1 AND idempotency_digest=$2',[c.applicationId,c.idempotencyDigest])).rows[0];
         if(!old)throw Error('Notification idempotency conflict');

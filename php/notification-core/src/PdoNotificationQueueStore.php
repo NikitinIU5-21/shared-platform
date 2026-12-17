@@ -34,10 +34,21 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
             !is_int($c['maxAttempts']??null)||$c['maxAttempts']<1||$c['maxAttempts']>10||!is_array($c['envelope']))throw new \InvalidArgumentException('Invalid notification queue job');
         return $this->tx(function()use($c):array{
             $this->ownerGuard($c['applicationId'],$c['ownerKeyTag']??null);
+            $m=$this->run('SELECT active_tag,previous_tag FROM shared_notification_idempotency_keys WHERE application_id=? FOR UPDATE',[$c['applicationId']])->fetch(\PDO::FETCH_ASSOC);
+            if($m){
+                if($m['active_tag']!==($c['idempotencyKeyTag']??null)||$m['previous_tag']!==($c['previousIdempotencyKeyTag']??null))throw new \RuntimeException('Notification idempotency key mismatch');
+                if($m['previous_tag']!==null){
+                    $previous=$c['previousIdempotencyDigest']??null;
+                    if(!is_string($previous)||!preg_match('/\A[a-f0-9]{64}\z/D',$previous)||$previous===$c['idempotencyDigest'])throw new \RuntimeException('Invalid previous idempotency digest');
+                    $matches=$this->run('SELECT job_id,status FROM shared_notification_jobs WHERE application_id=? AND idempotency_digest IN (?,?) LIMIT 2 FOR UPDATE',[$c['applicationId'],$c['idempotencyDigest'],$previous])->fetchAll(\PDO::FETCH_ASSOC);
+                    if(count($matches)>1)throw new \RuntimeException('Notification idempotency indexes disagree');
+                    if($matches)return ['queued'=>true,'duplicate'=>true,'jobId'=>$matches[0]['job_id'],'status'=>$matches[0]['status']];
+                }elseif(($c['previousIdempotencyDigest']??null)!==null)throw new \RuntimeException('Unexpected previous idempotency digest');
+            }elseif(($c['previousIdempotencyKeyTag']??null)!==null||($c['previousIdempotencyDigest']??null)!==null)throw new \RuntimeException('Notification idempotency transition not configured');
             $now=$this->clock();
-            $s=$this->run("INSERT IGNORE INTO shared_notification_jobs(application_id,job_id,idempotency_digest,owner_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,attempts,max_attempts,available_at_ms,created_at_ms,updated_at_ms) VALUES(?,?,?,?,?,?,?,?,?,'queued',0,?,?,?,?)",
+            $s=$this->run("INSERT IGNORE INTO shared_notification_jobs(application_id,job_id,idempotency_digest,owner_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,attempts,max_attempts,available_at_ms,created_at_ms,updated_at_ms,idempotency_key_tag) VALUES(?,?,?,?,?,?,?,?,?,'queued',0,?,?,?,?,?)",
                 [$c['applicationId'],$c['jobId'],$c['idempotencyDigest'],$c['ownerDigest']??null,$c['channel'],$c['kind'],$c['rateKey'],$c['minIntervalMs'],
-                    json_encode($c['envelope'],JSON_THROW_ON_ERROR),$c['maxAttempts'],$now,$now,$now]);
+                    json_encode($c['envelope'],JSON_THROW_ON_ERROR),$c['maxAttempts'],$now,$now,$now,$c['idempotencyKeyTag']??null]);
             if($s->rowCount()===1)return ['queued'=>true,'duplicate'=>false,'jobId'=>$c['jobId'],'status'=>'queued'];
             $old=$this->run('SELECT job_id,status FROM shared_notification_jobs WHERE application_id=? AND idempotency_digest=?',[$c['applicationId'],$c['idempotencyDigest']])->fetch(\PDO::FETCH_ASSOC);
             if(!$old)throw new \RuntimeException('Notification idempotency conflict');
