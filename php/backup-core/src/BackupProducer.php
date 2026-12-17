@@ -17,7 +17,7 @@ final class BackupProducer
         foreach($targets as $t){if(!is_string($t)||!preg_match('/\A[a-z][a-z0-9_-]{0,63}\z/D',$t)||isset($states[$t]))throw new \InvalidArgumentException('Invalid backup targets');$states[$t]='pending';}
         foreach($sources as $s){if(!is_array($s)||!self::hex($s['streamId']??null)||$s['streamId']===BackupManifestCodec::MANIFEST_STREAM_ID||isset($seen[$s['streamId']])||!in_array($s['kind']??null,self::KINDS,true)||!(($s['open']??null) instanceof \Closure))throw new \InvalidArgumentException('Invalid backup source');$seen[$s['streamId']]=true;}
         $gate=function()use($scope,$actor){if(($this->authorize)($scope+['actor'=>$actor,'action'=>'backup_produce'])!==true)throw new \RuntimeException('Backup production denied');};
-        $gate();if(($this->reserveId)($scope+compact('actor'))!==true)throw new \RuntimeException('Backup ID unavailable');
+        $gate();if(($this->reserveId)($scope+compact('actor','targets'))!==true)throw new \RuntimeException('Backup ID unavailable');
         $pending=function()use(&$states,$targets){return array_values(array_filter($targets,fn($t)=>$states[$t]==='pending'));};
         $publish=function(string $bytes,array $selected)use(&$states,$scope,$actor,$gate):array{
             if(!$selected)throw new \RuntimeException('No verified backup destination remains');
