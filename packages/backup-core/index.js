@@ -35,14 +35,14 @@ export function createBackupStorageRouter({targets,authorize}={}){
       const bytes=Buffer.from(input.bytes),objectId=digest(bytes),size=bytes.length,location={...c,objectId,size};
       const results=[];
       for(const target of names){
-        if(!await allowed(location,target,'backup_publish',input.actor)){results.push({target,status:'denied'});continue;}
         const adapter=stores.get(target);
         try{
+          if(!await allowed(location,target,'backup_publish',input.actor)){results.push({target,status:'denied'});continue;}
           const status=await adapter.put({...location,bytes:Buffer.from(bytes)});
           if(!['stored','exists'].includes(status))throw Error('Invalid storage result');
           if(!await allowed(location,target,'backup_verify',input.actor)){results.push({target,status:'unverified'});continue;}
           const actual=await adapter.get({...location,maxBytes:size});
-          results.push({target,status:verified(actual,objectId,size)?'verified':'unverified'});
+          results.push({target,status:verified(actual,objectId,size)&&await allowed(location,target,'backup_verify',input.actor)?'verified':'unverified'});
         }catch{results.push({target,status:'unavailable'});}
       }
       return {objectId,size,allVerified:results.every(r=>r.status==='verified'),results};
