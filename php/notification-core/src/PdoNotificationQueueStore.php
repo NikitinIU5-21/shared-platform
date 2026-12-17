@@ -13,6 +13,10 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
         $s=$this->pdo->prepare('SELECT state,target_tag FROM shared_notification_owner_rotations WHERE application_id=? FOR SHARE');$s->execute([$app]);$m=$s->fetch(\PDO::FETCH_ASSOC);
         if($m&&($m['state']!=='done'||$m['target_tag']!==$tag))throw new \RuntimeException('Notification owner migration blocked or key mismatch');
     }
+    private function rateGuard(string $app,?string $tag):void{
+        $m=$this->run('SELECT active_tag FROM shared_notification_rate_keys WHERE application_id=? FOR SHARE',[$app])->fetchColumn();
+        if($m!==false&&$m!==$tag)throw new \RuntimeException('Notification rate key mismatch');
+    }
     private function clock():int{return (int)$this->run('SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED)')->fetchColumn();}
     private function tx(callable $fn):mixed
     {
@@ -34,6 +38,7 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
             !is_int($c['maxAttempts']??null)||$c['maxAttempts']<1||$c['maxAttempts']>10||!is_array($c['envelope']))throw new \InvalidArgumentException('Invalid notification queue job');
         return $this->tx(function()use($c):array{
             $this->ownerGuard($c['applicationId'],$c['ownerKeyTag']??null);
+            $this->rateGuard($c['applicationId'],$c['rateKeyTag']??null);
             $m=$this->run('SELECT active_tag,previous_tag FROM shared_notification_idempotency_keys WHERE application_id=? FOR UPDATE',[$c['applicationId']])->fetch(\PDO::FETCH_ASSOC);
             if($m){
                 if($m['active_tag']!==($c['idempotencyKeyTag']??null)||$m['previous_tag']!==($c['previousIdempotencyKeyTag']??null))throw new \RuntimeException('Notification idempotency key mismatch');
@@ -61,6 +66,7 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
             throw new \InvalidArgumentException('Invalid notification claim');
         return $this->tx(function()use($c):?array{
             $this->ownerGuard($c['applicationId'],$c['ownerKeyTag']??null);
+            $this->rateGuard($c['applicationId'],$c['rateKeyTag']??null);
             $now=$this->clock();
             $this->run("UPDATE shared_notification_jobs SET status='failed',lease_token=NULL,lease_until_ms=NULL,last_error_code='lease_expired',updated_at_ms=? WHERE application_id=? AND status='processing' AND lease_until_ms<=? AND attempts>=max_attempts",[$now,$c['applicationId'],$now]);
             for($scan=0;$scan<25;$scan++){

@@ -1,3 +1,7 @@
+async function rateGuard(db,c){
+  const m=(await db.query('SELECT active_tag FROM shared_notification_rate_keys WHERE application_id=$1 FOR SHARE',[c.applicationId])).rows[0];
+  if(m&&m.active_tag!==c.rateKeyTag)throw new Error('Notification rate key mismatch');
+}
 async function ownerGuard(db,c){
   const m=(await db.query('SELECT state,target_tag FROM shared_notification_owner_rotations WHERE application_id=$1 FOR SHARE',[c.applicationId])).rows[0];
   if(m&&(m.state!=='done'||m.target_tag!==c.ownerKeyTag))throw new Error('Notification owner migration blocked or key mismatch');
@@ -16,6 +20,7 @@ export function createPostgresNotificationQueueStore(pool){
         !Number.isInteger(c.minIntervalMs)||c.minIntervalMs<0||c.minIntervalMs>60000||!Number.isInteger(c.maxAttempts)||c.maxAttempts<1||c.maxAttempts>10||!c.envelope)throw new TypeError('Invalid notification queue job');
       return tx(async db=>{
         await ownerGuard(db,c);
+        await rateGuard(db,c);
         // Exclusive app-local configuration lock serializes transition-aware enqueues.
         const m=(await db.query('SELECT active_tag,previous_tag FROM shared_notification_idempotency_keys WHERE application_id=$1 FOR UPDATE',[c.applicationId])).rows[0];
         if(m){
@@ -40,6 +45,7 @@ export function createPostgresNotificationQueueStore(pool){
       if(!id(c.applicationId)||!Number.isInteger(c.leaseSeconds)||c.leaseSeconds<10||c.leaseSeconds>300)throw new TypeError('Invalid notification claim');
       return tx(async db=>{
         await ownerGuard(db,c);
+        await rateGuard(db,c);
         const now=await clock(db);
         await db.query("UPDATE shared_notification_jobs SET status='failed',lease_token=NULL,lease_until_ms=NULL,last_error_code='lease_expired',updated_at_ms=$2 WHERE application_id=$1 AND status='processing' AND lease_until_ms<=$2 AND attempts>=max_attempts",[c.applicationId,now]);
         for(let scan=0;scan<25;scan++){

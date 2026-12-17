@@ -12,6 +12,9 @@ require __DIR__.'/../src/NotificationLookupInventoryStore.php';
 require __DIR__.'/../src/NotificationOwnerRotationStore.php';
 require __DIR__.'/../src/NotificationOwnerMigrationStore.php';
 require __DIR__.'/../src/IdempotencyRotationStore.php';
+require __DIR__.'/../src/RateKeyRotationStore.php';
+require __DIR__.'/../src/RateKeyRotation.php';
+require __DIR__.'/../src/PdoRateKeyRotationStore.php';
 require __DIR__.'/../src/IdempotencyRotation.php';
 require __DIR__.'/../src/PdoIdempotencyRotationStore.php';
 require __DIR__.'/../src/NotificationOwnerMigration.php';
@@ -82,6 +85,7 @@ $prefTable=$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE tab
 if((int)$prefTable===0)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/009_notification_preferences.sql'));
 if(!(int)$pdo->query("SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_notification_owner_rotations'")->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/023_notification_owner_rotation.sql')) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
 if(!(int)$pdo->query("SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_notification_idempotency_keys'")->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/024_notification_idempotency_keys.sql')) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
+if(!(int)$pdo->query("SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_notification_rate_keys'")->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/025_notification_rate_keys.sql')) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
 $holdTable=$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_notification_holds'")->fetchColumn();
 if(!(int)$holdTable)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/013_notification_holds.sql'));
 $app='queue-it-'.bin2hex(random_bytes(8));$key=str_repeat("\x33",32);$lookup=str_repeat("\x44",32);
@@ -451,3 +455,41 @@ mysqlQueueCheck($newOnly->enqueue($event('fresh-event'))['jobId']===$fresh['jobI
 $again=new \SharedPlatform\Notification\IdempotencyRotation($a,$nextKey,$third,$store,$auth,$barrier,$retire);
 mysqlQueueCheck($again->begin('worker')===['state'=>'transition','remaining'=>1]);
 echo "MySQL idempotency key transition passed\n";
+
+$a=$app.'-rate-rotation';$b=$a.'-other';$oldKey=str_repeat(chr(124),32);$nextKey=str_repeat(chr(125),32);$third=str_repeat(chr(126),32);
+$make=static fn($app,$rate)=>new NotificationQueue(new PdoNotificationQueueStore($pdo),$app,'key-1',$resolver,$lookup,['email'=>'smtp'],['email'=>60000],5,null,null,$rate);
+$old=$make($a,$oldKey);$next=$make($a,$nextKey);$foreign=$make($b,$oldKey);
+$event=static fn($k)=>['idempotencyKey'=>$k,'ownerId'=>'owner','message'=>$message('same@example.test','Rate rotation')];
+$first=$old->enqueue($event('old-event'));$foreign->enqueue($event('foreign-event'));$outside=$foreign->claim();mysqlQueueCheck($outside!==null);
+$maintain=false;$barrier=static function($c)use(&$maintain){return $maintain;};
+$store=new \SharedPlatform\Notification\PdoRateKeyRotationStore($pdo);$auth=static fn($c)=>$c['context']==='worker';
+$rot=new \SharedPlatform\Notification\RateKeyRotation($a,$oldKey,$nextKey,$store,$auth,$barrier);
+$rejectOwner(static fn()=>$rot->status('guest'),'forbidden');
+mysqlQueueCheck($rot->status('worker')===['state'=>'unregistered','pendingJobs'=>1,'activeBuckets'=>0]);
+$rejectOwner(static fn()=>$rot->switchKey('worker'),'maintenance barrier required');$maintain=true;
+$rejectOwner(static fn()=>$rot->switchKey('worker'),'pending jobs remain');
+$claimed=$old->claim();mysqlQueueCheck($claimed['jobId']===$first['jobId']);
+$rejectOwner(static fn()=>$rot->switchKey('worker'),'pending jobs remain');
+mysqlQueueCheck($old->acknowledge($claimed));
+$pdo->prepare('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=9007199254740000 WHERE application_id=?')->execute([$a]);
+mysqlQueueCheck($rot->status('worker')===['state'=>'unregistered','pendingJobs'=>0,'activeBuckets'=>1]);
+$rejectOwner(static fn()=>$rot->switchKey('worker'),'active buckets remain');
+$pdo->prepare('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=0 WHERE application_id=?')->execute([$a]);
+$s=$pdo->prepare('SELECT * FROM shared_notification_jobs WHERE application_id=?');$s->execute([$a]);$before=$s->fetchAll(PDO::FETCH_ASSOC);
+mysqlQueueCheck($rot->switchKey('worker')===['state'=>'target','pendingJobs'=>0,'activeBuckets'=>0]);
+$rejectOwner(static fn()=>$old->enqueue($event('new-event')),'rate key mismatch');
+$rejectOwner(static fn()=>$old->claim(),'rate key mismatch');
+mysqlQueueCheck($next->enqueue($event('old-event'))['jobId']===$first['jobId']);
+$s->execute([$a]);mysqlQueueCheck($s->fetchAll(PDO::FETCH_ASSOC)===$before);
+mysqlQueueCheck(count($old->listHistory('owner')['items'])===1);
+$fresh=$next->enqueue($event('new-event'));$delivered=$next->claim();mysqlQueueCheck($delivered['jobId']===$fresh['jobId']&&$next->acknowledge($delivered));
+$s=$pdo->prepare('SELECT count(DISTINCT rate_key) FROM shared_notification_jobs WHERE application_id=?');$s->execute([$a]);mysqlQueueCheck((int)$s->fetchColumn()===2);
+mysqlQueueCheck(count($foreign->listHistory('owner')['items'])===1);
+$rejectOwner(static fn()=>$rot->switchKey('worker'),'campaign mismatch');
+$again=new \SharedPlatform\Notification\RateKeyRotation($a,$nextKey,$third,$store,$auth,$barrier);
+$rejectOwner(static fn()=>$again->switchKey('worker'),'active buckets remain');
+$pdo->prepare('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=0 WHERE application_id=?')->execute([$a]);
+mysqlQueueCheck($again->switchKey('worker')===['state'=>'target','pendingJobs'=>0,'activeBuckets'=>0]);
+$rejectOwner(static fn()=>$next->claim(),'rate key mismatch');
+mysqlQueueCheck($foreign->acknowledge($outside));
+echo "MySQL rate key rotation passed\n";

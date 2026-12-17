@@ -79,6 +79,7 @@ final class NotificationQueue
         };
         return hash_hmac('sha256',implode("\0",$parts),$key);
     }
+    private function rateTag():string{return hash_hmac('sha256',"notification-rate-key-v1\0".$this->applicationId,$this->rateLookupKey??$this->lookupKey);}
     private function ownerTag():string{return hash_hmac('sha256',"notification-owner-key-v1\0".$this->applicationId,$this->ownerLookupKey??$this->lookupKey);}
     public function enqueue(array $input):array
     {
@@ -89,7 +90,7 @@ final class NotificationQueue
         if(!isset($this->scopes[$channel]))throw new \InvalidArgumentException('Notification channel is not configured');
         $jobId=bin2hex(random_bytes(32));
         $envelope=Envelope::encrypt(json_encode($message,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$this->key($this->activeKeyId),$this->activeKeyId,$this->context($jobId));
-        return $this->store->enqueue(['applicationId'=>$this->applicationId,'ownerKeyTag'=>$this->ownerTag(),'jobId'=>$jobId,
+        return $this->store->enqueue(['applicationId'=>$this->applicationId,'ownerKeyTag'=>$this->ownerTag(),'rateKeyTag'=>$this->rateTag(),'jobId'=>$jobId,
             'idempotencyDigest'=>$this->digest(['notification-idempotency-v1',$this->applicationId,$idempotency]),
             'idempotencyKeyTag'=>hash_hmac('sha256',"notification-idempotency-key-v1\0".$this->applicationId,$this->idempotencyLookupKey??$this->lookupKey),
             'previousIdempotencyKeyTag'=>$this->previousIdempotencyLookupKey===null?null:hash_hmac('sha256',"notification-idempotency-key-v1\0".$this->applicationId,$this->previousIdempotencyLookupKey),
@@ -102,7 +103,7 @@ final class NotificationQueue
     public function claim(int $leaseSeconds=60):?array
     {
         if($leaseSeconds<10||$leaseSeconds>300)throw new \InvalidArgumentException('Invalid notification lease');
-        $row=$this->store->claim(['applicationId'=>$this->applicationId,'ownerKeyTag'=>$this->ownerTag(),'leaseSeconds'=>$leaseSeconds]);
+        $row=$this->store->claim(['applicationId'=>$this->applicationId,'ownerKeyTag'=>$this->ownerTag(),'rateKeyTag'=>$this->rateTag(),'leaseSeconds'=>$leaseSeconds]);
         if($row===null)return null;
         try{
             $envelope=$row['envelope'];
