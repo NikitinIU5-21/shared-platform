@@ -33,6 +33,8 @@ $symbols=[
     ['class','SharedPlatform\\Backup\\PdoBackupCatalog'],
     ['class','SharedPlatform\\Backup\\PdoBackupRetrySpool'],
     ['class','SharedPlatform\\Backup\\BackupRetryWorker'],
+    ['class','SharedPlatform\\Backup\\QueuedBackupProducer'],
+    ['class','SharedPlatform\\Backup\\BackupSnapshotCoordinator'],
     ['class','SharedPlatform\\Backup\\BackupRecoveryPassport'],
     ['interface','SharedPlatform\\Backup\\RecoveryPassportStorage'],
     ['class','SharedPlatform\\Backup\\PassportDistributor'],
