@@ -178,3 +178,16 @@ jobs:
           TEST_PG_DSN: "pgsql:host=127.0.0.1;port=5432;dbname=session_test"
           TEST_PG_USER: ci_user
           TEST_PG_PASSWORD: ci_only_password
+
+      - name: Test durable key lifecycle registry (PostgreSQL and MySQL)
+        run: |
+          node --test interop/postgres-key-lifecycle.test.mjs
+          php php/security-core/tests/key-lifecycle-db.php
+        env:
+          TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
+          TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=3306;dbname=session_test;charset=utf8mb4"
+          TEST_MYSQL_USER: ci_user
+          TEST_MYSQL_PASSWORD: ci_only_password
+          TEST_PG_DSN: "pgsql:host=127.0.0.1;port=5432;dbname=session_test"
+          TEST_PG_USER: ci_user
+          TEST_PG_PASSWORD: ci_only_password
