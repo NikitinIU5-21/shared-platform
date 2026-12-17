@@ -13,7 +13,7 @@ final class RegistryKeyProvider
         if(!is_int($revision)||$revision<0||$revision>9007199254740991||!is_array($rows)||!array_is_list($rows)||count($rows)>128)throw new \RuntimeException('Invalid key registry snapshot');
         $entries=[];$active=null;
         foreach($rows as $entry){
-            if(!is_array($entry)||!self::id($entry['keyId']??null)||!in_array($entry['state']??null,['staged','active','decrypt_only','retirement_pending'],true)||isset($entries['id:'.$entry['keyId']]))throw new \RuntimeException('Invalid key registry snapshot');
+            if(!is_array($entry)||!self::id($entry['keyId']??null)||!in_array($entry['state']??null,['staged','active','decrypt_only','retirement_pending','retired'],true)||isset($entries['id:'.$entry['keyId']]))throw new \RuntimeException('Invalid key registry snapshot');
             $entries['id:'.$entry['keyId']]=$entry['state'];
             if($entry['state']==='active'){if($active!==null)throw new \RuntimeException('Multiple active keys');$active=$entry['keyId'];}
         }
