@@ -25,6 +25,17 @@ test('key lifecycle registry persists transitions and rejects stale revisions',a
     await assert.rejects(step('request_retirement','new'),/Invalid lifecycle/);
     await assert.rejects(step('stage','old'),/already registered/);
     assert.equal((await step('cancel_retirement','old')).registry[0].state,'decrypt_only');
+    const again=await step('request_retirement','old');
+    await assert.rejects(step('finalize_retirement','old'),/Stale retirement revision/);
+    const finalize=revision=>run({...c,action:'finalize_retirement',keyId:'old',expectedRevision:revision});
+    ready=false;assert.equal((await finalize(again.revision)).status,'blocked');
+    assert.equal((await store.read(c)).registry[0].state,'retirement_pending');
+    ready=true;await assert.rejects(finalize(again.revision-1),/Stale retirement revision/);
+    const retired=await finalize(again.revision);
+    assert.equal(retired.registry[0].state,'retired');assert.equal(retired.retirementAuthorized,false);
+    await assert.rejects(step('cancel_retirement','old'),/Invalid lifecycle/);
+    await assert.rejects(step('activate','old'),/Invalid lifecycle/);
+    await assert.rejects(step('stage','old'),/already registered/);
     allowed=false;await assert.rejects(step('stage','another'),/denied/);
     assert.equal((await store.read(c)).registry.length,2);
   }finally{try{await pool.query('DELETE FROM shared_key_lifecycle_registry WHERE application_id=$1',[c.applicationId]);}finally{await pool.end();}}

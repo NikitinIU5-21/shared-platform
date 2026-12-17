@@ -5,7 +5,7 @@ namespace SharedPlatform\Security;
 // Registry metadata only; this class does not operate on secret material.
 final class KeyLifecycle
 {
-    private const STATES=['staged','active','decrypt_only','retirement_pending'];
+    private const STATES=['staged','active','decrypt_only','retirement_pending','retired'];
     public function __construct(private PdoKeyLifecycleStore $store,private \Closure $authorize,private \Closure $canMaintain,private \Closure $assess){}
     private static function id(mixed $v,int $max):bool{return is_string($v)&&preg_match('/\A[\x21-\x7e]{1,'.$max.'}\z/D',$v)===1;}
     public static function scope(array $c):array{
@@ -23,7 +23,7 @@ final class KeyLifecycle
     }
     public function transition(array $input):array{
         $c=self::scope($input);$keyId=$input['keyId']??null;$action=$input['action']??null;$actor=$input['actor']??null;$fenceId=$input['fenceId']??null;
-        if(!self::id($keyId,128)||!self::id($fenceId,128)||!in_array($action,['stage','activate','request_retirement','cancel_retirement'],true))throw new \InvalidArgumentException('Invalid lifecycle transition');
+        if(!self::id($keyId,128)||!self::id($fenceId,128)||!in_array($action,['stage','activate','request_retirement','cancel_retirement','finalize_retirement'],true))throw new \InvalidArgumentException('Invalid lifecycle transition');
         $scope=$c+compact('keyId','action','actor','fenceId');
         $gate=function()use($scope):void{if(($this->authorize)($scope)!==true||($this->canMaintain)($scope)!==true)throw new \RuntimeException('Key lifecycle denied');};
         $gate();$this->store->ensure($c);$row=$this->store->read($c);
@@ -38,11 +38,13 @@ final class KeyLifecycle
             if($state!=='staged')throw new \RuntimeException('Invalid lifecycle transition');
             foreach($rows as &$r)if($r['state']==='active')$r['state']='decrypt_only';unset($r);
             $rows[$index]['state']='active';
-        }elseif($action==='request_retirement'){
-            if($state!=='decrypt_only')throw new \RuntimeException('Invalid lifecycle transition');
-            $e=($this->assess)($c+compact('keyId','actor','fenceId','revision'));
+        }elseif($action==='request_retirement'||$action==='finalize_retirement'){
+            $finalizing=$action==='finalize_retirement';
+            if($state!==($finalizing?'retirement_pending':'decrypt_only'))throw new \RuntimeException('Invalid lifecycle transition');
+            if($finalizing&&($input['expectedRevision']??null)!==$revision)throw new \RuntimeException('Stale retirement revision');
+            $e=($this->assess)($c+compact('keyId','actor','fenceId','revision','action'));
             if(($e['ready']??null)!==true||($e['blockers']??null)!==[])return ['status'=>'blocked','changed'=>false,'retirementAuthorized'=>false];
-            $rows[$index]['state']='retirement_pending';
+            $rows[$index]['state']=$finalizing?'retired':'retirement_pending';
         }else{
             if($state!=='retirement_pending')throw new \RuntimeException('Invalid lifecycle transition');
             $rows[$index]['state']='decrypt_only';

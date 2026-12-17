@@ -23,6 +23,18 @@ foreach(['MYSQL'=>'mysql','PG'=>'postgresql'] as $prefix=>$dialect){
         keyLifeCheck($pending['registry'][0]['state']==='retirement_pending'&&!$pending['retirementAuthorized']);
         try{$step('request_retirement','new');throw new LogicException('Expected transition rejection');}catch(RuntimeException $e){keyLifeCheck($e->getMessage()==='Invalid lifecycle transition');}
         keyLifeCheck($step('cancel_retirement','old')['registry'][0]['state']==='decrypt_only');
+        $again=$step('request_retirement','old');
+        $finalize=fn($revision)=>$run->transition($c+['action'=>'finalize_retirement','keyId'=>'old','expectedRevision'=>$revision]);
+        $ready=false;keyLifeCheck($finalize($again['revision'])['status']==='blocked');
+        keyLifeCheck($store->read($c)['registry'][0]['state']==='retirement_pending');
+        $ready=true;
+        try{$finalize($again['revision']-1);throw new LogicException('Expected stale revision rejection');}catch(RuntimeException $e){keyLifeCheck($e->getMessage()==='Stale retirement revision');}
+        $retired=$finalize($again['revision']);
+        keyLifeCheck($retired['registry'][0]['state']==='retired'&&!$retired['retirementAuthorized']);
+        foreach(['cancel_retirement','activate'] as $action){
+            try{$step($action,'old');throw new LogicException('Expected retired rejection');}catch(RuntimeException $e){keyLifeCheck($e->getMessage()==='Invalid lifecycle transition');}
+        }
+        try{$step('stage','old');throw new LogicException('Expected ID reuse rejection');}catch(RuntimeException $e){keyLifeCheck($e->getMessage()==='Key ID already registered or registry full');}
         $allowed=false;try{$step('stage','another');throw new LogicException('Expected denial');}catch(RuntimeException $e){keyLifeCheck($e->getMessage()==='Key lifecycle denied');}
         keyLifeCheck(count($store->read($c)['registry'])===2);
     }finally{$pdo->prepare('DELETE FROM shared_key_lifecycle_registry WHERE application_id=?')->execute([$c['applicationId']]);}
