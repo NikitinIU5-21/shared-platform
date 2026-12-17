@@ -7,6 +7,7 @@
     ".": "./index.js",
     "./key-provider": "./key-provider.js",
     "./registry-key-provider": "./registry-key-provider.js",
+    "./file-secret-resolver": "./file-secret-resolver.js",
     "./rotation": "./rotation.js",
     "./key-retirement": "./key-retirement.js",
     "./key-lifecycle": "./key-lifecycle.js",
