@@ -35,6 +35,11 @@ read -r -p "Private GitHub repository URL (https://github.com/OWNER/REPO): " REP
 OWNER="$(printf '%s' "$REPO_URL" | cut -d/ -f4)"
 REPO="$(printf '%s' "$REPO_URL" | cut -d/ -f5)"
 
+info "Installing base packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates curl jq tar git
+
 info "Checking repository visibility"
 REPO_INFO="$(curl -fsSL "https://api.github.com/repos/$OWNER/$REPO" 2>/dev/null || true)"
 if [[ -n "$REPO_INFO" ]] && [[ $(jq -r '.private // false' <<<"$REPO_INFO") == "false" ]]; then
@@ -44,11 +49,6 @@ fi
 printf '\nGitHub may return 404 for a private repository when queried without authentication.\n'
 read -r -p "Confirm that this repository is PRIVATE and only trusted contributors can run workflows. Type PRIVATE: " PRIVATE_CONFIRM
 [[ $PRIVATE_CONFIRM == "PRIVATE" ]] || fail "Confirmation not received; no runner was installed."
-
-info "Installing base packages"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl jq tar git
 
 if ! id "$RUNNER_USER" >/dev/null 2>&1; then
   info "Creating unprivileged service account $RUNNER_USER"
