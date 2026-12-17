@@ -1,3 +1,6 @@
+import {createArchiveRotation} from '../packages/auth-core/archive-rotation.js';
+import {createPostgresArchiveRotationStore} from '../packages/auth-core/postgres-archive-rotation-store.js';
+import {createHash as archiveHash} from 'node:crypto';
 import {createNotificationRotation} from '../packages/notification-core/rotation.js';
 import {createPostgresNotificationRotationStore} from '../packages/notification-core/postgres-rotation-store.js';
 import {encryptBytes as sealRotation,decryptBytes as openRotation} from '../packages/security-core/index.js';
@@ -155,6 +158,36 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     for await(const part of streamDownload.body)streamBytes+=part.length;
     assert.equal(streamBytes,large.sizeBytes);
     assert.equal(await stream.download({...arInput,subjectId:otherOwner,archiveId:large.archiveId}),null);
+    {
+      const next=Buffer.alloc(32,82),target='archive-k2';
+      const keys=createKeyProvider({activeKeyId:target,resolveKey:k=>k==='k1'?key:k===target?next:null});
+      const onlyNew=createKeyProvider({activeKeyId:target,resolveKey:k=>k===target?next:null});
+      const rotationStore=createPostgresArchiveRotationStore(pool);
+      const rotation=createArchiveRotation({applicationId:ca,store:rotationStore,keyProvider:keys,authorize:c=>c.context==='worker'});
+      const cfg={sourceKeyId:'k1',limit:1,context:'worker'};
+      const ai={...arInput,archiveId:ar2.archiveId},si={...arInput,archiveId:large.archiveId};
+      const before=(await archive.download(ai)).bytes;
+      const hash=async s=>{const d=await s.download(si),h=archiveHash('sha256');for await(const part of d.body)h.update(part);return h.digest('hex');};
+      const original=await hash(stream);
+      const foreign=createExportArchive({applicationId:cb,store:archiveStore,keyProvider,authorize:()=>true,providers:{app:()=>[jsonExportEntry('x.json',{a:1})]}});
+      const foreignRow=await foreign.create(arInput);
+      await assert.rejects(rotation.runBatch({...cfg,kind:'archives',context:'guest'}),/forbidden/);
+      const missing=createArchiveRotation({applicationId:ca,store:rotationStore,keyProvider:onlyNew,authorize:()=>true});
+      await assert.rejects(missing.runBatch({...cfg,kind:'archives'}),/key unavailable/);
+      assert.equal(await rotation.countRemaining({...cfg,kind:'archives'}),1);
+      assert.deepEqual(await rotation.runBatch({...cfg,kind:'archives'}),{rotated:1,remaining:0});
+      assert.deepEqual(await rotation.runBatch({...cfg,kind:'stream_chunks'}),{rotated:1,remaining:2});
+      const reader=k=>createStreamExport({applicationId:ca,store:streamStore,keyProvider:k,authorize:()=>true,providers:{app:async function*(){}}});
+      assert.equal(await hash(reader(keys)),original);
+      assert.deepEqual(await rotation.runBatch({...cfg,kind:'stream_seals'}),{rotated:1,remaining:0});
+      assert.deepEqual(await rotation.runBatch({...cfg,kind:'stream_chunks',limit:2}),{rotated:2,remaining:0});
+      assert.equal(await hash(reader(onlyNew)),original);
+      const newReader=createExportArchive({applicationId:ca,store:archiveStore,keyProvider:onlyNew,authorize:()=>true,providers:{app:()=>[]}});
+      const result=await newReader.download(ai);assert.deepEqual(result.bytes,before);assert.equal(result.expiresAt,ar2.expiresAt);
+      assert.equal(await newReader.download({...ai,subjectId:otherOwner}),null);
+      assert.equal((await pool.query("SELECT envelope->>'keyId' AS k FROM shared_export_archives WHERE application_id=$1 AND archive_id=$2",[cb,foreignRow.archiveId])).rows[0].k,'k1');
+      await pool.query('DELETE FROM shared_export_archives WHERE application_id=$1 AND archive_id=$2',[cb,foreignRow.archiveId]);
+    }
     const abandoned='f'.repeat(64);await streamStore.begin({applicationId:ca,subjectId:owner,archiveId:abandoned,ttlSeconds:60});
     assert.equal(await stream.download({...arInput,archiveId:abandoned}),null);
     await pool.query('UPDATE shared_stream_exports SET created_at=1,expires_at=61 WHERE application_id=$1 AND archive_id=$2',[ca,abandoned]);
