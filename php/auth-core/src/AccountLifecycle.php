@@ -25,6 +25,6 @@ final class AccountLifecycle
         $target=$this->scope($subjectId,'finalize_deletion',$context);$current=$this->store->getRequest($target);
         if(($current['requestId']??null)!==$requestId||($current['accountStatus']??null)!=='disabled')return ['erased'=>false,'reason'=>'request_not_found'];
         if(($this->canErase)($target+['requestId'=>$requestId,'context'=>$context])!==true)return ['erased'=>false,'reason'=>'cleanup_or_retention_pending'];
-        return $this->store->erase($target+['requestId'=>$requestId])?['erased'=>true]:['erased'=>false,'reason'=>'request_not_found'];
+        return $this->store->erase($target+['requestId'=>$requestId])?['erased'=>true]:['erased'=>false,'reason'=>'request_changed_or_held'];
     }
 }

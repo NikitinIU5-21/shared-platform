@@ -33,6 +33,11 @@ use SharedPlatform\Auth\PersonalDataExport;
 use SharedPlatform\Auth\RetentionRunner;
 use SharedPlatform\Auth\PdoRetentionStore;
 use SharedPlatform\Auth\AccountLifecycle;
+require __DIR__.'/../src/AuthHoldStore.php';
+require __DIR__.'/../src/AuthHolds.php';
+require __DIR__.'/../src/PdoAuthHoldStore.php';
+use SharedPlatform\Auth\AuthHolds;
+use SharedPlatform\Auth\PdoAuthHoldStore;
 use SharedPlatform\Auth\PdoAccountLifecycleStore;
 use SharedPlatform\Auth\AccountRegistration;
 use SharedPlatform\Auth\PasswordLogin;
@@ -291,6 +296,7 @@ echo "MySQL MAX binding integration passed\n";
 
 $lifeExists=(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_deletion_requests'")->fetchColumn();
 if(!$lifeExists)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/010_account_lifecycle.sql'));
+if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_preservation_holds'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/015_auth_holds.sql'));
 $lifeSubject=bin2hex(random_bytes(16));$otherApp=$app.'-other';$lifeLogin='lifecycle'.bin2hex(random_bytes(3));
 foreach([$app,$otherApp] as $a){
     $pdo->prepare("INSERT INTO shared_auth_accounts(application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES(?,?,?,'Lifecycle','synthetic-secret-hash','active',1,1)")->execute([$a,$lifeSubject,$lifeLogin]);
@@ -321,6 +327,16 @@ dbAccountCheck($denied);
 $exported=$lifecycle->exportMetadata($lifeSubject,'trusted');
 dbAccountCheck($exported['account']['status']==='active'&&$exported['consents'][0]['purpose']==='test'&&!str_contains(json_encode($exported,JSON_THROW_ON_ERROR),'synthetic-secret-hash'));
 dbAccountCheck(!$lifecycle->finalizeDeletion($lifeSubject,str_repeat('c',64),'trusted')['erased']);
+$holds=new AuthHolds($app,new PdoAuthHoldStore($pdo),static fn($c)=>$c['context']==='trusted');
+$holdInput=['subjectId'=>$lifeSubject,'context'=>'trusted'];
+$denied=false;try{$holds->place(array_replace($holdInput,['context'=>'guest']));}catch(RuntimeException $e){$denied=str_contains($e->getMessage(),'forbidden');}dbAccountCheck($denied);
+dbAccountCheck($holds->place($holdInput+['purpose'=>'missing','documentVersion'=>'v1'])===null);
+$accountHold=$holds->place($holdInput);$consentHold=$holds->place($holdInput+['purpose'=>'test','documentVersion'=>'v1']);
+dbAccountCheck(count($holds->list($holdInput))===2);
+dbAccountCheck(!(new PdoAuthHoldStore($pdo))->release(['applicationId'=>$otherApp,'subjectId'=>$lifeSubject,'holdId'=>$accountHold['holdId']]));
+foreach(['shared_auth_consents','shared_auth_accounts'] as $table){
+    $blocked=false;try{$pdo->prepare('DELETE FROM '.$table.' WHERE application_id=? AND subject_id=?')->execute([$app,$lifeSubject]);}catch(PDOException $e){$blocked=str_starts_with($e->getCode(),'23');}dbAccountCheck($blocked);
+}
 $req=$lifecycle->beginDeletion($lifeSubject,'trusted');
 dbAccountCheck($personal->exportAuth($lifeSubject,'trusted')['contacts'][0]['value']==='lifecycle@example.test');
 dbAccountCheck($req['accountStatus']==='disabled'&&$lifecycle->beginDeletion($lifeSubject,'trusted')['requestId']===$req['requestId']);
@@ -333,6 +349,10 @@ foreach(['shared_auth_sessions','shared_auth_password_resets'] as $table){
 dbAccountCheck($lifecycle->finalizeDeletion($lifeSubject,$req['requestId'],'trusted')['reason']==='cleanup_or_retention_pending');
 $ready=true;
 dbAccountCheck(!$lifecycle->finalizeDeletion($lifeSubject,str_repeat('c',64),'trusted')['erased']);
+dbAccountCheck($lifecycle->finalizeDeletion($lifeSubject,$req['requestId'],'trusted')['reason']==='request_changed_or_held');
+dbAccountCheck($holds->release($holdInput+['holdId'=>$accountHold['holdId']]));
+dbAccountCheck(!$lifecycle->finalizeDeletion($lifeSubject,$req['requestId'],'trusted')['erased']);
+dbAccountCheck($holds->release($holdInput+['holdId'=>$consentHold['holdId']]));
 dbAccountCheck($lifecycle->finalizeDeletion($lifeSubject,$req['requestId'],'trusted')['erased']);
 dbAccountCheck($lifecycle->exportMetadata($lifeSubject,'trusted')===null&&$lifecycle->getDeletion($lifeSubject,'trusted')===null);
 $stmt=$pdo->prepare('SELECT COUNT(*) FROM shared_auth_consents WHERE application_id=? AND subject_id=?');

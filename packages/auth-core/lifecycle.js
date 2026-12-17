@@ -23,7 +23,7 @@ export function createAccountLifecycle({applicationId,store,authorize,canErase})
       if(!current||current.requestId!==rid||current.accountStatus!=='disabled')return {erased:false,reason:'request_not_found'};
       // Host gate must verify legal/retention obligations, quiescence and completed external cleanup.
       if(await canErase({...target,requestId:rid,context})!==true)return {erased:false,reason:'cleanup_or_retention_pending'};
-      return (await store.erase({...target,requestId:rid}))===true?{erased:true}:{erased:false,reason:'request_not_found'};
+      return (await store.erase({...target,requestId:rid}))===true?{erased:true}:{erased:false,reason:'request_changed_or_held'};
     }
   };
 }

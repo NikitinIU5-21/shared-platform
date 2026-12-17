@@ -64,6 +64,7 @@ final class PdoAccountLifecycleStore implements AccountLifecycleStore, PersonalS
             if(($row['status']??null)!=='disabled')return false;
             $d=$this->run('SELECT request_id FROM shared_auth_deletion_requests WHERE application_id=? AND subject_id=?',$a)->fetch(\PDO::FETCH_ASSOC);
             if(($d['request_id']??null)!==$scope['requestId'])return false;
+            if($this->run('SELECT 1 FROM shared_auth_preservation_holds WHERE application_id=? AND subject_id=? LIMIT 1',$a)->fetchColumn()!==false)return false;
             $this->run('DELETE FROM shared_auth_sessions WHERE application_id=? AND subject_id=?',$a);
             return $this->run('DELETE FROM shared_auth_accounts WHERE application_id=? AND subject_id=?',$a)->rowCount()===1;
         });

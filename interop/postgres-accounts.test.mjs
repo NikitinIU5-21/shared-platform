@@ -12,6 +12,8 @@ import pg from 'pg';
 import {createPersonalDataExport} from '../packages/auth-core/personal-export.js';
 import {createRetentionRunner} from '../packages/auth-core/retention.js';
 import {createPostgresRetentionStore} from '../packages/auth-core/postgres-retention-store.js';
+import {createAuthHolds} from '../packages/auth-core/legal-holds.js';
+import {createPostgresAuthHoldStore} from '../packages/auth-core/postgres-hold-store.js';
 import {createAccountLifecycle} from '../packages/auth-core/lifecycle.js';
 import {createPostgresAccountLifecycleStore} from '../packages/auth-core/postgres-lifecycle-store.js';
 import {createPostgresAccountStore} from '../packages/auth-core/postgres-account-store.js';
@@ -259,6 +261,8 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     {
     if(!(await pool.query("SELECT to_regclass('public.shared_auth_deletion_requests') AS t")).rows[0].t)
       await pool.query(await readFile(new URL('../database/postgresql/010_account_lifecycle.sql',import.meta.url),'utf8'));
+    if(!(await pool.query("SELECT to_regclass('public.shared_auth_preservation_holds') AS t")).rows[0].t)
+      await pool.query(await readFile(new URL('../database/postgresql/015_auth_holds.sql',import.meta.url),'utf8'));
     const lifeSubject=randomUUID(),otherApp=app+'-other',lifeLogin='lifecycle'+randomBytes(3).toString('hex');
     for(const a of [app,otherApp]){
       await pool.query("INSERT INTO shared_auth_accounts(application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES($1,$2,$3,'Lifecycle','synthetic-secret-hash','active',1,1)",[a,lifeSubject,lifeLogin]);
@@ -290,6 +294,15 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     const exported=await lifecycle.exportMetadata(lifeInput);
     assert.equal(exported.account.status,'active');assert.equal(exported.consents[0].purpose,'test');assert.ok(!JSON.stringify(exported).includes('synthetic-secret-hash'));
     assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:'c'.repeat(64)})).erased,false);
+    const holds=createAuthHolds({applicationId:app,store:createPostgresAuthHoldStore(pool),authorize:c=>c.context==='trusted'});
+    await assert.rejects(holds.place({...lifeInput,context:'guest'}),/forbidden/);
+    await assert.rejects(holds.place({...lifeInput,purpose:'test'}),/Invalid consent scope/);
+    assert.equal(await holds.place({...lifeInput,purpose:'missing',documentVersion:'v1'}),null);
+    const accountHold=await holds.place(lifeInput),consentHold=await holds.place({...lifeInput,purpose:'test',documentVersion:'v1'});
+    assert.equal((await holds.list(lifeInput)).length,2);
+    assert.equal(await createPostgresAuthHoldStore(pool).release({applicationId:otherApp,subjectId:lifeSubject,holdId:accountHold.holdId}),false);
+    await assert.rejects(pool.query('DELETE FROM shared_auth_consents WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject]),{code:'23503'});
+    await assert.rejects(pool.query('DELETE FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject]),{code:'23503'});
     const req=await lifecycle.beginDeletion(lifeInput);
     assert.equal((await personal.exportAuth(lifeInput)).contacts[0].value,'lifecycle@example.test');
     assert.equal(req.accountStatus,'disabled');assert.equal((await lifecycle.beginDeletion(lifeInput)).requestId,req.requestId);
@@ -301,6 +314,10 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:req.requestId})).reason,'cleanup_or_retention_pending');
     ready=true;
     assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:'c'.repeat(64)})).erased,false);
+    assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:req.requestId})).reason,'request_changed_or_held');
+    assert.equal(await holds.release({...lifeInput,holdId:accountHold.holdId}),true);
+    assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:req.requestId})).erased,false);
+    assert.equal(await holds.release({...lifeInput,holdId:consentHold.holdId}),true);
     assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:req.requestId})).erased,true);
     assert.equal(await lifecycle.exportMetadata(lifeInput),null);assert.equal(await lifecycle.getDeletion(lifeInput),null);
     assert.equal((await pool.query('SELECT 1 FROM shared_auth_consents WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject])).rowCount,0);

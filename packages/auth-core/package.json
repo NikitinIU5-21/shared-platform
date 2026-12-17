@@ -33,7 +33,9 @@
     "./export-archive": "./export-archive.js",
     "./postgres-export-store": "./postgres-export-store.js",
     "./stream-export": "./stream-export.js",
-    "./postgres-stream-export-store": "./postgres-stream-export-store.js"
+    "./postgres-stream-export-store": "./postgres-stream-export-store.js",
+    "./legal-holds": "./legal-holds.js",
+    "./postgres-hold-store": "./postgres-hold-store.js"
   },
   "engines": {
     "node": ">=22"
