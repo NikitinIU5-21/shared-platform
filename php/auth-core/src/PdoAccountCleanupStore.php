@@ -38,7 +38,7 @@ final class PdoAccountCleanupStore implements AccountCleanupStore
     {
         $n=self::limit($c);
         return $this->tx($c,function(array $a)use($n):array{
-            $ids=$this->run('SELECT object_id FROM shared_media_objects WHERE application_id=? AND owner_id=? ORDER BY object_id LIMIT '.$n.' FOR UPDATE',$a)->fetchAll(\PDO::FETCH_COLUMN);
+            $ids=$this->run('SELECT object_id FROM shared_media_objects WHERE application_id=? AND owner_id=? AND NOT EXISTS (SELECT 1 FROM shared_media_holds h WHERE h.application_id=shared_media_objects.application_id AND h.object_id=shared_media_objects.object_id) ORDER BY object_id LIMIT '.$n.' FOR UPDATE',$a)->fetchAll(\PDO::FETCH_COLUMN);
             foreach($ids as $id)$this->run("UPDATE shared_media_objects SET status='deleting' WHERE application_id=? AND owner_id=? AND object_id=?",[...$a,$id]);
             return $ids;
         });

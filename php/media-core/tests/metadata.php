@@ -3,6 +3,11 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli')exit(1);
 require __DIR__.'/../src/MediaMetadataStore.php';
 require __DIR__.'/../src/PdoMediaMetadataStore.php';
+require __DIR__.'/../src/MediaHoldStore.php';
+require __DIR__.'/../src/MediaHolds.php';
+require __DIR__.'/../src/PdoMediaHoldStore.php';
+use SharedPlatform\Media\MediaHolds;
+use SharedPlatform\Media\PdoMediaHoldStore;
 use SharedPlatform\Media\PdoMediaMetadataStore;
 function metadataCheck(bool $ok):void{if(!$ok)throw new RuntimeException('PDO media metadata test failed');}
 function applySql(PDO $pdo,string $path):void{
@@ -27,6 +32,8 @@ foreach($targets as $target){
         $exists=$present===true||$present===1||$present==='1'||$present==='t';
     }
     if(!$exists)applySql($pdo,$target['migration']);
+    $held=$target['driver']==='mysql'?(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_media_holds'")->fetchColumn()>0:in_array($pdo->query("SELECT to_regclass('public.shared_media_holds') IS NOT NULL")->fetchColumn(),[true,1,'1','t'],true);
+    if(!$held)applySql($pdo,dirname($target['migration']).'/014_media_holds.sql');
     $store=new PdoMediaMetadataStore($pdo);$app='media-it-'.bin2hex(random_bytes(8));
     $id='7f4e3b2a-1c9d-4f6e-8a7b-1234567890ab';
     $metadata=['applicationId'=>$app,'objectId'=>$id,'ownerId'=>'user-1','mimeType'=>'image/webp','sizeBytes'=>1234,
@@ -36,10 +43,22 @@ foreach($targets as $target){
         metadataCheck(!$store->insert($metadata));
         metadataCheck($store->find($app,$id)===$metadata);
         metadataCheck($store->find('other-app',$id)===null);
+        $holds=new MediaHolds($app,new PdoMediaHoldStore($pdo),static fn($c)=>$c['context']==='admin');
+        $input=['objectId'=>$id,'context'=>'admin'];
+        $h1=$holds->place($input);$h2=$holds->place($input);
+        metadataCheck(count($holds->list($input))===2);
+        metadataCheck(!$store->markDeleting($app,$id,'user-1'));
+        foreach(["UPDATE shared_media_objects SET status='deleting'","DELETE FROM shared_media_objects"] as $sql){
+            $blocked=false;try{$pdo->prepare($sql.' WHERE application_id=? AND object_id=?')->execute([$app,$id]);}catch(PDOException $e){$blocked=str_starts_with($e->getCode(),'23');}metadataCheck($blocked);
+        }
+        metadataCheck($holds->release($input+['holdId'=>$h1['holdId']]));
+        metadataCheck(!$store->markDeleting($app,$id,'user-1'));
+        metadataCheck($holds->release($input+['holdId'=>$h2['holdId']]));
         metadataCheck(!$store->markDeleting($app,$id,'wrong-owner'));
         metadataCheck($store->markDeleting($app,$id,'user-1'));
         metadataCheck($store->markDeleting($app,$id,'user-1'));
         metadataCheck(($store->find($app,$id)['status']??null)==='deleting');
+        metadataCheck($holds->place($input)===null);
         metadataCheck(!$store->delete($app,$id,'wrong-owner'));
         metadataCheck($store->delete($app,$id,'user-1'));
         metadataCheck(!$store->delete($app,$id,'user-1'));
@@ -49,6 +68,7 @@ foreach($targets as $target){
         try{$store->insert(array_merge($metadata,['sizeBytes'=>0]));throw new RuntimeException('Invalid size accepted');}
         catch(InvalidArgumentException){}
     }finally{
+        $pdo->prepare('DELETE FROM shared_media_holds WHERE application_id=?')->execute([$app]);
         $pdo->prepare('DELETE FROM shared_media_objects WHERE application_id=?')->execute([$app]);
     }
 }

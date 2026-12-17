@@ -60,6 +60,7 @@ export function createPostgresMediaMetadataStore(pool){
           [applicationId,objectId]);
         const row=r.rows[0];
         if(!row||row.owner_id!==ownerId||!['active','deleting'].includes(row.status))return false;
+        if((await db.query('SELECT 1 FROM shared_media_holds WHERE application_id=$1 AND object_id=$2 LIMIT 1',[applicationId,objectId])).rowCount)return false;
         if(row.status==='active')await db.query("UPDATE shared_media_objects SET status='deleting' WHERE application_id=$1 AND object_id=$2 AND owner_id=$3",
           [applicationId,objectId,ownerId]);
         return true;
