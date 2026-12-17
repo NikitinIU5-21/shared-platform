@@ -9,6 +9,10 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
             throw new \InvalidArgumentException('Expected MySQL PDO with exceptions and native prepares');
     }
     private function run(string $sql,array $args=[]):\PDOStatement{$s=$this->pdo->prepare($sql);$s->execute($args);return $s;}
+    private function ownerGuard(string $app,?string $tag):void{
+        $s=$this->pdo->prepare('SELECT state,target_tag FROM shared_notification_owner_rotations WHERE application_id=? FOR SHARE');$s->execute([$app]);$m=$s->fetch(\PDO::FETCH_ASSOC);
+        if($m&&($m['state']!=='done'||$m['target_tag']!==$tag))throw new \RuntimeException('Notification owner migration blocked or key mismatch');
+    }
     private function clock():int{return (int)$this->run('SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED)')->fetchColumn();}
     private function tx(callable $fn):mixed
     {
@@ -29,6 +33,7 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
             !is_int($c['minIntervalMs']??null)||$c['minIntervalMs']<0||$c['minIntervalMs']>60000||
             !is_int($c['maxAttempts']??null)||$c['maxAttempts']<1||$c['maxAttempts']>10||!is_array($c['envelope']))throw new \InvalidArgumentException('Invalid notification queue job');
         return $this->tx(function()use($c):array{
+            $this->ownerGuard($c['applicationId'],$c['ownerKeyTag']??null);
             $now=$this->clock();
             $s=$this->run("INSERT IGNORE INTO shared_notification_jobs(application_id,job_id,idempotency_digest,owner_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,attempts,max_attempts,available_at_ms,created_at_ms,updated_at_ms) VALUES(?,?,?,?,?,?,?,?,?,'queued',0,?,?,?,?)",
                 [$c['applicationId'],$c['jobId'],$c['idempotencyDigest'],$c['ownerDigest']??null,$c['channel'],$c['kind'],$c['rateKey'],$c['minIntervalMs'],
@@ -44,6 +49,7 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
         if(!is_string($c['applicationId']??null)||!is_int($c['leaseSeconds']??null)||$c['leaseSeconds']<10||$c['leaseSeconds']>300)
             throw new \InvalidArgumentException('Invalid notification claim');
         return $this->tx(function()use($c):?array{
+            $this->ownerGuard($c['applicationId'],$c['ownerKeyTag']??null);
             $now=$this->clock();
             $this->run("UPDATE shared_notification_jobs SET status='failed',lease_token=NULL,lease_until_ms=NULL,last_error_code='lease_expired',updated_at_ms=? WHERE application_id=? AND status='processing' AND lease_until_ms<=? AND attempts>=max_attempts",[$now,$c['applicationId'],$now]);
             for($scan=0;$scan<25;$scan++){
@@ -97,13 +103,17 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
         $args=[$c['applicationId'],$c['ownerDigest']];
         if(isset($c['beforeCreatedAtMs'])){$sql.=' AND (created_at_ms<? OR (created_at_ms=? AND job_id<?))';array_push($args,$c['beforeCreatedAtMs'],$c['beforeCreatedAtMs'],$c['beforeJobId']);}
         $sql.=' ORDER BY created_at_ms DESC,job_id DESC LIMIT '.(int)$c['limit'];
-        return $this->run($sql,$args)->fetchAll(\PDO::FETCH_ASSOC);
+        return $this->tx(function()use($c,$sql,$args):array{
+            $this->ownerGuard($c['applicationId'],$c['ownerKeyTag']??null);
+            return $this->run($sql,$args)->fetchAll(\PDO::FETCH_ASSOC);
+        });
     }
     public function pruneHistory(array $c):int
     {
         if(!is_string($c['applicationId']??null)||!is_int($c['beforeMs']??null)||$c['beforeMs']<=0||!is_int($c['limit']??null)||$c['limit']<1||$c['limit']>5000)
             throw new \InvalidArgumentException('Invalid notification history retention request');
         return $this->tx(function()use($c):int{
+            $this->ownerGuard($c['applicationId'],$c['ownerKeyTag']??null);
             if($c['beforeMs']>$this->clock())throw new \InvalidArgumentException('Notification history cutoff is in the future');
             $s=$this->run("DELETE FROM shared_notification_jobs WHERE application_id=? AND status IN ('sent','failed') AND updated_at_ms<? AND NOT EXISTS (SELECT 1 FROM shared_notification_holds h WHERE h.application_id=shared_notification_jobs.application_id AND h.job_id=shared_notification_jobs.job_id) ORDER BY updated_at_ms,job_id LIMIT ".(int)$c['limit'],[$c['applicationId'],$c['beforeMs']]);
             return $s->rowCount();

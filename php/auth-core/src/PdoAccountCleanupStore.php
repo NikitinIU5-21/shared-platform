@@ -8,12 +8,17 @@ final class PdoAccountCleanupStore implements AccountCleanupStore
         if($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql'||$pdo->getAttribute(\PDO::ATTR_ERRMODE)!==\PDO::ERRMODE_EXCEPTION||$pdo->getAttribute(\PDO::ATTR_EMULATE_PREPARES))throw new \InvalidArgumentException('Expected MySQL native PDO');
     }
     private function run(string $sql,array $a):\PDOStatement{$s=$this->pdo->prepare($sql);$s->execute($a);return $s;}
+    private function ownerGuard(string $app,?string $tag):void{
+        $s=$this->pdo->prepare('SELECT state,target_tag FROM shared_notification_owner_rotations WHERE application_id=? FOR SHARE');$s->execute([$app]);$m=$s->fetch(\PDO::FETCH_ASSOC);
+        if($m&&($m['state']!=='done'||$m['target_tag']!==$tag))throw new \RuntimeException('Notification owner migration blocked or key mismatch');
+    }
     private function tx(array $c,callable $fn):mixed
     {
         if(!AccountLifecycle::validId($c['applicationId']??null)||!AccountLifecycle::validId($c['subjectId']??null)||!AccountLifecycle::validRequest($c['requestId']??null)||!AccountLifecycle::validRequest($c['ownerDigest']??null))throw new \InvalidArgumentException('Invalid cleanup scope');
         if($this->pdo->inTransaction())throw new \LogicException('Nested cleanup transaction');
         $a=[$c['applicationId'],$c['subjectId']];
         $this->pdo->beginTransaction();try{
+            $this->ownerGuard($c['applicationId'],$c['ownerKeyTag']??null);
             $status=$this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',$a)->fetchColumn();
             $req=$this->run('SELECT request_id FROM shared_auth_deletion_requests WHERE application_id=? AND subject_id=?',$a)->fetchColumn();
             if($status!=='disabled'||$req!==$c['requestId'])throw new \RuntimeException('Stale account cleanup request');

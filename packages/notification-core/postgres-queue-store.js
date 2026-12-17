@@ -1,3 +1,7 @@
+async function ownerGuard(db,c){
+  const m=(await db.query('SELECT state,target_tag FROM shared_notification_owner_rotations WHERE application_id=$1 FOR SHARE',[c.applicationId])).rows[0];
+  if(m&&(m.state!=='done'||m.target_tag!==c.ownerKeyTag))throw new Error('Notification owner migration blocked or key mismatch');
+}
 import {randomBytes} from 'node:crypto';
 const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const id=v=>typeof v==='string'&&v.length>0&&v.length<=256&&!/[^\x21-\x7e]/.test(v);
@@ -11,6 +15,7 @@ export function createPostgresNotificationQueueStore(pool){
       if(!id(c.applicationId)||!hex(c.jobId)||!hex(c.idempotencyDigest)||(c.ownerDigest!==null&&c.ownerDigest!==undefined&&!hex(c.ownerDigest))||!channels.has(c.channel)||!kinds.has(c.kind)||!hex(c.rateKey)||
         !Number.isInteger(c.minIntervalMs)||c.minIntervalMs<0||c.minIntervalMs>60000||!Number.isInteger(c.maxAttempts)||c.maxAttempts<1||c.maxAttempts>10||!c.envelope)throw new TypeError('Invalid notification queue job');
       return tx(async db=>{
+        await ownerGuard(db,c);
         const now=await clock(db);
         const inserted=await db.query("INSERT INTO shared_notification_jobs(application_id,job_id,idempotency_digest,owner_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,attempts,max_attempts,available_at_ms,created_at_ms,updated_at_ms) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'queued',0,$10,$11,$11,$11) ON CONFLICT(application_id,idempotency_digest) DO NOTHING RETURNING job_id,status",
           [c.applicationId,c.jobId,c.idempotencyDigest,c.ownerDigest??null,c.channel,c.kind,c.rateKey,c.minIntervalMs,c.envelope,c.maxAttempts,now]);
@@ -23,6 +28,7 @@ export function createPostgresNotificationQueueStore(pool){
     async claim(c){
       if(!id(c.applicationId)||!Number.isInteger(c.leaseSeconds)||c.leaseSeconds<10||c.leaseSeconds>300)throw new TypeError('Invalid notification claim');
       return tx(async db=>{
+        await ownerGuard(db,c);
         const now=await clock(db);
         await db.query("UPDATE shared_notification_jobs SET status='failed',lease_token=NULL,lease_until_ms=NULL,last_error_code='lease_expired',updated_at_ms=$2 WHERE application_id=$1 AND status='processing' AND lease_until_ms<=$2 AND attempts>=max_attempts",[c.applicationId,now]);
         for(let scan=0;scan<25;scan++){
@@ -56,12 +62,16 @@ export function createPostgresNotificationQueueStore(pool){
         (c.beforeCreatedAtMs!==undefined&&(!Number.isSafeInteger(c.beforeCreatedAtMs)||c.beforeCreatedAtMs<0||!hex(c.beforeJobId))))throw new TypeError('Invalid notification history query');
       const args=[c.applicationId,c.ownerDigest];let before='';
       if(c.beforeCreatedAtMs!==undefined){args.push(c.beforeCreatedAtMs,c.beforeJobId);before=' AND (created_at_ms<$3 OR (created_at_ms=$3 AND job_id<$4))';}
-      const r=await pool.query(`SELECT job_id,channel,kind,status,attempts,max_attempts,last_error_code,created_at_ms,updated_at_ms,sent_at_ms FROM shared_notification_jobs WHERE application_id=$1 AND owner_digest=$2${before} ORDER BY created_at_ms DESC,job_id DESC LIMIT ${c.limit}`,args);
+      return tx(async db=>{
+      await ownerGuard(db,c);
+      const r=await db.query(`SELECT job_id,channel,kind,status,attempts,max_attempts,last_error_code,created_at_ms,updated_at_ms,sent_at_ms FROM shared_notification_jobs WHERE application_id=$1 AND owner_digest=$2${before} ORDER BY created_at_ms DESC,job_id DESC LIMIT ${c.limit}`,args);
       return r.rows;
+      });
     },
     async pruneHistory(c){
       if(!id(c.applicationId)||!Number.isSafeInteger(c.beforeMs)||c.beforeMs<=0||!Number.isInteger(c.limit)||c.limit<1||c.limit>5000)throw new TypeError('Invalid notification history retention request');
       return tx(async db=>{
+        await ownerGuard(db,c);
         const now=await clock(db);if(c.beforeMs>now)throw new TypeError('Notification history cutoff is in the future');
         const r=await db.query(`WITH doomed AS (
           SELECT job_id FROM shared_notification_jobs WHERE application_id=$1 AND status IN ('sent','failed') AND updated_at_ms<$2 AND NOT EXISTS (SELECT 1 FROM shared_notification_holds h WHERE h.application_id=shared_notification_jobs.application_id AND h.job_id=shared_notification_jobs.job_id)

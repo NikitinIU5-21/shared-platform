@@ -11,6 +11,7 @@ export function createPostgresNotificationOwnerRotationStore(pool){
     validate(c);const db=await pool.connect(),a=[c.applicationId];
     try{
       await db.query('BEGIN');
+      if((await db.query('SELECT 1 FROM shared_notification_owner_rotations WHERE application_id=$1 FOR UPDATE',a)).rowCount)throw new Error('Use persistent notification owner migration');
       const jobs=(await db.query('SELECT job_id,owner_digest,status FROM shared_notification_jobs WHERE application_id=$1 ORDER BY job_id LIMIT 5001 FOR UPDATE',a)).rows;
       const prefs=(await db.query('SELECT owner_digest,preference_key FROM shared_notification_preferences WHERE application_id=$1 ORDER BY owner_digest,preference_key LIMIT 5001 FOR UPDATE',a)).rows;
       if(jobs.length!==c.expectedJobs||prefs.length!==c.expectedPreferences)throw new Error('Notification owner rotation count mismatch');

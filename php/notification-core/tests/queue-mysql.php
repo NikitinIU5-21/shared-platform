@@ -10,6 +10,9 @@ require __DIR__.'/../src/PdoNotificationRotationStore.php';
 require __DIR__.'/../src/NotificationQueueStore.php';
 require __DIR__.'/../src/NotificationLookupInventoryStore.php';
 require __DIR__.'/../src/NotificationOwnerRotationStore.php';
+require __DIR__.'/../src/NotificationOwnerMigrationStore.php';
+require __DIR__.'/../src/NotificationOwnerMigration.php';
+require __DIR__.'/../src/PdoNotificationOwnerMigrationStore.php';
 require __DIR__.'/../src/NotificationOwnerRotation.php';
 require __DIR__.'/../src/PdoNotificationOwnerRotationStore.php';
 require __DIR__.'/../src/NotificationLookupInventory.php';
@@ -74,6 +77,7 @@ $historyColumn=$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHER
 if((int)$historyColumn===0)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/008_notification_history.sql'));
 $prefTable=$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_notification_preferences'")->fetchColumn();
 if((int)$prefTable===0)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/009_notification_preferences.sql'));
+if(!(int)$pdo->query("SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_notification_owner_rotations'")->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/023_notification_owner_rotation.sql')) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
 $holdTable=$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_notification_holds'")->fetchColumn();
 if(!(int)$holdTable)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/013_notification_holds.sql'));
 $app='queue-it-'.bin2hex(random_bytes(8));$key=str_repeat("\x33",32);$lookup=str_repeat("\x44",32);
@@ -374,3 +378,37 @@ $reverse=new \SharedPlatform\Notification\NotificationOwnerRotation($a,$newOwner
 mysqlQueueCheck($reverse->switchOwners($sw)===['movedJobs'=>1,'movedPreferences'=>2,'ownerlessJobs'=>1]);
 $s->execute([$a]);mysqlQueueCheck($s->fetchAll(PDO::FETCH_ASSOC)===$before&&$prefs->get('owner-b')['kind:reminder']);
 echo "MySQL notification HMAC inventory passed\n";
+
+$maintenance=false;$maintain=static function($c)use(&$maintenance){return $maintenance;};
+$ms=new \SharedPlatform\Notification\PdoNotificationOwnerMigrationStore($pdo);$authMigration=static fn($c)=>$c['context']==='worker';
+$migration=new \SharedPlatform\Notification\NotificationOwnerMigration($a,$ownerKey,$newOwner,$ms,$authMigration,$maintain);
+$op=['context'=>'worker','limit'=>1];
+$rejectOwner(static fn()=>$migration->begin('worker'),'maintenance barrier required');$maintenance=true;
+$rejectOwner(static fn()=>$migration->begin('guest'),'forbidden');
+mysqlQueueCheck($migration->begin('worker')['state']==='staging');
+$rejectOwner(static fn()=>$q->claim(),'migration blocked');
+$rejectOwner(static fn()=>$q->listHistory('owner-a'),'migration blocked');
+$rejectOwner(static fn()=>$prefs->get('owner-b'),'migration blocked');
+$rejectOwner(static fn()=>$prefs->set('owner-b','kind:reminder',false),'migration blocked');
+$rejectOwner(static fn()=>(new PdoAccountCleanupStore($pdo))->remaining(['applicationId'=>$a,'subjectId'=>'owner-a','requestId'=>str_repeat('f',64),'ownerDigest'=>$d($ownerKey,'notification-owner-v1',$a,'owner-a')]),'migration blocked');
+$rejectOwner(static fn()=>$rotation->switchOwners($sw),'persistent notification owner migration');
+$migration->stage(['context'=>'worker','ownerIds'=>['owner-a']]);
+$rejectOwner(static fn()=>$migration->seal('worker'),'Unknown notification owner');
+$migration->stage(['context'=>'worker','ownerIds'=>['owner-b']]);$migration->stage(['context'=>'worker','ownerIds'=>['owner-a']]);
+mysqlQueueCheck($migration->seal('worker')===['state'=>'running','jobs'=>2,'ownedJobs'=>1,'preferences'=>2,'movedJobs'=>0,'movedPreferences'=>0]);
+$rejectOwner(static fn()=>$migration->finish('worker'),'incomplete');
+mysqlQueueCheck($migration->runBatch($op)['batchMoved']===1);
+$resumed=new \SharedPlatform\Notification\NotificationOwnerMigration($a,$ownerKey,$newOwner,$ms,$authMigration,$maintain);
+$progress=$resumed->status('worker');mysqlQueueCheck($progress['movedJobs']+$progress['movedPreferences']===1);
+for($i=0;$i<5;$i++){if(!$resumed->runBatch($op)['hasMapping'])break;}
+mysqlQueueCheck($resumed->finish('worker')===['state'=>'done','jobs'=>2,'ownedJobs'=>1,'preferences'=>2,'movedJobs'=>1,'movedPreferences'=>2]);
+$rejectOwner(static fn()=>$q->listHistory('owner-a'),'key mismatch');
+$rejectOwner(static fn()=>$q->enqueue(['idempotencyKey'=>'obsolete','message'=>$message('same@example.test','Old')]),'key mismatch');
+$rejectOwner(static fn()=>$prefs->get('owner-b'),'key mismatch');
+mysqlQueueCheck(count($newQueue->listHistory('owner-a')['items'])===1&&$newPrefs->get('owner-b')['kind:reminder']);
+mysqlQueueCheck($newQueue->enqueue(['idempotencyKey'=>'event-1','ownerId'=>'owner-a','message'=>$message('same@example.test','One')])['jobId']===$first['jobId']);
+$s=$pdo->prepare('SELECT * FROM shared_notification_jobs WHERE application_id=? ORDER BY job_id');$s->execute([$a]);mysqlQueueCheck($s->fetchAll(PDO::FETCH_ASSOC)===$after);
+mysqlQueueCheck(count($foreign->listHistory('foreign')['items'])===1);
+$s=$pdo->prepare('SELECT count(*) FROM shared_notification_owner_rotation_map WHERE application_id=?');$s->execute([$a]);mysqlQueueCheck((int)$s->fetchColumn()===0);
+$rejectOwner(static fn()=>$resumed->begin('worker'),'campaign mismatch');
+echo "MySQL scalable notification owner migration passed\n";
