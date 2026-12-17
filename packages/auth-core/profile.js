@@ -62,7 +62,7 @@ export function createProfileService({store,applicationId,activeKeyId,getEncrypt
   }
   async function find(channel,value,verifiedOnly){
     const p=pair(channel,value);
-    return transition?store.findContactTransition({applicationId,channel,...p,verifiedOnly}):store.findContact(applicationId,channel,p.lookupDigest,verifiedOnly);
+    return transition?store.findContactTransition({applicationId,channel,...p,verifiedOnly}):store.findContact(applicationId,channel,p.lookupDigest,verifiedOnly,tag(sourceKey));
   }
   async function getProfile(subjectId){
     if(!id(subjectId))return null;
@@ -88,7 +88,7 @@ export function createProfileService({store,applicationId,activeKeyId,getEncrypt
       if(existing&&existing.subjectId!==subjectId)return {saved:false};
       const contactId=existing?.contactId??randomUUID(),now=Math.floor(Date.now()/1000);
       const envelope=seal({value:normalized},subjectId,contactId);
-      const ok=await store.putContact({applicationId,contactId,subjectId,channel,lookupDigest,...(transition?{lookupTransition:p}:{}),envelope,isPrimary,verifiedAt:existing?.verifiedAt??null,createdAt:existing?.createdAt??now,updatedAt:now});
+      const ok=await store.putContact({applicationId,contactId,subjectId,channel,lookupDigest,lookupKeyTag:tag(sourceKey),...(transition?{lookupTransition:p}:{}),envelope,isPrimary,verifiedAt:existing?.verifiedAt??null,createdAt:existing?.createdAt??now,updatedAt:now});
       return {saved:ok,contactId:ok?contactId:undefined};
     },
     async listContacts(subjectId){

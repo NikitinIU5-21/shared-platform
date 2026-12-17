@@ -175,17 +175,23 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
             return true;
         });
     }
-    private function legacyLookupLock(string $applicationId):void
+    private function legacyLookupLock(string $applicationId,?string $keyTag):void
     {
-        $mode=$this->run('SELECT active_index FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$applicationId])->fetchColumn();
-        if($mode!==false&&$mode!=='source')throw new \RuntimeException('Dual contact lookup required');
+        $m=$this->run('SELECT active_index,consolidation_state,target_tag FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$applicationId])->fetch(\PDO::FETCH_ASSOC);
+        if(($m['consolidation_state']??null)==='running')throw new \RuntimeException('Contact lookup maintenance active');
+        if(($m['consolidation_state']??null)==='done'){
+            if($keyTag!==$m['target_tag'])throw new \RuntimeException('Contact lookup key mismatch');
+            return;
+        }
+        if($m&&$m['active_index']!=='source')throw new \RuntimeException('Dual contact lookup required');
     }
     private function transitionLock(array $c):string
     {
         foreach(['sourceTag','targetTag','lookupDigest','targetDigest'] as $k)if(!is_string($c[$k]??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$c[$k]))throw new \InvalidArgumentException('Invalid contact lookup transition');
         if($c['sourceTag']===$c['targetTag'])throw new \InvalidArgumentException('Invalid contact lookup transition');
-        $m=$this->run('SELECT source_tag,target_tag,active_index FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$c['applicationId']])->fetch(\PDO::FETCH_ASSOC);
+        $m=$this->run('SELECT source_tag,target_tag,active_index,consolidation_state FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$c['applicationId']])->fetch(\PDO::FETCH_ASSOC);
         if(!$m||$m['source_tag']!==$c['sourceTag']||$m['target_tag']!==$c['targetTag'])throw new \RuntimeException('Contact lookup campaign mismatch');
+        if($m['consolidation_state']!=='none')throw new \RuntimeException('Contact lookup transition unavailable');
         if(!in_array($m['active_index'],['source','target'],true))throw new \RuntimeException('Invalid active contact index');
         return $m['active_index'];
     }
@@ -202,10 +208,10 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
             return self::contactRow($r);
         });
     }
-    public function findContact(string $applicationId,string $channel,string $lookupDigest,bool $verifiedOnly=false):?array
+    public function findContact(string $applicationId,string $channel,string $lookupDigest,bool $verifiedOnly=false,?string $lookupKeyTag=null):?array
     {
-        return $this->transaction(function()use($applicationId,$channel,$lookupDigest,$verifiedOnly):?array{
-        $this->legacyLookupLock($applicationId);
+        return $this->transaction(function()use($applicationId,$channel,$lookupDigest,$verifiedOnly,$lookupKeyTag):?array{
+        $this->legacyLookupLock($applicationId,$lookupKeyTag);
         $sql="SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a ON a.application_id=c.application_id AND a.subject_id=c.subject_id WHERE c.application_id=? AND c.channel=? AND c.lookup_digest=? AND a.status='active'";
         if($verifiedOnly)$sql.=" AND c.verified_at IS NOT NULL";
         $r=$this->run($sql,[$applicationId,$channel,$lookupDigest])->fetch(\PDO::FETCH_ASSOC);
@@ -223,7 +229,7 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
         try{return $this->transaction(function()use($record):bool{
             $t=$record['lookupTransition']??null;
             if($t!==null){if(($t['lookupDigest']??null)!==$record['lookupDigest'])throw new \RuntimeException('Invalid contact lookup transition');$this->transitionLock(['applicationId'=>$record['applicationId']]+$t);}
-            else $this->legacyLookupLock($record['applicationId']);
+            else $this->legacyLookupLock($record['applicationId'],$record['lookupKeyTag']??null);
             $a=$this->run("SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",[$record['applicationId'],$record['subjectId']])->fetch(\PDO::FETCH_ASSOC);
             if(($a['status']??null)!=='active')return false;
             $existing=$this->run("SELECT subject_id,channel,lookup_digest FROM shared_auth_contacts WHERE application_id=? AND contact_id=? FOR UPDATE",[$record['applicationId'],$record['contactId']])->fetch(\PDO::FETCH_ASSOC);

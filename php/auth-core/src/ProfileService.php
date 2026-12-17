@@ -101,7 +101,7 @@ final class ProfileService
     private function find(string $channel,string $value,bool $verifiedOnly):?array
     {
         $p=$this->pair($channel,$value);
-        return $this->transition===null?$this->store->findContact($this->applicationId,$channel,$p['lookupDigest'],$verifiedOnly):$this->store->findContactTransition($p+['applicationId'=>$this->applicationId,'channel'=>$channel,'verifiedOnly'=>$verifiedOnly]);
+        return $this->transition===null?$this->store->findContact($this->applicationId,$channel,$p['lookupDigest'],$verifiedOnly,hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey)):$this->store->findContactTransition($p+['applicationId'=>$this->applicationId,'channel'=>$channel,'verifiedOnly'=>$verifiedOnly]);
     }
     public function getProfile(string $subjectId):array
     {
@@ -125,7 +125,7 @@ final class ProfileService
         $contactId=$existing['contactId']??self::uuid();$now=time();
         $envelope=$this->seal(['value'=>$normalized],$subjectId,$contactId);
         $ok=$this->store->putContact(['applicationId'=>$this->applicationId,'contactId'=>$contactId,'subjectId'=>$subjectId,
-            'channel'=>$channel,'lookupDigest'=>$digest,'envelope'=>$envelope,'isPrimary'=>$primary,
+            'channel'=>$channel,'lookupDigest'=>$digest,'lookupKeyTag'=>hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey),'envelope'=>$envelope,'isPrimary'=>$primary,
             'verifiedAt'=>$existing['verifiedAt']??null,'createdAt'=>$existing['createdAt']??$now,'updatedAt'=>$now]+($this->transition===null?[]:['lookupTransition'=>$p]));
         return $ok?$contactId:null;
     }
