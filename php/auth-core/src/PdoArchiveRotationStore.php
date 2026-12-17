@@ -28,9 +28,15 @@ final class PdoArchiveRotationStore implements ArchiveRotationStore
         [$table,$column,$chunk]=self::fields($c);
         if($this->pdo->inTransaction())throw new \LogicException('Nested rotation transaction');
         $this->pdo->beginTransaction();try{
-            $select=$chunk?"SELECT p.subject_id,r.archive_id,r.chunk_index,r.envelope FROM $table r JOIN shared_stream_exports p ON p.application_id=r.application_id AND p.archive_id=r.archive_id WHERE r.application_id=? AND ".self::filter('r.envelope')." ORDER BY r.archive_id,r.chunk_index LIMIT 1 FOR UPDATE":"SELECT subject_id,archive_id,$column AS envelope FROM $table WHERE application_id=? AND ".self::filter($column)." ORDER BY archive_id LIMIT 1 FOR UPDATE";
-            $r=$this->run($select,[$c['applicationId'],$c['sourceKeyId']])->fetch(\PDO::FETCH_ASSOC);
-            if(!$r){$this->pdo->commit();return false;}
+            // Sort only identifiers; sorting multi-MiB JSON payloads can exhaust MySQL sort memory.
+            $select=$chunk?"SELECT archive_id,chunk_index FROM $table WHERE application_id=? AND ".self::filter($column)." ORDER BY archive_id,chunk_index LIMIT 1 FOR UPDATE":"SELECT archive_id FROM $table WHERE application_id=? AND ".self::filter($column)." ORDER BY archive_id LIMIT 1 FOR UPDATE";
+            $candidate=$this->run($select,[$c['applicationId'],$c['sourceKeyId']])->fetch(\PDO::FETCH_ASSOC);
+            if(!$candidate){$this->pdo->commit();return false;}
+            $a=[$c['applicationId'],$candidate['archive_id']];
+            if($chunk)$a[]=$candidate['chunk_index'];
+            $read=$chunk?"SELECT p.subject_id,r.archive_id,r.chunk_index,r.envelope FROM $table r JOIN shared_stream_exports p ON p.application_id=r.application_id AND p.archive_id=r.archive_id WHERE r.application_id=? AND r.archive_id=? AND r.chunk_index=? FOR UPDATE":"SELECT subject_id,archive_id,$column AS envelope FROM $table WHERE application_id=? AND archive_id=? FOR UPDATE";
+            $r=$this->run($read,$a)->fetch(\PDO::FETCH_ASSOC);
+            if(!$r)throw new \RuntimeException('Archive rotation row unavailable');
             $out=$transform(['subjectId'=>$r['subject_id'],'archiveId'=>$r['archive_id'],'index'=>$chunk?(int)$r['chunk_index']:null,'envelope'=>json_decode($r['envelope'],true,16,JSON_THROW_ON_ERROR)]);
             if(!is_array($out)||($out['keyId']??null)!==$c['targetKeyId'])throw new \RuntimeException('Invalid rotation target');
             $a=[json_encode($out,JSON_THROW_ON_ERROR),$c['applicationId'],$r['archive_id']];if($chunk)$a[]=$r['chunk_index'];
