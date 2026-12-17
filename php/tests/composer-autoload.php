@@ -31,6 +31,7 @@ $symbols=[
     ['class','SharedPlatform\\Backup\\BackupManifestCodec'],
     ['class','SharedPlatform\\Backup\\BackupProducer'],
     ['class','SharedPlatform\\Backup\\PdoBackupCatalog'],
+    ['class','SharedPlatform\\Backup\\BackupRecoveryPassport'],
     ['class','SharedPlatform\\Media\\MediaService'],
     ['interface','SharedPlatform\\Media\\MediaObjectStore'],
     ['interface','SharedPlatform\\Media\\MediaMetadataStore'],
