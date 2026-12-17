@@ -25,7 +25,9 @@
     "./owner-rotation": "./owner-rotation.js",
     "./postgres-owner-rotation-store": "./postgres-owner-rotation-store.js",
     "./owner-migration": "./owner-migration.js",
-    "./postgres-owner-migration-store": "./postgres-owner-migration-store.js"
+    "./postgres-owner-migration-store": "./postgres-owner-migration-store.js",
+    "./idempotency-rotation": "./idempotency-rotation.js",
+    "./postgres-idempotency-rotation-store": "./postgres-idempotency-rotation-store.js"
   },
   "engines": {
     "node": ">=22"

@@ -29,7 +29,8 @@
 - [x] notification HMAC domain separation (backward-compatible key overrides) and owner coverage inventory (Node/PHP, PostgreSQL/MySQL);
 - [x] notification owner HMAC maintenance cutover: complete trusted owner mapping, atomic history/preference migration and count checks for small datasets (Node/PHP, PostgreSQL/MySQL);
 - [x] resumable notification owner migration with staged mapping, bounded row transactions and updated queue/preferences/cleanup key fencing (Node/PHP, PostgreSQL/MySQL);
-- [ ] idempotency/rate retirement strategies, key retirement controls, application-specific secret-manager adapters and backup/restore drills;
+- [x] notification idempotency key transition: dual digest lookup, durable configuration fence, conservative retention/replay retirement gate (Node/PHP, PostgreSQL/MySQL);
+- [ ] rate retirement strategies, key retirement controls, application-specific secret-manager adapters and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
 - [x] PDO MySQL/PostgreSQL atomic rate-limit and append-only audit storage adapters;
