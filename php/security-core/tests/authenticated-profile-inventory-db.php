@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
-foreach(['Envelope','KeyProvider','PdoAuthenticatedProfileInventory'] as $name)require __DIR__.'/../src/'.$name.'.php';
+foreach(['Envelope','KeyProvider','PdoAuthenticatedProfileInventory','PdoPagedSqlInventory'] as $name)require __DIR__.'/../src/'.$name.'.php';
 use SharedPlatform\Security\Envelope;
 use SharedPlatform\Security\KeyProvider;
 use SharedPlatform\Security\PdoAuthenticatedProfileInventory;
+use SharedPlatform\Security\PdoPagedSqlInventory;
 function authInvCheck(bool $ok):void{if(!$ok)throw new RuntimeException('Authenticated inventory assertion failed');}
 foreach(['MYSQL','PG'] as $prefix){
     $dsn=getenv('TEST_'.$prefix.'_DSN');if(!$dsn)throw new RuntimeException('Database DSN required');
@@ -19,6 +20,11 @@ foreach(['MYSQL','PG'] as $prefix){
             $account->execute([$a,$s]);$profile->execute([$a,$s,$seal($a,$owner,'profile',$k)]);
         }
         $pdo->prepare("INSERT INTO shared_auth_contacts(application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,created_at,updated_at) VALUES(?,?,'a','email',?,?,0,0)")->execute([$app,$contact,str_repeat('a',64),$seal($app,'a',$contact,'old')]);
+        $paged=new PdoPagedSqlInventory($pdo,new KeyProvider('new',fn($id)=>$keys[$id]??null),fn($s)=>$s['applicationId']===$app,function()use(&$maintain){return $maintain;});
+        $after=null;$total=0;$unknown=0;
+        for($i=0;$i<4;$i++){$p=$paged->page($app,'old','profiles',$after,1);$total+=$p['counts']['total'];$unknown+=$p['counts']['unknown'];$after=$p['nextAfter'];if($p['done'])break;}
+        authInvCheck($total===3&&$unknown===1&&$after===null);
+        authInvCheck($paged->page($app,'old','contacts')['counts']['matches']===1);
         $expected=['coverage'=>'partial','complete'=>false,'counts'=>[['source'=>'profiles','total'=>3,'verified'=>2,'matches'=>1,'unknown'=>1],['source'=>'contacts','total'=>1,'verified'=>1,'matches'=>1,'unknown'=>0]],'retirementAuthorized'=>false];
         authInvCheck($inv->inspect($app,'old')===$expected);
         authInvCheck($inv->inspect($app,'old',null,2)===['coverage'=>'partial','complete'=>false,'reason'=>'limit_exceeded','retirementAuthorized'=>false]);
