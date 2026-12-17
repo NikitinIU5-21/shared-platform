@@ -38,6 +38,7 @@
 - [x] keyset-paged metadata and streaming filesystem summary for large media stores (Node/PHP; host-owned checkpoints and continuous fence);
 - [x] durable media inventory checkpoint campaign with atomic revision CAS, scope/fence pinning and resumable metadata pages (Node/PHP, PostgreSQL/MySQL); host supplies continuous maintenance fence;
 - [x] durable key lifecycle metadata registry: staged, active, decrypt-only, retirement-pending and cancellation (Node/PHP, PostgreSQL/MySQL; CAS, advisory preflight, host maintenance fence; no runtime/secret mutation);
+- [x] opt-in registry-bound synchronous key provider with revision-pinned allowlist and mandatory host generation guard (Node/PHP; no automatic runtime rollout);
 - [ ] authenticated inventory of all dependencies and durable retirement controls, application-specific secret-manager adapters and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
