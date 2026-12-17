@@ -1,3 +1,7 @@
+async function ownerGuard(db,c){
+  const m=(await db.query('SELECT state,target_tag FROM shared_notification_owner_rotations WHERE application_id=$1 FOR SHARE',[c.applicationId])).rows[0];
+  if(m&&(m.state!=='done'||m.target_tag!==c.ownerKeyTag))throw new Error('Notification owner migration blocked or key mismatch');
+}
 const id=v=>typeof v==='string'&&v.length>=1&&v.length<=256&&!/[^\x21-\x7e]/.test(v);
 const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const oid=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
@@ -7,6 +11,7 @@ export function createPostgresAccountCleanupStore(pool){
     if(!c||!id(c.applicationId)||!id(c.subjectId)||!hex(c.requestId)||!hex(c.ownerDigest))throw new TypeError('Invalid cleanup scope');
     const db=await pool.connect();try{
       await db.query('BEGIN');
+      await ownerGuard(db,c);
       const a=[c.applicationId,c.subjectId];
       const account=(await db.query('SELECT status FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2 FOR UPDATE',a)).rows[0];
       const req=(await db.query('SELECT request_id FROM shared_auth_deletion_requests WHERE application_id=$1 AND subject_id=$2',a)).rows[0];

@@ -23,7 +23,9 @@
     "./lookup-inventory": "./lookup-inventory.js",
     "./postgres-lookup-inventory-store": "./postgres-lookup-inventory-store.js",
     "./owner-rotation": "./owner-rotation.js",
-    "./postgres-owner-rotation-store": "./postgres-owner-rotation-store.js"
+    "./postgres-owner-rotation-store": "./postgres-owner-rotation-store.js",
+    "./owner-migration": "./owner-migration.js",
+    "./postgres-owner-migration-store": "./postgres-owner-migration-store.js"
   },
   "engines": {
     "node": ">=22"

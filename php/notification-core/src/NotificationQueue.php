@@ -78,6 +78,7 @@ final class NotificationQueue
         };
         return hash_hmac('sha256',implode("\0",$parts),$key);
     }
+    private function ownerTag():string{return hash_hmac('sha256',"notification-owner-key-v1\0".$this->applicationId,$this->ownerLookupKey??$this->lookupKey);}
     public function enqueue(array $input):array
     {
         $idempotency=$input['idempotencyKey']??null;$ownerId=$input['ownerId']??null;
@@ -87,7 +88,7 @@ final class NotificationQueue
         if(!isset($this->scopes[$channel]))throw new \InvalidArgumentException('Notification channel is not configured');
         $jobId=bin2hex(random_bytes(32));
         $envelope=Envelope::encrypt(json_encode($message,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),$this->key($this->activeKeyId),$this->activeKeyId,$this->context($jobId));
-        return $this->store->enqueue(['applicationId'=>$this->applicationId,'jobId'=>$jobId,
+        return $this->store->enqueue(['applicationId'=>$this->applicationId,'ownerKeyTag'=>$this->ownerTag(),'jobId'=>$jobId,
             'idempotencyDigest'=>$this->digest(['notification-idempotency-v1',$this->applicationId,$idempotency]),
             'ownerDigest'=>$ownerId===null?null:$this->digest(['notification-owner-v1',$this->applicationId,$ownerId]),
             'channel'=>$channel,'kind'=>$message['kind'],
@@ -97,7 +98,7 @@ final class NotificationQueue
     public function claim(int $leaseSeconds=60):?array
     {
         if($leaseSeconds<10||$leaseSeconds>300)throw new \InvalidArgumentException('Invalid notification lease');
-        $row=$this->store->claim(['applicationId'=>$this->applicationId,'leaseSeconds'=>$leaseSeconds]);
+        $row=$this->store->claim(['applicationId'=>$this->applicationId,'ownerKeyTag'=>$this->ownerTag(),'leaseSeconds'=>$leaseSeconds]);
         if($row===null)return null;
         try{
             $envelope=$row['envelope'];
@@ -129,7 +130,7 @@ final class NotificationQueue
     {
         if(!self::ascii($ownerId)||$limit<1||$limit>100)throw new \InvalidArgumentException('Invalid notification history query');
         $before=self::decodeHistoryCursor($cursor);
-        $rows=$this->store->listHistory(['applicationId'=>$this->applicationId,
+        $rows=$this->store->listHistory(['applicationId'=>$this->applicationId,'ownerKeyTag'=>$this->ownerTag(),
             'ownerDigest'=>$this->digest(['notification-owner-v1',$this->applicationId,$ownerId]),
             'limit'=>$limit+1]+($before??[]));
         $hasMore=count($rows)>$limit;$items=[];
@@ -144,6 +145,6 @@ final class NotificationQueue
     public function pruneHistory(int $beforeMs,int $limit=500):int
     {
         if($beforeMs<=0||$limit<1||$limit>5000)throw new \InvalidArgumentException('Invalid notification history retention request');
-        return $this->store->pruneHistory(['applicationId'=>$this->applicationId,'beforeMs'=>$beforeMs,'limit'=>$limit]);
+        return $this->store->pruneHistory(['applicationId'=>$this->applicationId,'ownerKeyTag'=>$this->ownerTag(),'beforeMs'=>$beforeMs,'limit'=>$limit]);
     }
 }

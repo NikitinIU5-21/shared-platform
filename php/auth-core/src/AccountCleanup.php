@@ -16,7 +16,7 @@ final class AccountCleanup
         $auth=$target+['action'=>$action,'context'=>$input['context']??null];
         if(($this->authorize)($auth)!==true)throw new \RuntimeException('Account cleanup forbidden');
         if(($this->canClean)($auth)!==true)return null;
-        return $target+['ownerDigest'=>hash_hmac('sha256',implode("\0",['notification-owner-v1',$this->applicationId,$input['subjectId']]),$this->lookupKey)];
+        return $target+['ownerKeyTag'=>hash_hmac('sha256',"notification-owner-key-v1\0".$this->applicationId,$this->lookupKey),'ownerDigest'=>hash_hmac('sha256',implode("\0",['notification-owner-v1',$this->applicationId,$input['subjectId']]),$this->lookupKey)];
     }
     private static function empty(array $r):bool{return ($r['jobs']??null)===0&&($r['preferences']??null)===0&&($r['media']??null)===0;}
     public function runBatch(array $input):array

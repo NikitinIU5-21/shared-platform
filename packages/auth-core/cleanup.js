@@ -9,7 +9,7 @@ export function createAccountCleanup({applicationId,lookupKey,store,objectStore,
     const target={applicationId,subjectId:input.subjectId,requestId:input.requestId};
     if(await authorize({...target,action,context:input.context})!==true)throw new Error('Account cleanup forbidden');
     if(await canClean({...target,action,context:input.context})!==true)return null;
-    return Object.freeze({...target,ownerDigest:createHmac('sha256',lookupKey).update(['notification-owner-v1',applicationId,input.subjectId].join('\0')).digest('hex')});
+    return Object.freeze({...target,ownerKeyTag:createHmac('sha256',lookupKey).update(['notification-owner-key-v1',applicationId].join('\0')).digest('hex'),ownerDigest:createHmac('sha256',lookupKey).update(['notification-owner-v1',applicationId,input.subjectId].join('\0')).digest('hex')});
   }
   const empty=r=>r!==null&&r.jobs===0&&r.preferences===0&&r.media===0;
   return {

@@ -16,6 +16,7 @@ final class PdoNotificationOwnerRotationStore implements NotificationOwnerRotati
         }
         if($this->pdo->inTransaction())throw new \LogicException('Nested owner rotation transaction');
         $this->pdo->beginTransaction();try{
+            if($this->run('SELECT 1 FROM shared_notification_owner_rotations WHERE application_id=? FOR UPDATE',[$app])->fetchColumn()!==false)throw new \RuntimeException('Use persistent notification owner migration');
             $jobs=$this->run('SELECT job_id,owner_digest,status FROM shared_notification_jobs WHERE application_id=? ORDER BY job_id LIMIT 5001 FOR UPDATE',[$app])->fetchAll(\PDO::FETCH_ASSOC);
             $prefs=$this->run('SELECT owner_digest,preference_key FROM shared_notification_preferences WHERE application_id=? ORDER BY owner_digest,preference_key LIMIT 5001 FOR UPDATE',[$app])->fetchAll(\PDO::FETCH_ASSOC);
             if(count($jobs)!==$c['expectedJobs']||count($prefs)!==$c['expectedPreferences'])throw new \RuntimeException('Notification owner rotation count mismatch');

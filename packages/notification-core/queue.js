@@ -35,6 +35,7 @@ export function createNotificationQueue({store,applicationId,activeKeyId,getEncr
     !Number.isInteger(maxAttempts)||maxAttempts<1||maxAttempts>10)throw new TypeError('Invalid notification queue configuration');
   if(![ownerLookupKey,idempotencyLookupKey,rateLookupKey].every(k=>Buffer.isBuffer(k)&&k.length===32))throw new TypeError('Invalid notification domain key');
   const ownerKey=Buffer.from(ownerLookupKey),idemKey=Buffer.from(idempotencyLookupKey),rateKeyMaterial=Buffer.from(rateLookupKey);
+  const ownerKeyTag=digest(ownerKey,['notification-owner-key-v1',applicationId]);
   const scopes={},intervals={};
   for(const channel of channels){
     if(providerScopes[channel]!==undefined){if(!ascii(providerScopes[channel]))throw new TypeError('Invalid notification provider scope');scopes[channel]=providerScopes[channel];}
@@ -54,11 +55,11 @@ export function createNotificationQueue({store,applicationId,activeKeyId,getEncr
     const idempotencyDigest=digest(idemKey,['notification-idempotency-v1',applicationId,idempotencyKey]);
     const ownerDigest=ownerId==null?null:digest(ownerKey,['notification-owner-v1',applicationId,ownerId]);
     const rateKey=digest(rateKeyMaterial,['notification-rate-v1',applicationId,providerScope,clean.channel,clean.destination]);
-    return store.enqueue({applicationId,jobId,idempotencyDigest,ownerDigest,channel:clean.channel,kind:clean.kind,rateKey,minIntervalMs:intervals[clean.channel],envelope,maxAttempts});
+    return store.enqueue({applicationId,ownerKeyTag,jobId,idempotencyDigest,ownerDigest,channel:clean.channel,kind:clean.kind,rateKey,minIntervalMs:intervals[clean.channel],envelope,maxAttempts});
   }
   async function claim({leaseSeconds=60}={}){
     if(!Number.isInteger(leaseSeconds)||leaseSeconds<10||leaseSeconds>300)throw new TypeError('Invalid notification lease');
-    const row=await store.claim({applicationId,leaseSeconds});if(!row)return null;
+    const row=await store.claim({applicationId,ownerKeyTag,leaseSeconds});if(!row)return null;
     try{
       const payload=JSON.parse(decryptBytes(row.envelope,{key:keyFor(row.envelope.keyId),keyId:row.envelope.keyId,context:context(row.jobId)}).toString('utf8'));
       return {applicationId,ownerDigest:row.ownerDigest??null,jobId:row.jobId,leaseToken:row.leaseToken,attempts:row.attempts,message:validateMessage(payload)};
@@ -76,7 +77,7 @@ export function createNotificationQueue({store,applicationId,activeKeyId,getEncr
   async function listHistory({ownerId,limit=20,cursor}={}){
     if(!ascii(ownerId)||!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Invalid notification history query');
     const before=decodeHistoryCursor(cursor);
-    const rows=await store.listHistory({applicationId,ownerDigest:digest(ownerKey,['notification-owner-v1',applicationId,ownerId]),limit:limit+1,...(before||{})});
+    const rows=await store.listHistory({applicationId,ownerKeyTag,ownerDigest:digest(ownerKey,['notification-owner-v1',applicationId,ownerId]),limit:limit+1,...(before||{})});
     const hasMore=rows.length>limit;
     const items=rows.slice(0,limit).map(r=>({
       jobId:r.job_id,channel:r.channel,kind:r.kind,status:r.status,
@@ -89,7 +90,7 @@ export function createNotificationQueue({store,applicationId,activeKeyId,getEncr
   }
   async function pruneHistory({beforeMs,limit=500}={}){
     if(!Number.isSafeInteger(beforeMs)||beforeMs<=0||!Number.isInteger(limit)||limit<1||limit>5000)throw new TypeError('Invalid notification history retention request');
-    return store.pruneHistory({applicationId,beforeMs,limit});
+    return store.pruneHistory({applicationId,ownerKeyTag,beforeMs,limit});
   }
   return {enqueue,claim,acknowledge,retry,fail,listHistory,pruneHistory};
 }

@@ -28,7 +28,8 @@
 - [x] bot lookup HMAC maintenance rotation: bounded durable cursor, authenticated bindings/claimed attempts and runtime key guard (Node/PHP, PostgreSQL/MySQL);
 - [x] notification HMAC domain separation (backward-compatible key overrides) and owner coverage inventory (Node/PHP, PostgreSQL/MySQL);
 - [x] notification owner HMAC maintenance cutover: complete trusted owner mapping, atomic history/preference migration and count checks for small datasets (Node/PHP, PostgreSQL/MySQL);
-- [ ] scalable notification owner migration and runtime key fencing, idempotency/rate retirement strategies, key retirement controls, application-specific secret-manager adapters and backup/restore drills;
+- [x] resumable notification owner migration with staged mapping, bounded row transactions and updated queue/preferences/cleanup key fencing (Node/PHP, PostgreSQL/MySQL);
+- [ ] idempotency/rate retirement strategies, key retirement controls, application-specific secret-manager adapters and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
 - [x] PDO MySQL/PostgreSQL atomic rate-limit and append-only audit storage adapters;
