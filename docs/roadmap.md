@@ -40,6 +40,7 @@
 - [x] durable key lifecycle metadata registry: staged, active, decrypt-only, retirement-pending and cancellation (Node/PHP, PostgreSQL/MySQL; CAS, advisory preflight, host maintenance fence; no runtime/secret mutation);
 - [x] opt-in registry-bound synchronous key provider with revision-pinned allowlist and mandatory host generation guard (Node/PHP; no automatic runtime rollout);
 - [x] opt-in scoped local file secret resolver for offline-provisioned 32-byte keys (Node/PHP, private read-only runtime mount; no provisioning or mutation);
+- [x] offline local key provisioning CLI: cryptographic random generation, no-replace publication, private permissions and filesystem durability (Node CLI; interoperable with Node/PHP file resolvers);
 - [ ] authenticated inventory of all dependencies and durable retirement controls, application-specific secret-manager adapters and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
