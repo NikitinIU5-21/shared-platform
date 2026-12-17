@@ -17,6 +17,13 @@ require __DIR__.'/../../auth-core/src/PdoAccountLifecycleStore.php';
 require __DIR__.'/../../auth-core/src/RetentionStore.php';
 require __DIR__.'/../../auth-core/src/RetentionRunner.php';
 require __DIR__.'/../../auth-core/src/PdoRetentionStore.php';
+require __DIR__.'/../../security-core/src/KeyProvider.php';
+require __DIR__.'/../../auth-core/src/ExportArchiveStore.php';
+require __DIR__.'/../../auth-core/src/ExportArchive.php';
+require __DIR__.'/../../auth-core/src/PdoExportArchiveStore.php';
+use SharedPlatform\Security\KeyProvider;
+use SharedPlatform\Auth\ExportArchive;
+use SharedPlatform\Auth\PdoExportArchiveStore;
 use SharedPlatform\Auth\RetentionRunner;
 use SharedPlatform\Auth\PdoRetentionStore;
 require __DIR__.'/../../auth-core/src/AccountCleanupStore.php';
@@ -138,7 +145,27 @@ foreach($mediaRows as [$a,$o,$i]){
 $allowed=false;$auth=static fn($c)=>$c['context']==='worker';
 $cleanup=new AccountCleanup($ca,$lookup,new PdoAccountCleanupStore($pdo),$objects,$auth,static function($c)use(&$allowed):bool{return $allowed;});
 $lifecycle=new AccountLifecycle($ca,new PdoAccountLifecycleStore($pdo),$auth,static fn($c)=>$cleanup->canErase($c));
-$req=$lifecycle->beginDeletion($owner,'worker');$input=['subjectId'=>$owner,'requestId'=>$req['requestId'],'context'=>'worker','limit'=>1];
+$s=$pdo->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?');$s->execute(['shared_export_archives']);
+if(!(int)$s->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/011_export_archives.sql'));
+$archiveStore=new PdoExportArchiveStore($pdo);$keyProvider=new KeyProvider('k1',static fn($id)=>$key);
+$archive=new ExportArchive($ca,$archiveStore,$keyProvider,static fn($c)=>$c['context']==='worker',[
+    'auth'=>static fn($c)=>[ExportArchive::jsonEntry('profile.json',['name'=>'Synthetic export secret'])],
+    'media'=>ExportArchive::ownedMedia($archiveStore,static function($actor,$objectId)use($owner,$ids){
+        mysqlQueueCheck($actor===$owner&&in_array($objectId,$ids,true));return ['objectId'=>$objectId,'mimeType'=>'image/png','bytes'=>'x'];
+    })
+]);
+$denied=false;try{$archive->create($owner,'guest');}catch(RuntimeException $e){$denied=str_contains($e->getMessage(),'forbidden');}mysqlQueueCheck($denied);
+$ar1=$archive->create($owner,'worker');$ar2=$archive->create($owner,'worker');
+$downloaded=$archive->download($owner,$ar1['archiveId'],'worker');
+mysqlQueueCheck(strlen($downloaded['bytes'])===$ar1['sizeBytes']&&str_contains($downloaded['bytes'],'Synthetic export secret'));
+mysqlQueueCheck(str_contains($downloaded['bytes'],'media/'.$ids[0].'.png')&&!str_contains($downloaded['bytes'],$otherId));
+mysqlQueueCheck($archive->download($otherOwner,$ar1['archiveId'],'worker')===null);
+$s=$pdo->prepare('SELECT envelope FROM shared_export_archives WHERE application_id=? AND archive_id=?');$s->execute([$ca,$ar1['archiveId']]);mysqlQueueCheck(!str_contains($s->fetchColumn(),'Synthetic export secret'));
+$pdo->prepare('UPDATE shared_export_archives SET created_at=1,expires_at=61 WHERE application_id=? AND archive_id=?')->execute([$ca,$ar1['archiveId']]);
+mysqlQueueCheck($archive->download($owner,$ar1['archiveId'],'worker')===null&&$archive->prune('worker',1)===1);
+$req=$lifecycle->beginDeletion($owner,'worker');
+mysqlQueueCheck($archive->download($owner,$ar2['archiveId'],'worker')===null);
+$blocked=false;try{$archive->create($owner,'worker');}catch(RuntimeException $e){$blocked=str_contains($e->getMessage(),'account unavailable');}mysqlQueueCheck($blocked);$input=['subjectId'=>$owner,'requestId'=>$req['requestId'],'context'=>'worker','limit'=>1];
 mysqlQueueCheck($cleanup->runBatch($input)['reason']==='policy_or_barrier_pending');
 $allowed=true;
 $stale=false;try{$cleanup->runBatch(array_replace($input,['requestId'=>str_repeat('0',64)]));}catch(RuntimeException $e){$stale=str_contains($e->getMessage(),'Stale');}mysqlQueueCheck($stale);
@@ -155,6 +182,7 @@ mysqlQueueCheck(count($cq->listHistory($otherOwner)['items'])===1&&count($oq->li
 mysqlQueueCheck($prefFor($ca)->get($otherOwner)['channel:email']&&$prefFor($cb)->get($owner)['channel:email']);
 mysqlQueueCheck(count($objects->bytes)===2&&isset($objects->bytes[$ca.':'.$otherId],$objects->bytes[$cb.':'.$ids[0]]));
 mysqlQueueCheck($lifecycle->finalizeDeletion($owner,$req['requestId'],'worker')['erased']);
+$s=$pdo->prepare('SELECT COUNT(*) FROM shared_export_archives WHERE application_id=? AND archive_id=?');$s->execute([$ca,$ar2['archiveId']]);mysqlQueueCheck((int)$s->fetchColumn()===0);
 $terminal=$enq($oq,'old-terminal',$owner);
 $pdo->prepare("UPDATE shared_notification_jobs SET status='sent',sent_at_ms=1,updated_at_ms=1 WHERE application_id=? AND job_id=?")->execute([$cb,$terminal['jobId']]);
 $pdo->prepare("UPDATE shared_notification_jobs SET updated_at_ms=1 WHERE application_id=? AND status='queued'")->execute([$cb]);

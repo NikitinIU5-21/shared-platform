@@ -29,7 +29,9 @@
     "./postgres-cleanup-store": "./postgres-cleanup-store.js",
     "./personal-export": "./personal-export.js",
     "./retention": "./retention.js",
-    "./postgres-retention-store": "./postgres-retention-store.js"
+    "./postgres-retention-store": "./postgres-retention-store.js",
+    "./export-archive": "./export-archive.js",
+    "./postgres-export-store": "./postgres-export-store.js"
   },
   "engines": {
     "node": ">=22"

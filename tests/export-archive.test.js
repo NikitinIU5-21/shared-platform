@@ -1,0 +1,24 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {createExportArchive,jsonExportEntry} from '@nikitiniu5-21/auth-core/export-archive';
+import {createKeyProvider} from '@nikitiniu5-21/security-core/key-provider';
+test('archive standard TAR, ciphertext, scoped access and strict limits',async()=>{
+  let saved=null;
+  const store={create:async c=>{saved=c;return {archiveId:c.archiveId,sizeBytes:c.sizeBytes,expiresAt:1000};},read:async c=>saved?.applicationId===c.applicationId&&saved.subjectId===c.subjectId&&saved.archiveId===c.archiveId?{...saved,expiresAt:1000}:null,prune:async()=>1};
+  const keyProvider=createKeyProvider({activeKeyId:'k1',resolveKey:()=>Buffer.alloc(32,7)});
+  const base={applicationId:'app',store,keyProvider,authorize:c=>c.context==='trusted',providers:{auth:async()=>[jsonExportEntry('profile.json',{name:'private-name'})]}};
+  const svc=createExportArchive(base);
+  await assert.rejects(svc.create({subjectId:null,context:'trusted'}),/Invalid export subject/);
+  const a=await svc.create({subjectId:'owner',context:'trusted'});
+  assert.ok(!JSON.stringify(saved.envelope).includes('private-name'));
+  const d=await svc.download({subjectId:'owner',archiveId:a.archiveId,context:'trusted'});
+  const tar=spawnSync('tar',['-tf','-'],{input:d.bytes,encoding:'utf8'});
+  assert.equal(tar.status,0,tar.stderr);assert.deepEqual(tar.stdout.trim().split('\n'),['manifest.json','auth/profile.json']);
+  const data=spawnSync('tar',['-xOf','-','auth/profile.json'],{input:d.bytes,encoding:'utf8'});
+  assert.equal(data.status,0);assert.equal(JSON.parse(data.stdout).name,'private-name');
+  assert.equal(await svc.download({subjectId:'other',archiveId:a.archiveId,context:'trusted'}),null);
+  await assert.rejects(svc.download({subjectId:'owner',archiveId:a.archiveId,context:'guest'}),/forbidden/);
+  for(const name of ['../secret','/absolute','bad\\path'])await assert.rejects(createExportArchive({...base,providers:{app:async()=>[{name,bytes:Buffer.from('x')}]}}).create({subjectId:'owner',context:'trusted'}),/Invalid export entry/);
+  await assert.rejects(createExportArchive({...base,maxBytes:4096,providers:{app:async()=>[{name:'large.bin',bytes:Buffer.alloc(4096)}]}}).create({subjectId:'owner',context:'trusted'}),/size limit/);
+});
