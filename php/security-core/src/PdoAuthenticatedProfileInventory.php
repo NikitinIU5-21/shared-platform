@@ -16,7 +16,7 @@ final class PdoAuthenticatedProfileInventory
         $gate=function()use($scope){if(($this->authorize)($scope)!==true||($this->canMaintain)($scope)!==true)throw new \RuntimeException('Authenticated inventory denied');};
         $gate();$counts=[];
         foreach([['profiles','shared_auth_profiles','profile_envelope','subject_id',"'profile'"],['contacts','shared_auth_contacts','contact_envelope','contact_id','contact_id']] as [$source,$table,$col,$pk,$obj]){
-            $expr=$this->driver==='pgsql'?"octet_length($col::text)":"OCTET_LENGTH(CAST($col AS CHAR))";
+            $expr=$this->driver==='pgsql'?"octet_length({$col}::text)":"OCTET_LENGTH(CAST($col AS CHAR))";
             $sql="SELECT subject_id,$obj AS object_id,CASE WHEN $expr<=65536 THEN $col ELSE NULL END AS envelope FROM $table WHERE application_id=? ORDER BY $pk LIMIT ?";
             $s=$this->pdo->prepare($sql);$s->bindValue(1,$applicationId,\PDO::PARAM_STR);$s->bindValue(2,$limit+1,\PDO::PARAM_INT);$s->execute();$rows=$s->fetchAll(\PDO::FETCH_ASSOC);
             if(count($rows)>$limit)return ['coverage'=>'partial','complete'=>false,'reason'=>'limit_exceeded','retirementAuthorized'=>false];
