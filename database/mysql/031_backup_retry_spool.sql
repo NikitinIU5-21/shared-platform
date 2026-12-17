@@ -1,0 +1,20 @@
+CREATE TABLE shared_backup_retry_spool (
+ job_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+ application_id VARBINARY(256) NOT NULL,
+ environment VARBINARY(128) NOT NULL,
+ backup_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ target VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ stream_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ chunk_index BIGINT UNSIGNED NOT NULL CHECK(chunk_index<=4294967295),
+ object_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ key_id VARBINARY(128) NOT NULL,
+ size INT NOT NULL CHECK(size BETWEEN 35 AND 4194304),
+ ciphertext MEDIUMBLOB NOT NULL CHECK(OCTET_LENGTH(ciphertext)=size),
+ state VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','leased','verified')),
+ attempts INT NOT NULL DEFAULT 0 CHECK(attempts>=0),
+ next_attempt_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ lease_token VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+ lease_until TIMESTAMP(6) NULL,
+ CHECK((state='leased' AND lease_token IS NOT NULL AND lease_until IS NOT NULL) OR (state<>'leased' AND lease_token IS NULL AND lease_until IS NULL)),
+ INDEX shared_backup_retry_due_idx(application_id,environment,backup_id,target,state,next_attempt_at,job_id)
+) ENGINE=InnoDB;
