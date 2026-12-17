@@ -10,6 +10,7 @@
     "./legal-holds": "./legal-holds.js",
     "./postgres-hold-store": "./postgres-hold-store.js",
     "./rotation": "./rotation.js",
+    "./integrity": "./integrity.js",
     "./postgres-rotation-store": "./postgres-rotation-store.js"
   },
   "engines": {
