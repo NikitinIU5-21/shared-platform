@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {createExportArchive,createOwnedMediaExport,jsonExportEntry} from '../packages/auth-core/export-archive.js';
+import {createPostgresExportStore} from '../packages/auth-core/postgres-export-store.js';
+import {createKeyProvider} from '../packages/security-core/key-provider.js';
 import {createRetentionRunner} from '../packages/auth-core/retention.js';
 import {createPostgresRetentionStore} from '../packages/auth-core/postgres-retention-store.js';
 import {createAccountCleanup} from '../packages/auth-core/cleanup.js';
@@ -117,7 +120,25 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     const bytes=new Set(mediaRows.map(([a,o,i])=>a+':'+i));let failObject=true,allowed=false;
     const cleanup=createAccountCleanup({applicationId:ca,lookupKey:lookup,store:createPostgresAccountCleanupStore(pool),authorize:c=>c.context==='worker',canClean:()=>allowed,objectStore:{delete:async({applicationId,objectId})=>{if(failObject)throw Error('offline');bytes.delete(applicationId+':'+objectId);return true;}}});
     const lifecycle=createAccountLifecycle({applicationId:ca,store:createPostgresAccountLifecycleStore(pool),authorize:c=>c.context==='worker',canErase:cleanup.canErase});
+    if(!(await pool.query("SELECT to_regclass('public.shared_export_archives') AS t")).rows[0].t)
+      await pool.query(await readFile(new URL('../database/postgresql/011_export_archives.sql',import.meta.url),'utf8'));
+    const archiveStore=createPostgresExportStore(pool),keyProvider=createKeyProvider({activeKeyId:'k1',resolveKey:()=>key});
+    const archive=createExportArchive({applicationId:ca,store:archiveStore,keyProvider,authorize:c=>c.context==='worker',
+      providers:{auth:async()=>[jsonExportEntry('profile.json',{name:'Synthetic export secret'})],media:createOwnedMediaExport({store:archiveStore,mediaService:{get:async({actorId,objectId})=>{assert.equal(actorId,owner);assert.ok(ids.includes(objectId));return {objectId,mimeType:'image/png',bytes:Buffer.from('x')};}}})}});
+    const arInput={subjectId:owner,context:'worker'};
+    await assert.rejects(archive.create({...arInput,context:'guest'}),/forbidden/);
+    const ar1=await archive.create(arInput), ar2=await archive.create(arInput);
+    const downloaded=await archive.download({...arInput,archiveId:ar1.archiveId});
+    assert.equal(downloaded.bytes.length,ar1.sizeBytes);assert.ok(downloaded.bytes.includes(Buffer.from('Synthetic export secret')));
+    assert.ok(downloaded.bytes.includes(Buffer.from('media/'+ids[0]+'.png')));assert.ok(!downloaded.bytes.includes(Buffer.from(otherId)));
+    assert.equal(await archive.download({...arInput,subjectId:otherOwner,archiveId:ar1.archiveId}),null);
+    const storedArchive=(await pool.query('SELECT envelope FROM shared_export_archives WHERE application_id=$1 AND archive_id=$2',[ca,ar1.archiveId])).rows[0];
+    assert.ok(!JSON.stringify(storedArchive).includes('Synthetic export secret'));
+    await pool.query('UPDATE shared_export_archives SET created_at=1,expires_at=61 WHERE application_id=$1 AND archive_id=$2',[ca,ar1.archiveId]);
+    assert.equal(await archive.download({...arInput,archiveId:ar1.archiveId}),null);assert.equal(await archive.prune({context:'worker',limit:1}),1);
     const req=await lifecycle.beginDeletion({subjectId:owner,context:'worker'});
+    assert.equal(await archive.download({...arInput,archiveId:ar2.archiveId}),null);
+    await assert.rejects(archive.create(arInput),/account unavailable/);
     const input={subjectId:owner,requestId:req.requestId,context:'worker',limit:1};
     assert.equal((await cleanup.runBatch(input)).reason,'policy_or_barrier_pending');
     allowed=true;
@@ -135,6 +156,7 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     assert.equal((await prefFor(ca).get(otherOwner))['channel:email'],true);assert.equal((await prefFor(cb).get(owner))['channel:email'],true);
     assert.deepEqual([...bytes].sort(),[ca+':'+otherId,cb+':'+ids[0]].sort());
     assert.equal((await lifecycle.finalizeDeletion(input)).erased,true);
+    assert.equal((await pool.query('SELECT 1 FROM shared_export_archives WHERE application_id=$1 AND archive_id=$2',[ca,ar2.archiveId])).rowCount,0);
     const terminal=await enq(oq,'old-terminal',owner);
     await pool.query("UPDATE shared_notification_jobs SET status='sent',sent_at_ms=1,updated_at_ms=1 WHERE application_id=$1 AND job_id=$2",[cb,terminal.jobId]);
     await pool.query("UPDATE shared_notification_jobs SET updated_at_ms=1 WHERE application_id=$1 AND status='queued'",[cb]);
