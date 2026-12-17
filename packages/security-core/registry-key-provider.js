@@ -1,7 +1,7 @@
 import {createKeyProvider} from './key-provider.js';
 import {lifecycleScope} from './key-lifecycle.js';
 const id=v=>typeof v==='string'&&v.length>=1&&v.length<=128&&!/[^\x21-\x7e]/.test(v);
-const states=['staged','active','decrypt_only','retirement_pending'];
+const states=['staged','active','decrypt_only','retirement_pending','retired'];
 // A revision-pinned provider. The synchronous host guard must fail closed on stale runtime generations.
 export async function createRegistryKeyProvider({scope,store,expectedActiveKeyId,resolveKey,allowRevision}={}){
   const c=Object.freeze(lifecycleScope(scope));
