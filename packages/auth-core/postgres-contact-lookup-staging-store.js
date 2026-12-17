@@ -3,18 +3,26 @@ const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 function args(c){if(!c||!id(c.applicationId)||!hex(c.sourceTag)||!hex(c.targetTag)||c.sourceTag===c.targetTag)throw new TypeError('Invalid staging scope');return [c.applicationId,c.sourceTag,c.targetTag];}
 export function createPostgresContactLookupStagingStore(pool){
   if(typeof pool?.connect!=='function')throw new TypeError('Expected PostgreSQL pool');
-  async function tx(c,create,fn){
+  async function tx(c,create,fn,restart=false){
     const a=args(c),db=await pool.connect();try{
       await db.query('BEGIN');
       if(create)await db.query('INSERT INTO shared_auth_contact_lookup_campaigns(application_id,source_tag,target_tag) VALUES($1,$2,$3) ON CONFLICT(application_id) DO NOTHING',a);
       const m=(await db.query('SELECT source_tag,target_tag,active_index,consolidation_state,consolidation_total,consolidation_moved FROM shared_auth_contact_lookup_campaigns WHERE application_id=$1 FOR UPDATE',a.slice(0,1))).rows[0];
-      if(m&&(m.source_tag!==c.sourceTag||m.target_tag!==c.targetTag))throw new Error('Contact lookup campaign mismatch');
+      if(!restart&&m&&(m.source_tag!==c.sourceTag||m.target_tag!==c.targetTag))throw new Error('Contact lookup campaign mismatch');
       const out=await fn(db,a[0],m);await db.query('COMMIT');return out;
     }catch(e){try{await db.query('ROLLBACK');}catch{}throw e;}finally{db.release();}
   }
   const join='FROM shared_auth_contacts c LEFT JOIN shared_auth_contact_lookup_shadow s USING(application_id,contact_id)';
   const valid='s.contact_id IS NOT NULL AND s.channel=c.channel AND s.source_digest=c.lookup_digest';
   return {
+    async restartCampaign(c){
+      return tx(c,false,async(db,app,m)=>{
+        if(!m||m.consolidation_state!=='done'||m.active_index!=='target'||m.target_tag!==c.sourceTag||m.source_tag===c.targetTag||m.consolidation_moved!==m.consolidation_total)throw new Error('Contact campaign restart mismatch');
+        if((await db.query('SELECT 1 FROM shared_auth_contact_lookup_shadow WHERE application_id=$1 LIMIT 1',[app])).rowCount)throw new Error('Contact campaign shadow not empty');
+        await db.query("UPDATE shared_auth_contact_lookup_campaigns SET source_tag=$2,target_tag=$3,active_index='source',consolidation_state='none',consolidation_total=0,consolidation_moved=0,require_key_tag=true WHERE application_id=$1",[app,c.sourceTag,c.targetTag]);
+        return {activeIndex:'source',state:'none'};
+      },true);
+    },
     async count(c){return tx(c,false,async(db,app)=>{
       const r=(await db.query(`SELECT count(*) AS total,count(*) FILTER (WHERE ${valid}) AS prepared ${join} WHERE c.application_id=$1`,[app])).rows[0];
       const total=Number(r.total),prepared=Number(r.prepared);return {total,prepared,remaining:total-prepared};

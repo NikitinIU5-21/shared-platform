@@ -74,6 +74,7 @@ if(!$accountExists)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysq
 if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_shadow'")->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/018_contact_lookup_staging.sql')) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
 if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='active_index'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/019_contact_lookup_active.sql'));
 if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='consolidation_state'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/020_contact_lookup_consolidation.sql'));
+if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='require_key_tag'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/021_contact_lookup_repeat.sql'));
 $store=new PdoAccountStore($pdo);
 $sessionStore=new PdoSessionStore($pdo);
 $app='it-'.bin2hex(random_bytes(8));
@@ -595,3 +596,33 @@ $reject(static fn()=>$dual->findVerifiedContact('email','synthetic@example.test'
 $s=$pdo->prepare('SELECT count(*) FROM shared_auth_contact_lookup_shadow WHERE application_id=?');$s->execute([$a]);dbAccountCheck((int)$s->fetchColumn()===0);
 dbAccountCheck($store->findContact($b,'email',$digest($old,$b,'synthetic@example.test'),true)['contactId']===$cid);
 echo "MySQL contact consolidation passed\n";
+
+$third=str_repeat(chr(95),32);$restartAllowed=false;
+$restartGate=static function($c)use(&$restartAllowed){return $restartAllowed;};
+$cycle=new \SharedPlatform\Auth\ContactLookupStaging($a,$stagingStore,$next,$third,$keys,$auth,$gate,$restartGate);
+$reject(static fn()=>$cycle->restartCampaign('worker'),'deployment gate required');$restartAllowed=true;
+$reject(static fn()=>$cycle->restartCampaign('guest'),'forbidden');
+$wrongCycle=new \SharedPlatform\Auth\ContactLookupStaging($a,$stagingStore,$old,$third,$keys,$auth,$gate,$restartGate);
+$reject(static fn()=>$wrongCycle->restartCampaign('worker'),'restart mismatch');
+$reused=new \SharedPlatform\Auth\ContactLookupStaging($a,$stagingStore,$next,$old,$keys,$auth,$gate,$restartGate);
+$reject(static fn()=>$reused->restartCampaign('worker'),'restart mismatch');
+$reject(static fn()=>$cycle->runBatch($input),'campaign mismatch');
+dbAccountCheck($cycle->restartCampaign('worker')===['activeIndex'=>'source','state'=>'none']);
+$reject(static fn()=>$cycle->restartCampaign('worker'),'restart mismatch');
+$reject(static fn()=>$resumed->consolidationStatus('worker'),'campaign mismatch');
+dbAccountCheck($newReader->findVerifiedContact('email','synthetic@example.test')['contactId']===$cid);
+$reject(static fn()=>$oldReader->findVerifiedContact('email','synthetic@example.test'),'key mismatch');
+$reject(static fn()=>$store->findContact($a,'email',$digest($next,$a,'synthetic@example.test'),true),'key mismatch');
+$dual2=new ProfileService($store,$a,'enc-stage',static fn($k)=>$k==='enc-stage'?$enc:null,$next,['firstName','lastName','middleName','birthDate'],[],$third);
+dbAccountCheck($dual2->findVerifiedContact('email','synthetic@example.test')['contactId']===$cid);
+dbAccountCheck(is_string($dual2->setContact($subject,'email','cycle2@example.test')));
+dbAccountCheck($cycle->runBatch(['context'=>'worker','limit'=>50])===['staged'=>4,'total'=>5,'prepared'=>5,'remaining'=>0]);
+dbAccountCheck($cycle->activateIndex($activation)===['activeIndex'=>'target']);
+dbAccountCheck($cycle->beginConsolidation('worker')===['state'=>'running','total'=>5,'moved'=>0]);
+dbAccountCheck($cycle->consolidateBatch(['context'=>'worker','limit'=>50])===['batchMoved'=>5,'state'=>'running','total'=>5,'moved'=>5]);
+dbAccountCheck($cycle->finishConsolidation('worker')===['state'=>'done','total'=>5,'moved'=>5]);
+$finalReader=new ProfileService($store,$a,'enc-stage',static fn($k)=>$k==='enc-stage'?$enc:null,$third);
+dbAccountCheck($finalReader->findVerifiedContact('email','synthetic@example.test')['contactId']===$cid);
+$reject(static fn()=>$newReader->findVerifiedContact('email','synthetic@example.test'),'key mismatch');
+dbAccountCheck($store->findContact($b,'email',$digest($old,$b,'synthetic@example.test'),true)['contactId']===$cid);
+echo "MySQL repeat contact rotation passed\n";

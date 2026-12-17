@@ -8,19 +8,28 @@ final class PdoContactLookupStagingStore implements ContactLookupStagingStore
         if($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql'||$pdo->getAttribute(\PDO::ATTR_ERRMODE)!==\PDO::ERRMODE_EXCEPTION||$pdo->getAttribute(\PDO::ATTR_EMULATE_PREPARES))throw new \InvalidArgumentException('Expected MySQL native PDO');
     }
     private function run(string $sql,array $a):\PDOStatement{$s=$this->pdo->prepare($sql);$s->execute($a);return $s;}
-    private function tx(array $c,bool $create,callable $fn):mixed
+    private function tx(array $c,bool $create,callable $fn,bool $restart=false):mixed
     {
         if(!ContactLookupStaging::validId($c['applicationId']??null)||!ContactLookupStaging::hex($c['sourceTag']??null)||!ContactLookupStaging::hex($c['targetTag']??null)||$c['sourceTag']===$c['targetTag'])throw new \InvalidArgumentException('Invalid staging scope');
         if($this->pdo->inTransaction())throw new \LogicException('Nested staging transaction');
         $this->pdo->beginTransaction();try{
             if($create)$this->run('INSERT INTO shared_auth_contact_lookup_campaigns(application_id,source_tag,target_tag) VALUES(?,?,?) ON DUPLICATE KEY UPDATE application_id=application_id',[$c['applicationId'],$c['sourceTag'],$c['targetTag']]);
             $m=$this->run('SELECT source_tag,target_tag,active_index,consolidation_state,consolidation_total,consolidation_moved FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR UPDATE',[$c['applicationId']])->fetch(\PDO::FETCH_ASSOC);
-            if($m&&($m['source_tag']!==$c['sourceTag']||$m['target_tag']!==$c['targetTag']))throw new \RuntimeException('Contact lookup campaign mismatch');
+            if(!$restart&&$m&&($m['source_tag']!==$c['sourceTag']||$m['target_tag']!==$c['targetTag']))throw new \RuntimeException('Contact lookup campaign mismatch');
             $r=$fn($c['applicationId'],$m?:null);$this->pdo->commit();return $r;
         }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
     private const JOIN_SQL=' FROM shared_auth_contacts c LEFT JOIN shared_auth_contact_lookup_shadow s ON s.application_id=c.application_id AND s.contact_id=c.contact_id';
     private const VALID='s.contact_id IS NOT NULL AND s.channel=c.channel AND s.source_digest=c.lookup_digest';
+    public function restartCampaign(array $c):array
+    {
+        return $this->tx($c,false,function($app,$m)use($c){
+            if(!$m||$m['consolidation_state']!=='done'||$m['active_index']!=='target'||$m['target_tag']!==$c['sourceTag']||$m['source_tag']===$c['targetTag']||(string)$m['consolidation_moved']!==(string)$m['consolidation_total'])throw new \RuntimeException('Contact campaign restart mismatch');
+            if($this->run('SELECT 1 FROM shared_auth_contact_lookup_shadow WHERE application_id=? LIMIT 1',[$app])->fetchColumn()!==false)throw new \RuntimeException('Contact campaign shadow not empty');
+            $this->run("UPDATE shared_auth_contact_lookup_campaigns SET source_tag=?,target_tag=?,active_index='source',consolidation_state='none',consolidation_total=0,consolidation_moved=0,require_key_tag=1 WHERE application_id=?",[$c['sourceTag'],$c['targetTag'],$app]);
+            return ['activeIndex'=>'source','state'=>'none'];
+        },true);
+    }
     public function count(array $c):array{return $this->tx($c,false,function($app){
         $r=$this->run('SELECT count(*) AS total,COALESCE(SUM(CASE WHEN '.self::VALID.' THEN 1 ELSE 0 END),0) AS prepared'.self::JOIN_SQL.' WHERE c.application_id=?',[$app])->fetch(\PDO::FETCH_ASSOC);
         $total=(int)$r['total'];$prepared=(int)$r['prepared'];return ['total'=>$total,'prepared'=>$prepared,'remaining'=>$total-$prepared];

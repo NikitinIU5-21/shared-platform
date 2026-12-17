@@ -24,7 +24,8 @@
 - [x] contact HMAC online preparation: opt-in dual-index writes and fail-closed dual-index lookup while the old index remains authoritative (Node/PHP);
 - [x] contact HMAC logical online activation/rollback: durable active-index selector, completeness gate and dual-only runtime after activation (Node/PHP, PostgreSQL/MySQL);
 - [x] resumable maintenance-only physical contact index consolidation and target-only runtime (Node/PHP, PostgreSQL/MySQL);
-- [ ] repeated contact rotation campaign reset, other HMAC migration strategies, key retirement controls, application-specific secret-manager adapters and backup/restore drills;
+- [x] repeat contact HMAC campaigns: explicit authorized restart, current-key continuity and persistent key-tag guard (Node/PHP, PostgreSQL/MySQL);
+- [ ] other HMAC migration strategies, key retirement controls, application-specific secret-manager adapters and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
 - [x] PDO MySQL/PostgreSQL atomic rate-limit and append-only audit storage adapters;

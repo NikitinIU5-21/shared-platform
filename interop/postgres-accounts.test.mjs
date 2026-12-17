@@ -48,6 +48,7 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     if(!(await pool.query("SELECT to_regclass('public.shared_auth_contact_lookup_shadow') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/018_contact_lookup_staging.sql',import.meta.url),'utf8'));
     if(!(await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='active_index'")).rowCount)await pool.query(await readFile(new URL('../database/postgresql/019_contact_lookup_active.sql',import.meta.url),'utf8'));
     if(!(await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='consolidation_state'")).rowCount)await pool.query(await readFile(new URL('../database/postgresql/020_contact_lookup_consolidation.sql',import.meta.url),'utf8'));
+    if(!(await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='require_key_tag'")).rowCount)await pool.query(await readFile(new URL('../database/postgresql/021_contact_lookup_repeat.sql',import.meta.url),'utf8'));
     const store=createPostgresAccountStore(pool),sessionStore=createPostgresSessionStore(pool);
     const app='it-'+randomUUID(),login='teacher'+randomBytes(3).toString('hex');
     const registration=createAccountRegistration({store,applicationId:app,policy:{mode:'open',allowAdminCreation:true}});
@@ -575,6 +576,35 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
 
 
 
+
+      const third=Buffer.alloc(32,95);
+      let restartAllowed=false;
+      const secondConfig={...cfg,sourceKey:next,targetKey:third,canSwitch:()=>barrier,canActivate:()=>restartAllowed};
+      const cycle=createContactLookupStaging(secondConfig);
+      await assert.rejects(cycle.restartCampaign(op),/deployment gate required/);
+      restartAllowed=true;
+      await assert.rejects(cycle.restartCampaign({context:'guest'}),/forbidden/);
+      await assert.rejects(createContactLookupStaging({...secondConfig,sourceKey:old}).restartCampaign(op),/restart mismatch/);
+      await assert.rejects(createContactLookupStaging({...secondConfig,targetKey:old}).restartCampaign(op),/restart mismatch/);
+      await assert.rejects(cycle.runBatch(input),/campaign mismatch/);
+      assert.deepEqual(await cycle.restartCampaign(op),{activeIndex:'source',state:'none'});
+      await assert.rejects(cycle.restartCampaign(op),/restart mismatch/);
+      await assert.rejects(resumed.consolidationStatus(op),/campaign mismatch/);
+      assert.equal((await newReader.findVerifiedContact('email','synthetic@example.test')).contactId,cid);
+      await assert.rejects(oldReader.findVerifiedContact('email','synthetic@example.test'),/key mismatch/);
+      await assert.rejects(store.findContact(a,'email',digest(next,a,'synthetic@example.test'),true),/key mismatch/);
+      const dual2=createProfileService({...dualConfig,lookupKey:next,lookupTargetKey:third});
+      assert.equal((await dual2.findVerifiedContact('email','synthetic@example.test')).contactId,cid);
+      assert.equal((await dual2.setContact(subject,'email','cycle2@example.test')).saved,true);
+      assert.deepEqual(await cycle.runBatch({...op,limit:50}),{staged:5,total:6,prepared:6,remaining:0});
+      assert.deepEqual(await cycle.activateIndex(activation),{activeIndex:'target'});
+      assert.deepEqual(await cycle.beginConsolidation(op),{state:'running',total:6,moved:0});
+      assert.deepEqual(await cycle.consolidateBatch({...op,limit:50}),{batchMoved:6,state:'running',total:6,moved:6});
+      assert.deepEqual(await cycle.finishConsolidation(op),{state:'done',total:6,moved:6});
+      const finalReader=createProfileService({...dualConfig,lookupKey:third,lookupTargetKey:null});
+      assert.equal((await finalReader.findVerifiedContact('email','synthetic@example.test')).contactId,cid);
+      await assert.rejects(newReader.findVerifiedContact('email','synthetic@example.test'),/key mismatch/);
+      assert.equal((await store.findContact(b,'email',digest(old,b,'synthetic@example.test'),true)).contactId,cid);
 
     }
   }finally{await pool.end();}
