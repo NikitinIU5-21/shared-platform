@@ -16,7 +16,7 @@ function fingerprint(scope,row){
   if(!row||!Number.isSafeInteger(row.revision)||row.revision<0||!Array.isArray(row.registry)||row.registry.length<1||row.registry.length>128)throw Error('Invalid registry snapshot');
   const seen=new Set();let active=0;
   const entries=row.registry.map(r=>{
-    if(!validId(r?.keyId)||seen.has(r.keyId)||!['active','staged','decrypt_only','retirement_pending'].includes(r.state))throw Error('Invalid registry snapshot');
+    if(!validId(r?.keyId)||seen.has(r.keyId)||!['active','staged','decrypt_only','retirement_pending','retired'].includes(r.state))throw Error('Invalid registry snapshot');
     seen.add(r.keyId);if(r.state==='active')active++;
     return {keyId:r.keyId,state:r.state};
   }).sort((a,b)=>a.keyId<b.keyId?-1:a.keyId>b.keyId?1:0);
