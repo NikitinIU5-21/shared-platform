@@ -1,0 +1,13 @@
+# Offline encrypted single-key backup
+
+Use the Node offline CLI with three distinct, non-nested private canonical directories: source or restore key directory, encrypted backup directory, recovery-key directory. Stop and drain all runtime writers; provision an independent random 32-byte recovery key using the existing offline provisioning CLI under the same application/environment and reserved purpose key-backup. Never store that recovery key with the only backup or in Git. Its protection and independently recoverable copies are an operator responsibility.
+
+Commands (example identifiers and paths only):
+
+    node tools/local-key-backup.mjs backup /srv/keys /srv/backups /srv/recovery example test media key-001 wrap-001
+    node tools/local-key-backup.mjs verify /srv/keys /srv/backups /srv/recovery example test media key-001 wrap-001
+    node tools/local-key-backup.mjs restore /srv/isolated-restore /srv/backups /srv/recovery example test media key-001 wrap-001
+
+The fixed 64-byte format is SKB1 magic (4 bytes), random AES-GCM IV (12), tag (16), ciphertext (32). AAD is compact UTF-8 JSON array [shared-platform-key-backup,1,applicationId,environment,purpose,keyId,recoveryKeyId]. The backup filename is SHA-256 of that same array plus .backup. Backup and restore use the existing no-replace fsync publication helper, mode 0400. The destination directory must be pre-created with mode 0700. Existing names are never overwritten. Backup verification authenticates and compares the decrypted key to the local original; restore authenticates before publishing. The restored key is readable by both Node and PHP runtime resolvers. No key bytes are printed. Neither action updates the lifecycle registry. A restore to a fresh isolated directory followed by verify against the restored key checks readability; additionally verify against the original and representative encrypted application data during a real recovery drill.
+
+This is single-key backup, not full inventory or disaster recovery. Protect all ancestors from mutation; do not run on live production paths or shared writable storage. Separate paths do not guarantee separate physical failure domains. Keep independent protected offline copies of encrypted backups and recovery keys, test actual recovery, and record scope/IDs outside Git. No password-derived recovery, rotation of recovery keys, automated schedules, retention or deletion. A valid backup does not prove that the correct historical version was selected or that application data is recoverable. The recovery key is deliberately excluded from this tool's backup source purpose to avoid circular recovery. No production changes.
