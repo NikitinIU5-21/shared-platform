@@ -26,7 +26,10 @@
     "./lifecycle": "./lifecycle.js",
     "./postgres-lifecycle-store": "./postgres-lifecycle-store.js",
     "./cleanup": "./cleanup.js",
-    "./postgres-cleanup-store": "./postgres-cleanup-store.js"
+    "./postgres-cleanup-store": "./postgres-cleanup-store.js",
+    "./personal-export": "./personal-export.js",
+    "./retention": "./retention.js",
+    "./postgres-retention-store": "./postgres-retention-store.js"
   },
   "engines": {
     "node": ">=22"

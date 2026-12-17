@@ -24,7 +24,8 @@
 - [ ] framework-specific HTTP middleware and per-app runtime wiring;
 - [x] account lifecycle phase 1: allowlisted auth metadata export, durable deletion request, transactional account freeze/session revocation and gated auth erasure (Node/PHP, PostgreSQL/MySQL);
 - [x] account lifecycle phase 2: bounded owner-scoped notification/media cleanup, resumable media deletion and live completion gate (Node/PHP, PostgreSQL/MySQL);
-- [ ] full decrypted profile/contact and application data export, durable external cleanup orchestration, retention and legal-hold policy implementations;
+- [x] account lifecycle phase 3: authorized decrypted auth profile/contact export and opt-in bounded expired-token/terminal notification retention (Node/PHP, PostgreSQL/MySQL; host category-level hold gate);
+- [ ] product data/media export and secure delivery, durable external cleanup orchestration, per-record legal holds and production retention policy integration;
 - transaction/race-condition review and independent security audit.
 
 0.4 Media (experimental primitives and storage adapters implemented): private filesystem object stores (Node/PHP), PostgreSQL metadata store (Node), PDO MySQL/PostgreSQL metadata store (PHP), owner ACL hook, content sniffing, mandatory decode/re-encode and metadata-strip processor contract, encrypted upload/read/delete; S3 adapter, real codec, bounded rotation jobs and backup/restore drills remain.

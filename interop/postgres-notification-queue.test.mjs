@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {createRetentionRunner} from '../packages/auth-core/retention.js';
+import {createPostgresRetentionStore} from '../packages/auth-core/postgres-retention-store.js';
 import {createAccountCleanup} from '../packages/auth-core/cleanup.js';
 import {createPostgresAccountCleanupStore} from '../packages/auth-core/postgres-cleanup-store.js';
 import {createAccountLifecycle} from '../packages/auth-core/lifecycle.js';
@@ -133,5 +135,12 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     assert.equal((await prefFor(ca).get(otherOwner))['channel:email'],true);assert.equal((await prefFor(cb).get(owner))['channel:email'],true);
     assert.deepEqual([...bytes].sort(),[ca+':'+otherId,cb+':'+ids[0]].sort());
     assert.equal((await lifecycle.finalizeDeletion(input)).erased,true);
+    const terminal=await enq(oq,'old-terminal',owner);
+    await pool.query("UPDATE shared_notification_jobs SET status='sent',sent_at_ms=1,updated_at_ms=1 WHERE application_id=$1 AND job_id=$2",[cb,terminal.jobId]);
+    await pool.query("UPDATE shared_notification_jobs SET updated_at_ms=1 WHERE application_id=$1 AND status='queued'",[cb]);
+    const retention=createRetentionRunner({applicationId:cb,store:createPostgresRetentionStore(pool),retentionDays:{notification_history:1},authorize:()=>true,canPrune:()=>true});
+    assert.equal((await retention.runBatch({kind:'notification_history'})).removed,1);
+    assert.equal((await oq.listHistory({ownerId:owner})).items.length,1);
+    assert.equal((await cq.listHistory({ownerId:otherOwner})).items.length,1);
   }finally{await pool.end();}
 });

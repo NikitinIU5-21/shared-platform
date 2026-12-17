@@ -23,7 +23,15 @@ require __DIR__.'/../src/PdoSessionStore.php';
 
 require __DIR__.'/../src/AccountLifecycleStore.php';
 require __DIR__.'/../src/AccountLifecycle.php';
+require __DIR__.'/../src/PersonalSnapshotStore.php';
 require __DIR__.'/../src/PdoAccountLifecycleStore.php';
+require __DIR__.'/../src/PersonalDataExport.php';
+require __DIR__.'/../src/RetentionStore.php';
+require __DIR__.'/../src/RetentionRunner.php';
+require __DIR__.'/../src/PdoRetentionStore.php';
+use SharedPlatform\Auth\PersonalDataExport;
+use SharedPlatform\Auth\RetentionRunner;
+use SharedPlatform\Auth\PdoRetentionStore;
 use SharedPlatform\Auth\AccountLifecycle;
 use SharedPlatform\Auth\PdoAccountLifecycleStore;
 use SharedPlatform\Auth\AccountRegistration;
@@ -290,7 +298,23 @@ foreach([$app,$otherApp] as $a){
     $pdo->prepare("INSERT INTO shared_auth_password_resets(application_id,digest,subject_id,created_at,expires_at) VALUES(?,?,?,1,100)")->execute([$a,str_repeat('b',64),$lifeSubject]);
     $pdo->prepare("INSERT INTO shared_auth_consents(application_id,subject_id,purpose,document_version,accepted_at) VALUES(?,?,'test','v1',1)")->execute([$a,$lifeSubject]);
 }
+dbAccountCheck($profiles->saveProfile($lifeSubject,['firstName'=>'Synthetic','birthDate'=>'1990-01-01']));
+dbAccountCheck($profiles->setContact($lifeSubject,'email','lifecycle@example.test')!==null);
 $lifeStore=new PdoAccountLifecycleStore($pdo);$ready=false;
+$personal=new PersonalDataExport($app,$lifeStore,static fn($id)=>$id==='key-1'?$encKey:null,static fn($c)=>$c['context']==='trusted');
+$denied=false;try{$personal->exportAuth($lifeSubject,'guest');}catch(RuntimeException $e){$denied=str_contains($e->getMessage(),'forbidden');}dbAccountCheck($denied);
+$full=$personal->exportAuth($lifeSubject,'trusted');
+dbAccountCheck($full['profile']->firstName==='Synthetic'&&$full['profile']->birthDate==='1990-01-01'&&$full['contacts'][0]['value']==='lifecycle@example.test');
+dbAccountCheck(!str_contains(json_encode($full,JSON_THROW_ON_ERROR),'synthetic-secret-hash')&&!isset($full['contacts'][0]['envelope']));
+$wrong=new PersonalDataExport($app,$lifeStore,static fn($id)=>null,static fn($c)=>true);
+$missing=false;try{$wrong->exportAuth($lifeSubject,'trusted');}catch(RuntimeException $e){$missing=str_contains($e->getMessage(),'Missing export key');}dbAccountCheck($missing);
+$ra=$app.'-retention';$held=true;
+$ret=new RetentionRunner($ra,new PdoRetentionStore($pdo),['sessions'=>0],static fn($c)=>$c['context']==='trusted',static function($c)use(&$held):bool{return !$held;});
+foreach([['1',100],['2',100],['3',time()+3600]] as [$d,$expires])$pdo->prepare('INSERT INTO shared_auth_sessions(application_id,digest,subject_id,created_at,expires_at) VALUES(?,?,?,?,?)')->execute([$ra,str_repeat($d,64),$lifeSubject,$expires-10,$expires]);
+dbAccountCheck($ret->runBatch('sessions','trusted')['status']==='held');$held=false;
+dbAccountCheck($ret->runBatch('invitations','trusted')['status']==='not_configured');
+dbAccountCheck($ret->runBatch('sessions','trusted',1)['removed']===1&&$ret->runBatch('sessions','trusted')['removed']===1);
+$s=$pdo->prepare('SELECT COUNT(*) FROM shared_auth_sessions WHERE application_id=?');$s->execute([$ra]);dbAccountCheck((int)$s->fetchColumn()===1);
 $lifecycle=new AccountLifecycle($app,$lifeStore,static fn(array $c):bool=>$c['context']==='trusted',static function(array $c)use(&$ready):bool{return $ready;});
 $denied=false;try{$lifecycle->exportMetadata($lifeSubject,'untrusted');}catch(RuntimeException $e){$denied=$e->getMessage()==='Account lifecycle forbidden';}
 dbAccountCheck($denied);
@@ -298,6 +322,7 @@ $exported=$lifecycle->exportMetadata($lifeSubject,'trusted');
 dbAccountCheck($exported['account']['status']==='active'&&$exported['consents'][0]['purpose']==='test'&&!str_contains(json_encode($exported,JSON_THROW_ON_ERROR),'synthetic-secret-hash'));
 dbAccountCheck(!$lifecycle->finalizeDeletion($lifeSubject,str_repeat('c',64),'trusted')['erased']);
 $req=$lifecycle->beginDeletion($lifeSubject,'trusted');
+dbAccountCheck($personal->exportAuth($lifeSubject,'trusted')['contacts'][0]['value']==='lifecycle@example.test');
 dbAccountCheck($req['accountStatus']==='disabled'&&$lifecycle->beginDeletion($lifeSubject,'trusted')['requestId']===$req['requestId']);
 dbAccountCheck($lifecycle->getDeletion($lifeSubject,'trusted')['requestId']===$req['requestId']);
 foreach(['shared_auth_sessions','shared_auth_password_resets'] as $table){

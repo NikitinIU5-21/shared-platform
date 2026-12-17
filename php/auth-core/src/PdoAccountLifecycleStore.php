@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace SharedPlatform\Auth;
-final class PdoAccountLifecycleStore implements AccountLifecycleStore
+final class PdoAccountLifecycleStore implements AccountLifecycleStore, PersonalSnapshotStore
 {
     public function __construct(private \PDO $pdo)
     {
@@ -20,18 +20,22 @@ final class PdoAccountLifecycleStore implements AccountLifecycleStore
         $this->pdo->beginTransaction();try{$r=$fn();$this->pdo->commit();return $r;}catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
     private static function request(array|false $r):?array{return $r?['requestId'=>$r['request_id'],'requestedAt'=>(int)$r['requested_at'],'accountStatus'=>$r['status']]:null;}
-    public function exportMetadata(array $scope):?array
+    public function exportMetadata(array $scope):?array{return $this->snapshot($scope,false);}
+    public function exportPersonalSnapshot(array $scope):?array{return $this->snapshot($scope,true);}
+    private function snapshot(array $scope,bool $personal):?array
     {
         $a=self::args($scope);
-        return $this->tx(function()use($a):?array{
+        return $this->tx(function()use($a,$personal):?array{
             $r=$this->run('SELECT subject_id,login,display_name,status,created_at,updated_at FROM shared_auth_accounts WHERE application_id=? AND subject_id=?',$a)->fetch(\PDO::FETCH_ASSOC);
             if(!$r)return null;
             $providers=$this->run('SELECT provider,created_at FROM shared_auth_external_identities WHERE application_id=? AND subject_id=? ORDER BY provider',$a)->fetchAll(\PDO::FETCH_ASSOC);
-            $contacts=$this->run('SELECT channel,is_primary,verified_at,created_at,updated_at FROM shared_auth_contacts WHERE application_id=? AND subject_id=? ORDER BY channel,contact_id',$a)->fetchAll(\PDO::FETCH_ASSOC);
+            $contacts=$this->run('SELECT channel,is_primary,verified_at,created_at,updated_at'.($personal?',contact_id,contact_envelope':'').' FROM shared_auth_contacts WHERE application_id=? AND subject_id=? ORDER BY channel,contact_id LIMIT 10001',$a)->fetchAll(\PDO::FETCH_ASSOC);
+            if(count($contacts)>10000)throw new \RuntimeException('Account export limit exceeded');
+            $profile=$personal?$this->run('SELECT schema_version,profile_envelope FROM shared_auth_profiles WHERE application_id=? AND subject_id=?',$a)->fetch(\PDO::FETCH_ASSOC):false;
             $consents=$this->run('SELECT purpose,document_version,accepted_at,withdrawn_at FROM shared_auth_consents WHERE application_id=? AND subject_id=? ORDER BY purpose,document_version',$a)->fetchAll(\PDO::FETCH_ASSOC);
-            return ['schemaVersion'=>1,'scope'=>'auth_metadata','account'=>['subjectId'=>$r['subject_id'],'login'=>$r['login'],'displayName'=>$r['display_name'],'status'=>$r['status'],'createdAt'=>(int)$r['created_at'],'updatedAt'=>(int)$r['updated_at']],
+            return ['schemaVersion'=>1,'scope'=>'auth_metadata',...($personal?['profileRecord'=>$profile?['schemaVersion'=>(int)$profile['schema_version'],'envelope'=>json_decode($profile['profile_envelope'],true,16,JSON_THROW_ON_ERROR)]:null]:[]),'account'=>['subjectId'=>$r['subject_id'],'login'=>$r['login'],'displayName'=>$r['display_name'],'status'=>$r['status'],'createdAt'=>(int)$r['created_at'],'updatedAt'=>(int)$r['updated_at']],
                 'providers'=>array_map(static fn($x)=>['provider'=>$x['provider'],'createdAt'=>(int)$x['created_at']],$providers),
-                'contacts'=>array_map(static fn($x)=>['channel'=>$x['channel'],'isPrimary'=>(bool)$x['is_primary'],'verifiedAt'=>$x['verified_at']===null?null:(int)$x['verified_at'],'createdAt'=>(int)$x['created_at'],'updatedAt'=>(int)$x['updated_at']],$contacts),
+                'contacts'=>array_map(static fn($x)=>['channel'=>$x['channel'],'isPrimary'=>(bool)$x['is_primary'],'verifiedAt'=>$x['verified_at']===null?null:(int)$x['verified_at'],'createdAt'=>(int)$x['created_at'],'updatedAt'=>(int)$x['updated_at'],...($personal?['contactId'=>$x['contact_id'],'envelope'=>json_decode($x['contact_envelope'],true,16,JSON_THROW_ON_ERROR)]:[])],$contacts),
                 'consents'=>array_map(static fn($x)=>['purpose'=>$x['purpose'],'documentVersion'=>$x['document_version'],'acceptedAt'=>(int)$x['accepted_at'],'withdrawnAt'=>$x['withdrawn_at']===null?null:(int)$x['withdrawn_at']],$consents)];
         },true);
     }
