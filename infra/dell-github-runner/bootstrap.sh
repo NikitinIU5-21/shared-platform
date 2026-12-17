@@ -26,8 +26,8 @@ if [[ -f "$RUNNER_DIR/.runner" ]]; then
   fail "A runner is already configured in $RUNNER_DIR. Do not overwrite it."
 fi
 
-if [[ -d "$RUNNER_DIR" ]] && find "$RUNNER_DIR" -mindepth 1 -maxdepth 1 -print -quit | grep -q .; then
-  fail "$RUNNER_DIR is not empty. Inspect it before continuing."
+if [[ -d "$RUNNER_DIR" ]] && [[ ! -f "$RUNNER_DIR/config.sh" ]] && find "$RUNNER_DIR" -mindepth 1 -maxdepth 1 -print -quit | grep -q .; then
+  fail "$RUNNER_DIR contains files but no runner config.sh. Inspect it before continuing."
 fi
 
 read -r -p "Private GitHub repository URL (https://github.com/OWNER/REPO): " REPO_URL
@@ -57,18 +57,23 @@ fi
 
 install -d -o "$RUNNER_USER" -g "$RUNNER_USER" "$RUNNER_DIR"
 
-info "Finding the latest official GitHub Actions Runner release"
-RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$RELEASE_API")"
-DOWNLOAD_URL="$(jq -er '[.assets[] | select(.name | test("^actions-runner-linux-x64-[0-9.]+\\.tar\\.gz$"))] | first | .browser_download_url' <<<"$RELEASE_JSON")"
-[[ $DOWNLOAD_URL == https://github.com/actions/runner/releases/download/* ]] || fail "Could not identify the official runner download URL."
+if [[ ! -f "$RUNNER_DIR/config.sh" ]]; then
+  info "Finding the latest official GitHub Actions Runner release"
+  RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$RELEASE_API")"
+  DOWNLOAD_URL="$(jq -er '[.assets[] | select(.name | test("^actions-runner-linux-x64-[0-9.]+\\.tar\\.gz$"))] | first | .browser_download_url' <<<"$RELEASE_JSON")"
+  [[ $DOWNLOAD_URL == https://github.com/actions/runner/releases/download/* ]] || fail "Could not identify the official runner download URL."
 
-TMP_ARCHIVE="$(mktemp)"
-trap 'rm -f "$TMP_ARCHIVE"; unset RUNNER_TOKEN 2>/dev/null || true' EXIT
+  TMP_ARCHIVE="$(mktemp)"
+  trap 'rm -f "$TMP_ARCHIVE"; unset RUNNER_TOKEN 2>/dev/null || true' EXIT
 
-info "Downloading and unpacking the official runner"
-curl -fL --retry 3 "$DOWNLOAD_URL" -o "$TMP_ARCHIVE"
-tar -xzf "$TMP_ARCHIVE" -C "$RUNNER_DIR"
-chown -R "$RUNNER_USER:$RUNNER_USER" "$RUNNER_DIR"
+  info "Downloading and unpacking the official runner"
+  curl -fL --retry 3 "$DOWNLOAD_URL" -o "$TMP_ARCHIVE"
+  tar -xzf "$TMP_ARCHIVE" -C "$RUNNER_DIR"
+  chown -R "$RUNNER_USER:$RUNNER_USER" "$RUNNER_DIR"
+else
+  info "Reusing the previously downloaded runner files"
+  chown -R "$RUNNER_USER:$RUNNER_USER" "$RUNNER_DIR"
+fi
 
 info "Installing Linux dependencies required by the runner"
 bash "$RUNNER_DIR/bin/installdependencies.sh"
