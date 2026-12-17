@@ -7,7 +7,7 @@ export function createPostgresContactLookupStagingStore(pool){
     const a=args(c),db=await pool.connect();try{
       await db.query('BEGIN');
       if(create)await db.query('INSERT INTO shared_auth_contact_lookup_campaigns(application_id,source_tag,target_tag) VALUES($1,$2,$3) ON CONFLICT(application_id) DO NOTHING',a);
-      const m=(await db.query('SELECT source_tag,target_tag,active_index FROM shared_auth_contact_lookup_campaigns WHERE application_id=$1 FOR UPDATE',a.slice(0,1))).rows[0];
+      const m=(await db.query('SELECT source_tag,target_tag,active_index,consolidation_state,consolidation_total,consolidation_moved FROM shared_auth_contact_lookup_campaigns WHERE application_id=$1 FOR UPDATE',a.slice(0,1))).rows[0];
       if(m&&(m.source_tag!==c.sourceTag||m.target_tag!==c.targetTag))throw new Error('Contact lookup campaign mismatch');
       const out=await fn(db,a[0],m);await db.query('COMMIT');return out;
     }catch(e){try{await db.query('ROLLBACK');}catch{}throw e;}finally{db.release();}
@@ -22,10 +22,44 @@ export function createPostgresContactLookupStagingStore(pool){
     async onlineStatus(c){
       return tx(c,false,async(db,app,m)=>({activeIndex:m?.active_index??null}));
     },
+    async consolidationStatus(c){
+      return tx(c,false,async(db,app,m)=>({state:m?.consolidation_state??null,total:Number(m?.consolidation_total??0),moved:Number(m?.consolidation_moved??0)}));
+    },
+    async beginConsolidation(c){
+      return tx(c,false,async(db,app,m)=>{
+        if(!m||m.active_index!=='target'||m.consolidation_state!=='none')throw new Error('Contact consolidation state mismatch');
+        const row=(await db.query(`SELECT count(*) AS total,count(*) FILTER (WHERE ${valid}) AS prepared ${join} WHERE c.application_id=$1`,[app])).rows[0];
+        if(row.total!==row.prepared)throw new Error('Contact lookup staging incomplete');
+        const total=Number(row.total);if(!Number.isSafeInteger(total))throw new Error('Invalid contact count');
+        await db.query("UPDATE shared_auth_contact_lookup_campaigns SET consolidation_state='running',consolidation_total=$2,consolidation_moved=0 WHERE application_id=$1",[app,total]);
+        return {state:'running',total,moved:0};
+      });
+    },
+    async consolidateOne(c,transform){
+      if(typeof transform!=='function')throw new TypeError('Invalid consolidation transform');
+      return tx(c,false,async(db,app,m)=>{
+        if(m?.consolidation_state!=='running')throw new Error('Contact consolidation state mismatch');
+        const r=(await db.query("SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,s.source_digest,s.target_digest,s.channel AS shadow_channel FROM shared_auth_contacts c JOIN shared_auth_contact_lookup_shadow s USING(application_id,contact_id) WHERE c.application_id=$1 ORDER BY c.contact_id LIMIT 1 FOR UPDATE OF c,s",[app])).rows[0];
+        if(!r)return false;
+        if(!hex(r.target_digest)||r.lookup_digest!==r.source_digest||r.channel!==r.shadow_channel||transform({contactId:r.contact_id,subjectId:r.subject_id,channel:r.channel,lookupDigest:r.lookup_digest,envelope:r.contact_envelope})!==r.target_digest)throw new Error('Contact consolidation digest mismatch');
+        if((await db.query('UPDATE shared_auth_contacts SET lookup_digest=$3 WHERE application_id=$1 AND contact_id=$2',[app,r.contact_id,r.target_digest])).rowCount!==1)throw new Error('Contact consolidation write failed');
+        if((await db.query('DELETE FROM shared_auth_contact_lookup_shadow WHERE application_id=$1 AND contact_id=$2',[app,r.contact_id])).rowCount!==1)throw new Error('Contact consolidation shadow missing');
+        await db.query('UPDATE shared_auth_contact_lookup_campaigns SET consolidation_moved=consolidation_moved+1 WHERE application_id=$1',[app]);return true;
+      });
+    },
+    async finishConsolidation(c){
+      return tx(c,false,async(db,app,m)=>{
+        if(m?.consolidation_state!=='running'||m.consolidation_moved!==m.consolidation_total)throw new Error('Contact consolidation incomplete');
+        const total=(await db.query('SELECT count(*) AS n FROM shared_auth_contacts WHERE application_id=$1',[app])).rows[0].n;
+        if(total!==m.consolidation_total||(await db.query('SELECT 1 FROM shared_auth_contact_lookup_shadow WHERE application_id=$1 LIMIT 1',[app])).rowCount)throw new Error('Contact consolidation incomplete');
+        await db.query("UPDATE shared_auth_contact_lookup_campaigns SET consolidation_state='done' WHERE application_id=$1",[app]);
+        return {state:'done',total:Number(total),moved:Number(total)};
+      });
+    },
     async activateIndex(c){
       if(!['source','target'].includes(c.expectedActiveIndex)||!['source','target'].includes(c.activeIndex)||c.activeIndex===c.expectedActiveIndex)throw new TypeError('Invalid online cutover');
       return tx(c,false,async(db,app,m)=>{
-        if(!m||m.active_index!==c.expectedActiveIndex)throw new Error('Contact active index changed');
+        if(!m||m.consolidation_state!=='none'||m.active_index!==c.expectedActiveIndex)throw new Error('Contact active index changed');
         if(c.activeIndex==='target'){
           const row=(await db.query(`SELECT count(*) AS total,count(*) FILTER (WHERE ${valid}) AS prepared ${join} WHERE c.application_id=$1`,[app])).rows[0];
           if(row.total!==row.prepared)throw new Error('Contact lookup staging incomplete');
@@ -38,7 +72,7 @@ export function createPostgresContactLookupStagingStore(pool){
       if(!Number.isInteger(c.expectedCount)||c.expectedCount<0||c.expectedCount>500||typeof transform!=='function')throw new TypeError('Invalid contact lookup cutover');
       return tx(c,false,async(db,app,campaign)=>{
         if(!campaign)throw new Error('Contact lookup campaign missing');
-        if(campaign.active_index!=='source')throw new Error('Online target index active');
+        if(campaign.consolidation_state!=='none'||campaign.active_index!=='source')throw new Error('Online target index active');
         // Lock all existing contacts; the host must also prevent new inserts and runtime reads during maintenance.
         const rows=(await db.query(`SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,s.source_digest,s.target_digest,s.channel AS shadow_channel ${join} WHERE c.application_id=$1 ORDER BY c.contact_id LIMIT 501 FOR UPDATE OF c`,[app])).rows;
         if(rows.length!==c.expectedCount)throw new Error('Contact lookup cutover count mismatch');
@@ -60,7 +94,7 @@ export function createPostgresContactLookupStagingStore(pool){
       });
     },
     async stageOne(c,transform){if(typeof transform!=='function')throw new TypeError('Invalid staging transform');return tx(c,true,async(db,app,m)=>{
-      if(m?.active_index!=='source')throw new Error('Online target index active');
+      if(m?.consolidation_state!=='none'||m?.active_index!=='source')throw new Error('Online target index active');
       const r=(await db.query(`SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope ${join} WHERE c.application_id=$1 AND NOT (${valid}) IS TRUE ORDER BY c.contact_id LIMIT 1 FOR UPDATE OF c`,[app])).rows[0];
       if(!r)return false;
       const digest=transform({contactId:r.contact_id,subjectId:r.subject_id,channel:r.channel,lookupDigest:r.lookup_digest,envelope:r.contact_envelope});

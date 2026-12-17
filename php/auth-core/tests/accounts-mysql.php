@@ -73,6 +73,7 @@ $accountExists=(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables 
 if(!$accountExists)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/002_accounts_profiles.sql'));
 if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_shadow'")->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/018_contact_lookup_staging.sql')) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
 if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='active_index'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/019_contact_lookup_active.sql'));
+if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='consolidation_state'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/020_contact_lookup_consolidation.sql'));
 $store=new PdoAccountStore($pdo);
 $sessionStore=new PdoSessionStore($pdo);
 $app='it-'.bin2hex(random_bytes(8));
@@ -564,3 +565,33 @@ dbAccountCheck($online->activateIndex(array_replace($activation,['expectedActive
 dbAccountCheck($oldReader->findVerifiedContact('email','synthetic@example.test')['contactId']===$cid&&$oldReader->findVerifiedContact('email','active@example.test')['contactId']===$added);
 dbAccountCheck($online->runBatch($input)['staged']===1&&$online->status('worker')===['total'=>3,'prepared'=>3,'remaining'=>0]);
 echo "MySQL logical contact index activation passed\n";
+
+$maintenance=false;$gate=static function($c)use(&$maintenance){return $maintenance;};
+$compact=new \SharedPlatform\Auth\ContactLookupStaging($a,$stagingStore,$old,$next,$keys,$auth,$gate);
+$reject(static fn()=>$compact->beginConsolidation('worker'),'maintenance barrier required');$maintenance=true;
+$reject(static fn()=>$compact->beginConsolidation('worker'),'state mismatch');
+$online->activateIndex($activation);
+dbAccountCheck($compact->beginConsolidation('worker')===['state'=>'running','total'=>3,'moved'=>0]);
+$reject(static fn()=>$compact->finishConsolidation('worker'),'incomplete');
+$reject(static fn()=>$dual->findVerifiedContact('email','synthetic@example.test'),'transition unavailable');
+$reject(static fn()=>$oldReader->setContact($subject,'email','blocked@example.test'),'maintenance active');
+dbAccountCheck($compact->consolidateBatch(['context'=>'worker','limit'=>1])===['batchMoved'=>1,'state'=>'running','total'=>3,'moved'=>1]);
+$resumed=new \SharedPlatform\Auth\ContactLookupStaging($a,$stagingStore,$old,$next,$keys,$auth,$gate);
+dbAccountCheck($resumed->consolidationStatus('worker')===['state'=>'running','total'=>3,'moved'=>1]);
+$s=$pdo->prepare('SELECT contact_id,target_digest FROM shared_auth_contact_lookup_shadow WHERE application_id=? ORDER BY contact_id LIMIT 1');$s->execute([$a]);$remaining=$s->fetch(PDO::FETCH_ASSOC);
+$pdo->prepare('UPDATE shared_auth_contact_lookup_shadow SET target_digest=? WHERE application_id=? AND contact_id=?')->execute([str_repeat('d',64),$a,$remaining['contact_id']]);
+$reject(static fn()=>$resumed->consolidateBatch(['context'=>'worker','limit'=>1]),'digest mismatch');
+dbAccountCheck($resumed->consolidationStatus('worker')['moved']===1);
+$pdo->prepare('UPDATE shared_auth_contact_lookup_shadow SET target_digest=? WHERE application_id=? AND contact_id=?')->execute([$remaining['target_digest'],$a,$remaining['contact_id']]);
+dbAccountCheck($resumed->consolidateBatch(['context'=>'worker','limit'=>50])===['batchMoved'=>2,'state'=>'running','total'=>3,'moved'=>3]);
+dbAccountCheck($resumed->finishConsolidation('worker')===['state'=>'done','total'=>3,'moved'=>3]);
+$newReader=new ProfileService($store,$a,'enc-stage',static fn($k)=>$k==='enc-stage'?$enc:null,$next);
+dbAccountCheck($newReader->findVerifiedContact('email','synthetic@example.test')['contactId']===$cid&&$newReader->findVerifiedContact('email','active@example.test')['contactId']===$added);
+dbAccountCheck(is_string($newReader->setContact($subject,'email','fresh@example.test')));
+dbAccountCheck($newReader->setContact($otherSubject,'email','synthetic@example.test')===null);
+$reject(static fn()=>$oldReader->findVerifiedContact('email','synthetic@example.test'),'key mismatch');
+$reject(static fn()=>$oldReader->setContact($subject,'email','obsolete@example.test'),'key mismatch');
+$reject(static fn()=>$dual->findVerifiedContact('email','synthetic@example.test'),'transition unavailable');
+$s=$pdo->prepare('SELECT count(*) FROM shared_auth_contact_lookup_shadow WHERE application_id=?');$s->execute([$a]);dbAccountCheck((int)$s->fetchColumn()===0);
+dbAccountCheck($store->findContact($b,'email',$digest($old,$b,'synthetic@example.test'),true)['contactId']===$cid);
+echo "MySQL contact consolidation passed\n";

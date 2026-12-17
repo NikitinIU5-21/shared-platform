@@ -30,6 +30,25 @@ final class ContactLookupStaging
             return hash_hmac('sha256',$message,$this->targetKey);
         }finally{unset($key,$plain,$value,$message);}
     }
+    private function maintenance(string $action,mixed $context):void
+    {
+        $this->allow($action,$context);
+        if($this->canSwitch===null||($this->canSwitch)($this->scope+['context'=>$context])!==true)throw new \RuntimeException('Contact lookup maintenance barrier required');
+    }
+    public function consolidationStatus(mixed $context=null):array{$this->allow('lookup_stage_count',$context);return $this->store->consolidationStatus($this->scope);}
+    public function beginConsolidation(mixed $context=null):array{$this->maintenance('lookup_consolidation_begin',$context);return $this->store->beginConsolidation($this->scope);}
+    public function consolidateBatch(array $input=[]):array
+    {
+        $limit=$input['limit']??20;$context=$input['context']??null;
+        if(!is_int($limit)||$limit<1||$limit>50)throw new \InvalidArgumentException('Invalid consolidation limit');
+        $moved=0;
+        for(;$moved<$limit;$moved++){
+            $this->maintenance('lookup_consolidation_run',$context);
+            if(!$this->store->consolidateOne($this->scope,$this->transform(...)))break;
+        }
+        return ['batchMoved'=>$moved]+$this->store->consolidationStatus($this->scope);
+    }
+    public function finishConsolidation(mixed $context=null):array{$this->maintenance('lookup_consolidation_finish',$context);return $this->store->finishConsolidation($this->scope);}
     public function onlineStatus(mixed $context=null):array
     {
         $this->allow('lookup_stage_count',$context);

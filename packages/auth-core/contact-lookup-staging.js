@@ -26,6 +26,30 @@ export function createContactLookupStaging({applicationId,store,sourceKey,target
     }finally{key?.fill(0);plain?.fill(0);}
   }
   return {
+    async consolidationStatus({context}={}){
+      await allow('lookup_stage_count',context);
+      return store.consolidationStatus(c);
+    },
+    async beginConsolidation({context}={}){
+      await allow('lookup_consolidation_begin',context);
+      if(typeof canSwitch!=='function'||await canSwitch({...c,context})!==true)throw new Error('Contact lookup maintenance barrier required');
+      return store.beginConsolidation(c);
+    },
+    async consolidateBatch({context,limit=20}={}){
+      if(!Number.isInteger(limit)||limit<1||limit>50)throw new TypeError('Invalid consolidation limit');
+      let moved=0;
+      for(;moved<limit;moved++){
+        await allow('lookup_consolidation_run',context);
+        if(typeof canSwitch!=='function'||await canSwitch({...c,context})!==true)throw new Error('Contact lookup maintenance barrier required');
+        const ok=await store.consolidateOne(c,transform);if(ok===false)break;if(ok!==true)throw new Error('Invalid consolidation result');
+      }
+      return {batchMoved:moved,...await store.consolidationStatus(c)};
+    },
+    async finishConsolidation({context}={}){
+      await allow('lookup_consolidation_finish',context);
+      if(typeof canSwitch!=='function'||await canSwitch({...c,context})!==true)throw new Error('Contact lookup maintenance barrier required');
+      return store.finishConsolidation(c);
+    },
     async onlineStatus({context}={}){
       await allow('lookup_stage_count',context);
       if(typeof store.onlineStatus!=='function')throw new Error('Online contact lookup unsupported');

@@ -47,6 +47,7 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     if(!accountTable.rows[0].present)await pool.query(accountSql);
     if(!(await pool.query("SELECT to_regclass('public.shared_auth_contact_lookup_shadow') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/018_contact_lookup_staging.sql',import.meta.url),'utf8'));
     if(!(await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='active_index'")).rowCount)await pool.query(await readFile(new URL('../database/postgresql/019_contact_lookup_active.sql',import.meta.url),'utf8'));
+    if(!(await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='consolidation_state'")).rowCount)await pool.query(await readFile(new URL('../database/postgresql/020_contact_lookup_consolidation.sql',import.meta.url),'utf8'));
     const store=createPostgresAccountStore(pool),sessionStore=createPostgresSessionStore(pool);
     const app='it-'+randomUUID(),login='teacher'+randomBytes(3).toString('hex');
     const registration=createAccountRegistration({store,applicationId:app,policy:{mode:'open',allowAdminCreation:true}});
@@ -538,6 +539,40 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
       assert.equal((await oldReader.findVerifiedContact('email','active@example.test')).contactId,added.contactId);
       assert.equal((await online.runBatch(input)).staged,1);
       assert.deepEqual(await online.status(input),{total:4,prepared:4,remaining:0});
+      let barrier=false;
+      const compact=createContactLookupStaging({...cfg,canSwitch:()=>barrier});
+      const op={context:'worker'};
+      await assert.rejects(compact.beginConsolidation(op),/maintenance barrier required/);
+      barrier=true;
+      await assert.rejects(compact.beginConsolidation(op),/state mismatch/);
+      await online.activateIndex(activation);
+      assert.deepEqual(await compact.beginConsolidation(op),{state:'running',total:4,moved:0});
+      await assert.rejects(compact.finishConsolidation(op),/incomplete/);
+      await assert.rejects(dual.findVerifiedContact('email','synthetic@example.test'),/transition unavailable/);
+      await assert.rejects(oldReader.setContact(subject,'email','blocked@example.test'),/maintenance active/);
+      await assert.rejects(online.activateIndex({...activation,expectedActiveIndex:'target',activeIndex:'source'}),/active index changed/);
+      const first=await compact.consolidateBatch({...op,limit:1});
+      assert.deepEqual(first,{batchMoved:1,state:'running',total:4,moved:1});
+      const resumed=createContactLookupStaging({...cfg,canSwitch:()=>barrier});
+      assert.deepEqual(await resumed.consolidationStatus(op),{state:'running',total:4,moved:1});
+      const remaining=(await pool.query('SELECT contact_id,target_digest FROM shared_auth_contact_lookup_shadow WHERE application_id=$1 ORDER BY contact_id LIMIT 1',[a])).rows[0];
+      await pool.query('UPDATE shared_auth_contact_lookup_shadow SET target_digest=$3 WHERE application_id=$1 AND contact_id=$2',[a,remaining.contact_id,'d'.repeat(64)]);
+      await assert.rejects(resumed.consolidateBatch({...op,limit:1}),/digest mismatch/);
+      assert.equal((await resumed.consolidationStatus(op)).moved,1);
+      await pool.query('UPDATE shared_auth_contact_lookup_shadow SET target_digest=$3 WHERE application_id=$1 AND contact_id=$2',[a,remaining.contact_id,remaining.target_digest]);
+      assert.deepEqual(await resumed.consolidateBatch({...op,limit:50}),{batchMoved:3,state:'running',total:4,moved:4});
+      assert.deepEqual(await resumed.finishConsolidation(op),{state:'done',total:4,moved:4});
+      const newReader=createProfileService({...dualConfig,lookupKey:next,lookupTargetKey:null});
+      assert.equal((await newReader.findVerifiedContact('email','synthetic@example.test')).contactId,cid);
+      assert.equal((await newReader.findVerifiedContact('email','active@example.test')).contactId,added.contactId);
+      assert.equal((await newReader.setContact(subject,'email','fresh@example.test')).saved,true);
+      assert.equal((await newReader.setContact(otherSubject,'email','synthetic@example.test')).saved,false);
+      await assert.rejects(oldReader.findVerifiedContact('email','synthetic@example.test'),/key mismatch/);
+      await assert.rejects(oldReader.setContact(subject,'email','obsolete@example.test'),/key mismatch/);
+      await assert.rejects(dual.findVerifiedContact('email','synthetic@example.test'),/transition unavailable/);
+      assert.equal((await pool.query('SELECT count(*) AS n FROM shared_auth_contact_lookup_shadow WHERE application_id=$1',[a])).rows[0].n,'0');
+      assert.equal((await store.findContact(b,'email',digest(old,b,'synthetic@example.test'),true)).contactId,cid);
+
 
 
 
