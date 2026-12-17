@@ -8,7 +8,7 @@ function invCheck(bool $ok):void{if(!$ok)throw new RuntimeException('Inventory c
 foreach(['MYSQL'=>'mysql','PG'=>'postgresql'] as $prefix=>$dialect){
     $dsn=getenv('TEST_'.$prefix.'_DSN');if(!$dsn)throw new RuntimeException('Database DSN required');
     $pdo=new PDO($dsn,getenv('TEST_'.$prefix.'_USER'),getenv('TEST_'.$prefix.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
-    $pdo->exec(file_get_contents(__DIR__.'/../../../database/'.$dialect.'/026_media_inventory_checkpoints.sql'));
+    $pdo->exec(str_replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS',file_get_contents(__DIR__.'/../../../database/'.$dialect.'/026_media_inventory_checkpoints.sql')));
     try{
         $store=new PdoInventoryCheckpoint($pdo);
         $c=['applicationId'=>'inventory-app','campaignId'=>bin2hex(random_bytes(32)),'keyId'=>'old','fenceId'=>'fence-1','limit'=>1];
@@ -27,5 +27,5 @@ foreach(['MYSQL'=>'mysql','PG'=>'postgresql'] as $prefix=>$dialect){
         invCheck(!$factory()->step($c)['advanced']);
         try{$factory()->step(array_replace($c,['fenceId'=>'new-fence']));throw new LogicException('Expected scope rejection');}catch(RuntimeException $e){invCheck($e->getMessage()==='Inventory checkpoint scope mismatch');}
         $allowed=false;try{$factory()->step($c);throw new LogicException('Expected denial');}catch(RuntimeException $e){invCheck($e->getMessage()==='Inventory campaign denied');}
-    }finally{$pdo->exec('DROP TABLE shared_media_inventory_checkpoints');}
+    }finally{if(isset($c))$pdo->prepare('DELETE FROM shared_media_inventory_checkpoints WHERE application_id=? AND campaign_id=?')->execute([$c['applicationId'],$c['campaignId']]);}
 }
