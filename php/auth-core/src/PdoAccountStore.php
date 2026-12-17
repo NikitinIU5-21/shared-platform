@@ -177,13 +177,14 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     }
     private function legacyLookupLock(string $applicationId,?string $keyTag):void
     {
-        $m=$this->run('SELECT active_index,consolidation_state,target_tag FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$applicationId])->fetch(\PDO::FETCH_ASSOC);
+        $m=$this->run('SELECT active_index,consolidation_state,target_tag,source_tag,require_key_tag FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$applicationId])->fetch(\PDO::FETCH_ASSOC);
         if(($m['consolidation_state']??null)==='running')throw new \RuntimeException('Contact lookup maintenance active');
         if(($m['consolidation_state']??null)==='done'){
             if($keyTag!==$m['target_tag'])throw new \RuntimeException('Contact lookup key mismatch');
             return;
         }
         if($m&&$m['active_index']!=='source')throw new \RuntimeException('Dual contact lookup required');
+        if($m&&(int)$m['require_key_tag']===1&&$keyTag!==$m['source_tag'])throw new \RuntimeException('Contact lookup key mismatch');
     }
     private function transitionLock(array $c):string
     {

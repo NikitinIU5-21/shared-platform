@@ -30,6 +30,12 @@ final class ContactLookupStaging
             return hash_hmac('sha256',$message,$this->targetKey);
         }finally{unset($key,$plain,$value,$message);}
     }
+    public function restartCampaign(mixed $context=null):array
+    {
+        $this->allow('lookup_campaign_restart',$context);
+        if($this->canActivate===null||!is_callable([$this->store,'restartCampaign'])||($this->canActivate)($this->scope+['context'=>$context])!==true)throw new \RuntimeException('Contact lookup deployment gate required');
+        return $this->store->restartCampaign($this->scope);
+    }
     private function maintenance(string $action,mixed $context):void
     {
         $this->allow($action,$context);

@@ -12,13 +12,14 @@ export function createPostgresAccountStore(pool) {
     finally { db.release(); }
   }
   async function legacyLookupLock(db,applicationId,keyTag){
-    const m=(await db.query('SELECT active_index,consolidation_state,target_tag FROM shared_auth_contact_lookup_campaigns WHERE application_id=$1 FOR SHARE',[applicationId])).rows[0];
+    const m=(await db.query('SELECT active_index,consolidation_state,target_tag,source_tag,require_key_tag FROM shared_auth_contact_lookup_campaigns WHERE application_id=$1 FOR SHARE',[applicationId])).rows[0];
     if(m?.consolidation_state==='running')throw new Error('Contact lookup maintenance active');
     if(m?.consolidation_state==='done'){
       if(keyTag!==m.target_tag)throw new Error('Contact lookup key mismatch');
       return;
     }
     if(m&&m.active_index!=='source')throw new Error('Dual contact lookup required');
+    if(m?.require_key_tag===true&&keyTag!==m.source_tag)throw new Error('Contact lookup key mismatch');
   }
   async function transitionLock(db,c){
     const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);

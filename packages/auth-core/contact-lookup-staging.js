@@ -26,6 +26,11 @@ export function createContactLookupStaging({applicationId,store,sourceKey,target
     }finally{key?.fill(0);plain?.fill(0);}
   }
   return {
+    async restartCampaign({context}={}){
+      await allow('lookup_campaign_restart',context);
+      if(typeof canActivate!=='function'||typeof store.restartCampaign!=='function'||await canActivate({...c,context})!==true)throw new Error('Contact lookup deployment gate required');
+      return store.restartCampaign(c);
+    },
     async consolidationStatus({context}={}){
       await allow('lookup_stage_count',context);
       return store.consolidationStatus(c);
