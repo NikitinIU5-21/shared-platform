@@ -27,6 +27,7 @@ $symbols=[
     ['interface','SharedPlatform\\Backup\\BackupStorage'],
     ['class','SharedPlatform\\Backup\\BackupStorageRouter'],
     ['class','SharedPlatform\\Backup\\ReceiverBackupStorage'],
+    ['class','SharedPlatform\\Backup\\BackupChunkCodec'],
     ['class','SharedPlatform\\Media\\MediaService'],
     ['interface','SharedPlatform\\Media\\MediaObjectStore'],
     ['interface','SharedPlatform\\Media\\MediaMetadataStore'],
