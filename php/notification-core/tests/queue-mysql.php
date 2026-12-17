@@ -192,6 +192,9 @@ $abandoned=str_repeat('f',64);$streamStore->begin(['applicationId'=>$ca,'subject
 mysqlQueueCheck($stream->download($owner,$abandoned,'worker')===null);
 $pdo->prepare('UPDATE shared_stream_exports SET created_at=1,expires_at=61 WHERE application_id=? AND archive_id=?')->execute([$ca,$abandoned]);
 mysqlQueueCheck($stream->prune('worker',1)===1);
+$s=$pdo->prepare("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_media_holds'");$s->execute();
+if(!(int)$s->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/014_media_holds.sql')) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
+$pdo->prepare('INSERT INTO shared_media_holds(application_id,object_id,hold_id,created_at) VALUES(?,?,?,1)')->execute([$ca,$ids[1],str_repeat('a',64)]);
 $req=$lifecycle->beginDeletion($owner,'worker');
 mysqlQueueCheck($stream->download($owner,$large['archiveId'],'worker')===null);
 mysqlQueueCheck($archive->download($owner,$ar2['archiveId'],'worker')===null);
@@ -204,6 +207,9 @@ $failed=false;try{$cleanup->runBatch($input);}catch(RuntimeException $e){$failed
 $s=$pdo->prepare('SELECT status FROM shared_media_objects WHERE application_id=? AND object_id=?');$s->execute([$ca,$ids[0]]);mysqlQueueCheck($s->fetchColumn()==='deleting');
 mysqlQueueCheck(!$cleanup->canErase($input));$objects->offline=false;
 $b=$cleanup->runBatch($input);mysqlQueueCheck($b['jobsRemoved']===1&&$b['mediaRemoved']===1&&!$b['complete']);
+$s=$pdo->prepare('SELECT status FROM shared_media_objects WHERE application_id=? AND object_id=?');$s->execute([$ca,$ids[1]]);mysqlQueueCheck($s->fetchColumn()==='active');
+mysqlQueueCheck($cleanup->runBatch($input)['mediaRemoved']===0&&!$cleanup->canErase($input));
+$pdo->prepare('DELETE FROM shared_media_holds WHERE application_id=? AND object_id=?')->execute([$ca,$ids[1]]);
 $b=$cleanup->runBatch($input);mysqlQueueCheck($b['mediaRemoved']===1&&$b['remaining']===['jobs'=>1,'preferences'=>0,'media'=>0]);
 mysqlQueueCheck(!$lifecycle->finalizeDeletion($owner,$req['requestId'],'worker')['erased']);
 $holdStore=new PdoNotificationHoldStore($pdo);$holds=new NotificationHolds($ca,$holdStore,static fn($c)=>$c['context']==='worker');

@@ -156,6 +156,8 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     assert.equal(await stream.download({...arInput,archiveId:abandoned}),null);
     await pool.query('UPDATE shared_stream_exports SET created_at=1,expires_at=61 WHERE application_id=$1 AND archive_id=$2',[ca,abandoned]);
     assert.equal(await stream.prune({context:'worker',limit:1}),1);
+    if(!(await pool.query("SELECT to_regclass('public.shared_media_holds') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/014_media_holds.sql',import.meta.url),'utf8'));
+    await pool.query('INSERT INTO shared_media_holds(application_id,object_id,hold_id,created_at) VALUES($1,$2,$3,1)',[ca,ids[1],'a'.repeat(64)]);
     const req=await lifecycle.beginDeletion({subjectId:owner,context:'worker'});
     assert.equal(await stream.download({...arInput,archiveId:large.archiveId}),null);
     assert.equal(await archive.download({...arInput,archiveId:ar2.archiveId}),null);
@@ -169,6 +171,10 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     assert.equal((await pool.query('SELECT status FROM shared_media_objects WHERE application_id=$1 AND object_id=$2',[ca,ids[0]])).rows[0].status,'deleting');
     assert.equal(await cleanup.canErase(input),false);
     failObject=false;const batch=await cleanup.runBatch(input);assert.equal(batch.jobsRemoved,1);assert.equal(batch.mediaRemoved,1);assert.equal(batch.complete,false);
+    assert.equal((await pool.query('SELECT status FROM shared_media_objects WHERE application_id=$1 AND object_id=$2',[ca,ids[1]])).rows[0].status,'active');
+    assert.equal((await cleanup.runBatch(input)).mediaRemoved,0);
+    assert.equal(await cleanup.canErase(input),false);
+    await pool.query('DELETE FROM shared_media_holds WHERE application_id=$1 AND object_id=$2',[ca,ids[1]]);
     const batch2=await cleanup.runBatch(input);assert.equal(batch2.mediaRemoved,1);assert.deepEqual(batch2.remaining,{jobs:1,preferences:0,media:0});
     assert.equal((await lifecycle.finalizeDeletion(input)).erased,false);
     const holdStore=createPostgresNotificationHoldStore(pool),holds=createNotificationHolds({applicationId:ca,store:holdStore,authorize:c=>c.context==='worker'});

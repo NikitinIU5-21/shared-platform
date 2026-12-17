@@ -94,6 +94,7 @@ final class PdoMediaMetadataStore implements MediaMetadataStore
             $r=$this->run('SELECT owner_id,status FROM shared_media_objects WHERE application_id=? AND object_id=? FOR UPDATE',
                 [$applicationId,$objectId])->fetch(\PDO::FETCH_ASSOC);
             if(!$r||$r['owner_id']!==$ownerId||!in_array($r['status'],['active','deleting'],true))return false;
+            if($this->run('SELECT 1 FROM shared_media_holds WHERE application_id=? AND object_id=? LIMIT 1',[$applicationId,$objectId])->fetchColumn()!==false)return false;
             if($r['status']==='active')$this->run("UPDATE shared_media_objects SET status='deleting' WHERE application_id=? AND object_id=? AND owner_id=?",
                 [$applicationId,$objectId,$ownerId]);
             return true;

@@ -31,7 +31,7 @@ export function createPostgresAccountCleanupStore(pool){
     async markMediaBatch(c){
       const n=limit(c);
       return tx(c,async(db,a)=>{
-        const rows=(await db.query('SELECT object_id FROM shared_media_objects WHERE application_id=$1 AND owner_id=$2 ORDER BY object_id LIMIT $3 FOR UPDATE',[...a,n])).rows;
+        const rows=(await db.query('SELECT object_id FROM shared_media_objects WHERE application_id=$1 AND owner_id=$2 AND NOT EXISTS (SELECT 1 FROM shared_media_holds h WHERE h.application_id=shared_media_objects.application_id AND h.object_id=shared_media_objects.object_id) ORDER BY object_id LIMIT $3 FOR UPDATE',[...a,n])).rows;
         for(const row of rows)await db.query("UPDATE shared_media_objects SET status='deleting' WHERE application_id=$1 AND owner_id=$2 AND object_id=$3",[...a,row.object_id]);
         return rows.map(r=>r.object_id);
       });

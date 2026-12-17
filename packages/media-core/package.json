@@ -6,7 +6,9 @@
   "exports": {
     ".": "./index.js",
     "./filesystem-store": "./filesystem-store.js",
-    "./postgres-store": "./postgres-store.js"
+    "./postgres-store": "./postgres-store.js",
+    "./legal-holds": "./legal-holds.js",
+    "./postgres-hold-store": "./postgres-hold-store.js"
   },
   "engines": {
     "node": ">=22"

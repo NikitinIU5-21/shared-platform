@@ -28,6 +28,7 @@
 - [x] account lifecycle phase 4a: bounded extensible TAR export, owner-scoped media adapter, encrypted temporary SQL storage, authorized download and expiry cleanup (Node/PHP, PostgreSQL/MySQL);
 - [x] account lifecycle phase 4b: bounded streaming TAR archives, encrypted ordered chunks and authenticated completion descriptor, paged media providers and expiry cleanup (Node/PHP, PostgreSQL/MySQL);
 - [x] notification history per-record preservation holds: independent authorized holds, FK deletion protection, skip held records in shared notification cleanup routes (Node/PHP, PostgreSQL/MySQL);
+- [x] media per-record preservation holds: active-state restrictive FK, direct and account-cleanup deletion guards (Node/PHP, PostgreSQL/MySQL);
 - [ ] product-specific adapters and HTTP delivery, durable external cleanup orchestration, holds for other data categories and production retention policy integration;
 - transaction/race-condition review and independent security audit.
 
