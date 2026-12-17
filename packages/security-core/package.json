@@ -14,6 +14,7 @@
     "./postgres-key-lifecycle": "./postgres-key-lifecycle.js",
     "./postgres-key-inventory": "./postgres-key-inventory.js",
     "./postgres-authenticated-profile-inventory": "./postgres-authenticated-profile-inventory.js",
+    "./postgres-authenticated-service-inventory": "./postgres-authenticated-service-inventory.js",
     "./csrf": "./csrf.js",
     "./origin": "./origin.js",
     "./rate-limit": "./rate-limit.js",
