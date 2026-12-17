@@ -207,19 +207,29 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     }
     public function markContactVerified(string $applicationId,string $subjectId,string $contactId,int $verifiedAt):bool
     {
-        return $this->run("UPDATE shared_auth_contacts SET verified_at=?,updated_at=? WHERE application_id=? AND subject_id=? AND contact_id=? AND verified_at IS NULL AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
+        return $this->transaction(function()use($applicationId,$subjectId,$contactId,$verifiedAt):bool{
+            if($this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$applicationId,$subjectId])->fetchColumn()!=='active')return false;
+            return $this->run("UPDATE shared_auth_contacts SET verified_at=?,updated_at=? WHERE application_id=? AND subject_id=? AND contact_id=? AND verified_at IS NULL AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
             [$verifiedAt,$verifiedAt,$applicationId,$subjectId,$contactId])->rowCount()===1;
+        });
     }
     public function deleteContact(string $applicationId,string $subjectId,string $contactId):bool
     {
-        return $this->run("DELETE FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
+        return $this->transaction(function()use($applicationId,$subjectId,$contactId):bool{
+            if($this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$applicationId,$subjectId])->fetchColumn()!=='active')return false;
+            return $this->run("DELETE FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
             [$applicationId,$subjectId,$contactId])->rowCount()===1;
+        });
     }
     public function recordConsent(array $record):bool
     {
-        $s=$this->run("INSERT INTO shared_auth_consents (application_id,subject_id,purpose,document_version,accepted_at) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE accepted_at=accepted_at",
+        return $this->transaction(function()use($record):bool{
+            $status=$this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$record['applicationId'],$record['subjectId']])->fetchColumn();
+            if(!in_array($status,['pending','active'],true))return false;
+            $s=$this->run("INSERT INTO shared_auth_consents (application_id,subject_id,purpose,document_version,accepted_at) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE accepted_at=accepted_at",
             [$record['applicationId'],$record['subjectId'],$record['purpose'],$record['documentVersion'],$record['acceptedAt']]);
-        return $s->rowCount()===1;
+            return $s->rowCount()===1;
+        });
     }
     public function withdrawConsent(array $record):bool
     {

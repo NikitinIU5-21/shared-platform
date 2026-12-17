@@ -218,30 +218,33 @@ export function createPostgresAccountStore(pool) {
       }); } catch(e){if(e.code==='23505')return false;throw e;}
     },
     async markContactVerified(applicationId, subjectId, contactId, verifiedAt) {
-      const db = await pool.connect();
-      try {
+      return transaction(async db => {
+        const account=await db.query('SELECT status FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2 FOR UPDATE',[applicationId,subjectId]);
+        if(account.rows[0]?.status!=='active')return false;
         const r = await db.query(
           "UPDATE shared_auth_contacts SET verified_at=$4,updated_at=$4 WHERE application_id=$1 AND subject_id=$2 AND contact_id=$3 AND verified_at IS NULL AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
           [applicationId,subjectId,contactId,verifiedAt]);
         return r.rowCount === 1;
-      } finally { db.release(); }
+      });
     },
     async deleteContact(applicationId, subjectId, contactId) {
-      const db = await pool.connect();
-      try {
+      return transaction(async db => {
+        const account=await db.query('SELECT status FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2 FOR UPDATE',[applicationId,subjectId]);
+        if(account.rows[0]?.status!=='active')return false;
         const r = await db.query("DELETE FROM shared_auth_contacts WHERE application_id=$1 AND subject_id=$2 AND contact_id=$3 AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
           [applicationId,subjectId,contactId]);
         return r.rowCount === 1;
-      } finally { db.release(); }
+      });
     },
     async recordConsent({applicationId,subjectId,purpose,documentVersion,acceptedAt}) {
-      const db = await pool.connect();
-      try {
+      return transaction(async db => {
+        const account=await db.query('SELECT status FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2 FOR UPDATE',[applicationId,subjectId]);
+        if(!['pending','active'].includes(account.rows[0]?.status))return false;
         const r = await db.query(
           "INSERT INTO shared_auth_consents (application_id,subject_id,purpose,document_version,accepted_at) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (application_id,subject_id,purpose,document_version) DO NOTHING",
           [applicationId,subjectId,purpose,documentVersion,acceptedAt]);
         return r.rowCount === 1;
-      } finally { db.release(); }
+      });
     },
     async withdrawConsent({applicationId,subjectId,purpose,documentVersion,withdrawnAt}) {
       const db = await pool.connect();

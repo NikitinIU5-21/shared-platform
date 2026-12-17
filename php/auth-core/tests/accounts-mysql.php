@@ -352,6 +352,11 @@ foreach(['shared_auth_consents','shared_auth_accounts'] as $table){
     $blocked=false;try{$pdo->prepare('DELETE FROM '.$table.' WHERE application_id=? AND subject_id=?')->execute([$app,$lifeSubject]);}catch(PDOException $e){$blocked=str_starts_with($e->getCode(),'23');}dbAccountCheck($blocked);
 }
 $req=$lifecycle->beginDeletion($lifeSubject,'trusted');
+$s=$pdo->prepare('SELECT contact_id FROM shared_auth_contacts WHERE application_id=? AND subject_id=?');$s->execute([$app,$lifeSubject]);$frozenContact=$s->fetchColumn();
+dbAccountCheck(!$store->markContactVerified($app,$lifeSubject,$frozenContact,time()));
+dbAccountCheck(!$store->deleteContact($app,$lifeSubject,$frozenContact));
+dbAccountCheck(!$store->recordConsent(['applicationId'=>$app,'subjectId'=>$lifeSubject,'purpose'=>'new','documentVersion'=>'v1','acceptedAt'=>1]));
+dbAccountCheck($store->withdrawConsent(['applicationId'=>$app,'subjectId'=>$lifeSubject,'purpose'=>'test','documentVersion'=>'v1','withdrawnAt'=>2]));
 dbAccountCheck($personal->exportAuth($lifeSubject,'trusted')['contacts'][0]['value']==='lifecycle@example.test');
 dbAccountCheck($req['accountStatus']==='disabled'&&$lifecycle->beginDeletion($lifeSubject,'trusted')['requestId']===$req['requestId']);
 dbAccountCheck($lifecycle->getDeletion($lifeSubject,'trusted')['requestId']===$req['requestId']);
@@ -365,6 +370,19 @@ $oi=['subjectId'=>$lifeSubject,'requestId'=>$req['requestId'],'context'=>'truste
 dbAccountCheck($orch->status($oi)['status']==='not_started'&&$orch->runNext($oi)['status']==='held');
 $policy=true;
 $sc=['applicationId'=>$app,'subjectId'=>$lifeSubject,'requestId'=>$req['requestId'],'stepCount'=>2,'planHash'=>hash('sha256',json_encode(['v1','product','shared'],JSON_THROW_ON_ERROR))];
+$guardSubject=bin2hex(random_bytes(16));$guardReq=str_repeat('e',64);
+$pdo->prepare("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES(?,?,'active',1,1)")->execute([$app,$guardSubject]);
+$lifeStore->freeze(['applicationId'=>$app,'subjectId'=>$guardSubject,'requestId'=>$guardReq]);
+$gs=array_replace($sc,['subjectId'=>$guardSubject,'requestId'=>$guardReq]);
+$orchStore->claim($gs+['token'=>str_repeat('f',64),'leaseSeconds'=>30]);
+$permissive=new AccountLifecycle($app,$lifeStore,static fn($c)=>true,static fn($c)=>true);
+dbAccountCheck(!$permissive->finalizeDeletion($guardSubject,$guardReq,'trusted')['erased']);
+dbAccountCheck($lifeStore->getRequest($gs)['requestId']===$guardReq);
+$orchStore->settle($gs+['token'=>str_repeat('f',64),'stepIndex'=>0,'done'=>true,'delaySeconds'=>0]);
+dbAccountCheck(!$lifeStore->erase($gs));
+$orchStore->claim($gs+['token'=>str_repeat('1',64),'leaseSeconds'=>30]);
+$orchStore->settle($gs+['token'=>str_repeat('1',64),'stepIndex'=>1,'done'=>true,'delaySeconds'=>0]);
+dbAccountCheck($lifeStore->erase($gs));
 $token=str_repeat('d',64);
 dbAccountCheck($orchStore->claim($sc+['token'=>$token,'leaseSeconds'=>30])['status']==='claimed'&&$orch->runNext($oi)['status']==='busy');
 $pdo->prepare('UPDATE shared_auth_deletion_progress SET lease_until=1 WHERE application_id=? AND subject_id=?')->execute([$app,$lifeSubject]);

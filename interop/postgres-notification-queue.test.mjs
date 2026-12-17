@@ -159,6 +159,7 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     if(!(await pool.query("SELECT to_regclass('public.shared_media_holds') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/014_media_holds.sql',import.meta.url),'utf8'));
     await pool.query('INSERT INTO shared_media_holds(application_id,object_id,hold_id,created_at) VALUES($1,$2,$3,1)',[ca,ids[1],'a'.repeat(64)]);
     if(!(await pool.query("SELECT to_regclass('public.shared_auth_preservation_holds') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/015_auth_holds.sql',import.meta.url),'utf8'));
+    if(!(await pool.query("SELECT to_regclass('public.shared_auth_deletion_progress') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/016_deletion_orchestrator.sql',import.meta.url),'utf8'));
     const req=await lifecycle.beginDeletion({subjectId:owner,context:'worker'});
     assert.equal(await stream.download({...arInput,archiveId:large.archiveId}),null);
     assert.equal(await archive.download({...arInput,archiveId:ar2.archiveId}),null);
