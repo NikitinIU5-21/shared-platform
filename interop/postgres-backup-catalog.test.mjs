@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {randomBytes} from 'node:crypto';
+import pg from 'pg';
+import {createPostgresBackupCatalog} from '../packages/backup-core/postgres-catalog.js';
+import {createBackupProducer} from '../packages/backup-core/producer.js';
+import {createBackupStorageRouter} from '../packages/backup-core/index.js';
+import {createBackupChunkCodec} from '../packages/backup-core/encrypted-chunks.js';
+import {createBackupManifestCodec} from '../packages/backup-core/manifest.js';
+import {createKeyProvider} from '../packages/security-core/key-provider.js';
+test('durable catalog integrates producer and rejects duplicate or inconsistent completion',async()=>{
+  if(!process.env.TEST_PG_URL)throw Error('TEST_PG_URL required');
+  const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL});
+  const c={applicationId:'backup-'+randomBytes(8).toString('hex'),environment:'test',backupId:randomBytes(32).toString('hex'),targets:['disk','offline']};
+  const chunkCodec=createBackupChunkCodec({keyProvider:createKeyProvider({activeKeyId:'backup',resolveKey:()=>Buffer.alloc(32,5)})}),manifestCodec=createBackupManifestCodec({chunkCodec});
+  let allowed=true;
+  const authorize=s=>allowed&&s.applicationId===c.applicationId;
+  const factory=()=>createPostgresBackupCatalog({pool,manifestCodec,authorize});
+  const objects=new Map();
+  const router=createBackupStorageRouter({targets:{disk:{put(v){objects.set(v.objectId,Buffer.from(v.bytes));return 'stored';},get(v){return objects.get(v.objectId);}},offline:{put(){throw Error('offline');},get(){throw Error('offline');}}},authorize});
+  try{
+    await pool.query((await readFile(new URL('../database/postgresql/029_backup_catalog.sql',import.meta.url),'utf8')).replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS'));
+    const catalog=factory(),produce=createBackupProducer({router,chunkCodec,manifestCodec,authorize,reserveId:catalog.reserveId,pinManifest:catalog.pinManifest,recordResult:catalog.recordResult});
+    const result=await produce({...c,sources:[{streamId:'b'.repeat(64),kind:'files',*open(){yield Buffer.from('backup fixture');}}]});
+    const saved=await factory().read(c);
+    assert.equal(saved.state,'recorded');assert.deepEqual(saved.result,result);
+    assert.deepEqual(saved.pin.bytes,objects.get(result.reference.objectId));
+    assert.deepEqual(saved.pin.eligibleTargets,['disk']);assert.equal(saved.pin.totalBytes,14);
+    assert.equal(await catalog.reserveId(c),false);assert.equal(await catalog.recordResult({...c,result}),false);
+    assert.equal(await catalog.read({...c,environment:'other'}),null);
+    const d={...c,backupId:randomBytes(32).toString('hex')};
+    const reserved=await Promise.all([catalog.reserveId(d),factory().reserveId(d)]);
+    assert.equal(reserved.filter(Boolean).length,1);assert.equal((await factory().read(d)).state,'reserved');
+    const sealed=manifestCodec.seal({...d,streams:[{streamId:'c'.repeat(64),kind:'opaque',chunks:[]}]});
+    assert.equal(await catalog.pinManifest({...d,reference:sealed.reference,bytes:sealed.bytes,eligibleTargets:['disk']}),true);
+    assert.equal(await catalog.pinManifest({...d,reference:sealed.reference,bytes:sealed.bytes,eligibleTargets:['disk']}),false);
+    const forged={reference:sealed.reference,chunkCount:0,totalBytes:0,results:[{target:'disk',status:'verified'},{target:'offline',status:'verified'}],completeTargets:['disk','offline'],allVerified:true};
+    await assert.rejects(catalog.recordResult({...d,result:forged}),/Invalid backup catalog/);
+    assert.equal((await catalog.read(d)).state,'pinned');
+    allowed=false;await assert.rejects(catalog.read(c),/denied/);
+  }finally{try{await pool.query('DELETE FROM shared_backup_catalog WHERE application_id=$1',[c.applicationId]);}finally{await pool.end();}}
+});
