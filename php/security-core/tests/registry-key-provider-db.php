@@ -12,14 +12,14 @@ foreach(['MYSQL'=>'mysql','PG'=>'postgresql'] as $prefix=>$dialect){
     $c=['applicationId'=>'provider-'.bin2hex(random_bytes(8)),'environment'=>'test','purpose'=>'media'];
     try{
         $store=new PdoKeyLifecycleStore($pdo);$store->ensure($c);
-        $registry=[['keyId'=>'old','state'=>'decrypt_only'],['keyId'=>'next','state'=>'staged'],['keyId'=>'live','state'=>'active'],['keyId'=>'pending','state'=>'retirement_pending']];
+        $registry=[['keyId'=>'old','state'=>'decrypt_only'],['keyId'=>'next','state'=>'staged'],['keyId'=>'live','state'=>'active'],['keyId'=>'pending','state'=>'retirement_pending'],['keyId'=>'retired','state'=>'retired']];
         registryCheck($store->advance($c,0,$registry));
         $calls=[];$allow=true;$flip=false;$rev=1;
         $resolver=function($s)use(&$calls,&$allow,&$flip){$calls[]=$s;if($flip)$allow=false;return str_repeat('k',32);};
         $guard=function($s)use(&$allow,&$rev){return $allow&&$s['revision']===$rev&&$s['activeKeyId']==='live';};
         $p=RegistryKeyProvider::create($c,$store,'live',$resolver,$guard);
         registryCheck($p->activeKey()['keyId']==='live');registryCheck(strlen($p->getKey('old'))===32);registryCheck(strlen($p->getKey('pending'))===32);
-        $n=count($calls);registryReject(fn()=>$p->getKey('next'));registryReject(fn()=>$p->getKey('missing'));
+        $n=count($calls);registryReject(fn()=>$p->getKey('next'));registryReject(fn()=>$p->getKey('missing'));registryReject(fn()=>$p->getKey('retired'));
         registryCheck(count($calls)===$n&&end($calls)===$c+['keyId'=>'pending']);
         $rev=2;registryReject(fn()=>$p->activeKey());$rev=1;
         $flip=true;registryReject(fn()=>$p->getKey('old'));$flip=false;$allow=true;
