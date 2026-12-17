@@ -71,6 +71,8 @@ $connect=static fn()=>new PDO($dsn,getenv('TEST_MYSQL_USER'),getenv('TEST_MYSQL_
 $pdo=$connect();
 $accountExists=(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_accounts'")->fetchColumn()>0;
 if(!$accountExists)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/002_accounts_profiles.sql'));
+if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_shadow'")->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/018_contact_lookup_staging.sql')) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
+if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='active_index'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/019_contact_lookup_active.sql'));
 $store=new PdoAccountStore($pdo);
 $sessionStore=new PdoSessionStore($pdo);
 $app='it-'.bin2hex(random_bytes(8));
@@ -535,3 +537,30 @@ $wrong=new ProfileService($store,$a,'enc-stage',static fn($k)=>$k==='enc-stage'?
 $reject(static fn()=>$wrong->findVerifiedContact('email','synthetic@example.test'),'campaign mismatch');
 dbAccountCheck($dual->deleteContact($subject,$newContact)&&$cutover->status('worker')===['total'=>2,'prepared'=>2,'remaining'=>0]);
 echo "MySQL contact lookup dual-index preparation passed\n";
+
+$deployed=false;$deployGate=static function($c)use(&$deployed){return $deployed;};
+$online=new \SharedPlatform\Auth\ContactLookupStaging($a,$stagingStore,$old,$next,$keys,$auth,null,$deployGate);
+$activation=['context'=>'worker','expectedActiveIndex'=>'source','activeIndex'=>'target'];
+dbAccountCheck($online->onlineStatus('worker')===['activeIndex'=>'source']);
+$reject(static fn()=>$online->activateIndex($activation),'deployment gate required');$deployed=true;
+$reject(static fn()=>$online->activateIndex(array_replace($activation,['context'=>'guest'])),'forbidden');
+$pdo->prepare('DELETE FROM shared_auth_contact_lookup_shadow WHERE application_id=? AND contact_id=?')->execute([$a,$cid]);
+$reject(static fn()=>$online->activateIndex($activation),'staging incomplete');
+dbAccountCheck($online->runBatch($input)['staged']===1);
+$oldReader=new ProfileService($store,$a,'enc-stage',static fn($k)=>$k==='enc-stage'?$enc:null,$old);
+dbAccountCheck($online->activateIndex($activation)===['activeIndex'=>'target']&&$online->onlineStatus('worker')===['activeIndex'=>'target']);
+$reject(static fn()=>$online->activateIndex($activation),'active index changed');
+$reject(static fn()=>$oldReader->findVerifiedContact('email','synthetic@example.test'),'Dual contact lookup required');
+$reject(static fn()=>$oldReader->setContact($subject,'email','legacy@example.test'),'Dual contact lookup required');
+dbAccountCheck($dual->findVerifiedContact('email','synthetic@example.test')['contactId']===$cid);
+dbAccountCheck($store->findContact($b,'email',$digest($old,$b,'synthetic@example.test'),true)['contactId']===$cid);
+$reject(static fn()=>$online->runBatch($input),'Online target index active');
+$reject(static fn()=>$cutover->switchIndex(array_replace($sw,['expectedCount'=>2])),'Online target index active');
+$added=$dual->setContact($subject,'email','active@example.test');dbAccountCheck(is_string($added)&&$dual->markContactVerified($subject,$added,['verificationAuthorized'=>true]));
+dbAccountCheck($dual->findVerifiedContact('email','active@example.test')['contactId']===$added);
+$pdo->prepare('DELETE FROM shared_auth_contact_lookup_shadow WHERE application_id=? AND contact_id=?')->execute([$a,$cid]);
+$reject(static fn()=>$dual->findVerifiedContact('email','synthetic@example.test'),'Active contact index incomplete');
+dbAccountCheck($online->activateIndex(array_replace($activation,['expectedActiveIndex'=>'target','activeIndex'=>'source']))===['activeIndex'=>'source']);
+dbAccountCheck($oldReader->findVerifiedContact('email','synthetic@example.test')['contactId']===$cid&&$oldReader->findVerifiedContact('email','active@example.test')['contactId']===$added);
+dbAccountCheck($online->runBatch($input)['staged']===1&&$online->status('worker')===['total'=>3,'prepared'=>3,'remaining'=>0]);
+echo "MySQL logical contact index activation passed\n";

@@ -6,7 +6,7 @@ use SharedPlatform\Security\KeyProvider;
 final class ContactLookupStaging
 {
     private array $scope;
-    public function __construct(private string $applicationId,private ContactLookupStagingStore $store,private string $sourceKey,private string $targetKey,private KeyProvider $keys,private \Closure $authorize,private ?\Closure $canSwitch=null)
+    public function __construct(private string $applicationId,private ContactLookupStagingStore $store,private string $sourceKey,private string $targetKey,private KeyProvider $keys,private \Closure $authorize,private ?\Closure $canSwitch=null,private ?\Closure $canActivate=null)
     {
         if(!self::validId($applicationId)||strlen($sourceKey)<32||strlen($targetKey)<32)throw new \InvalidArgumentException('Invalid contact lookup staging configuration');
         $marker="contact-lookup-staging-v1\0".$applicationId;
@@ -29,6 +29,21 @@ final class ContactLookupStaging
             if(!hash_equals(hash_hmac('sha256',$message,$this->sourceKey),$r['lookupDigest']))throw new \RuntimeException('Contact source digest mismatch');
             return hash_hmac('sha256',$message,$this->targetKey);
         }finally{unset($key,$plain,$value,$message);}
+    }
+    public function onlineStatus(mixed $context=null):array
+    {
+        $this->allow('lookup_stage_count',$context);
+        if(!is_callable([$this->store,'onlineStatus']))throw new \RuntimeException('Online contact lookup unsupported');
+        return $this->store->onlineStatus($this->scope);
+    }
+    public function activateIndex(array $input):array
+    {
+        $expected=$input['expectedActiveIndex']??null;$active=$input['activeIndex']??null;$context=$input['context']??null;
+        if(!in_array($expected,['source','target'],true)||!in_array($active,['source','target'],true)||$expected===$active)throw new \InvalidArgumentException('Invalid online cutover');
+        $this->allow('lookup_online_activate',$context);
+        $c=$this->scope+['expectedActiveIndex'=>$expected,'activeIndex'=>$active];
+        if($this->canActivate===null||!is_callable([$this->store,'activateIndex'])||($this->canActivate)($c+['context'=>$context])!==true)throw new \RuntimeException('Contact lookup deployment gate required');
+        return $this->store->activateIndex($c);
     }
     public function switchIndex(array $input):array
     {

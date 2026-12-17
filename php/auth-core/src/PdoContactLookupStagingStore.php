@@ -14,7 +14,7 @@ final class PdoContactLookupStagingStore implements ContactLookupStagingStore
         if($this->pdo->inTransaction())throw new \LogicException('Nested staging transaction');
         $this->pdo->beginTransaction();try{
             if($create)$this->run('INSERT INTO shared_auth_contact_lookup_campaigns(application_id,source_tag,target_tag) VALUES(?,?,?) ON DUPLICATE KEY UPDATE application_id=application_id',[$c['applicationId'],$c['sourceTag'],$c['targetTag']]);
-            $m=$this->run('SELECT source_tag,target_tag FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR UPDATE',[$c['applicationId']])->fetch(\PDO::FETCH_ASSOC);
+            $m=$this->run('SELECT source_tag,target_tag,active_index FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR UPDATE',[$c['applicationId']])->fetch(\PDO::FETCH_ASSOC);
             if($m&&($m['source_tag']!==$c['sourceTag']||$m['target_tag']!==$c['targetTag']))throw new \RuntimeException('Contact lookup campaign mismatch');
             $r=$fn($c['applicationId'],$m?:null);$this->pdo->commit();return $r;
         }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
@@ -25,11 +25,26 @@ final class PdoContactLookupStagingStore implements ContactLookupStagingStore
         $r=$this->run('SELECT count(*) AS total,COALESCE(SUM(CASE WHEN '.self::VALID.' THEN 1 ELSE 0 END),0) AS prepared'.self::JOIN_SQL.' WHERE c.application_id=?',[$app])->fetch(\PDO::FETCH_ASSOC);
         $total=(int)$r['total'];$prepared=(int)$r['prepared'];return ['total'=>$total,'prepared'=>$prepared,'remaining'=>$total-$prepared];
     });}
+    public function onlineStatus(array $c):array{return $this->tx($c,false,static fn($app,$m)=>['activeIndex'=>$m['active_index']??null]);}
+    public function activateIndex(array $c):array
+    {
+        if(!in_array($c['expectedActiveIndex']??null,['source','target'],true)||!in_array($c['activeIndex']??null,['source','target'],true)||$c['activeIndex']===$c['expectedActiveIndex'])throw new \InvalidArgumentException('Invalid online cutover');
+        return $this->tx($c,false,function($app,$m)use($c){
+            if(!$m||$m['active_index']!==$c['expectedActiveIndex'])throw new \RuntimeException('Contact active index changed');
+            if($c['activeIndex']==='target'){
+                $r=$this->run('SELECT count(*) AS total,COALESCE(SUM(CASE WHEN '.self::VALID.' THEN 1 ELSE 0 END),0) AS prepared'.self::JOIN_SQL.' WHERE c.application_id=?',[$app])->fetch(\PDO::FETCH_ASSOC);
+                if((string)$r['total']!==(string)$r['prepared'])throw new \RuntimeException('Contact lookup staging incomplete');
+            }
+            $this->run('UPDATE shared_auth_contact_lookup_campaigns SET active_index=? WHERE application_id=?',[$c['activeIndex'],$app]);
+            return ['activeIndex'=>$c['activeIndex']];
+        });
+    }
     public function switchIndex(array $c,\Closure $transform):array
     {
         if(!is_int($c['expectedCount']??null)||$c['expectedCount']<0||$c['expectedCount']>500)throw new \InvalidArgumentException('Invalid contact lookup cutover');
         return $this->tx($c,false,function($app,$campaign)use($c,$transform){
             if(!$campaign)throw new \RuntimeException('Contact lookup campaign missing');
+            if($campaign['active_index']!=='source')throw new \RuntimeException('Online target index active');
             $rows=$this->run('SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,s.source_digest,s.target_digest,s.channel AS shadow_channel'.self::JOIN_SQL.' WHERE c.application_id=? ORDER BY c.contact_id LIMIT 501 FOR UPDATE',[$app])->fetchAll(\PDO::FETCH_ASSOC);
             if(count($rows)!==$c['expectedCount'])throw new \RuntimeException('Contact lookup cutover count mismatch');
             foreach($rows as $r){
@@ -48,7 +63,8 @@ final class PdoContactLookupStagingStore implements ContactLookupStagingStore
             return ['switched'=>count($rows)];
         });
     }
-    public function stageOne(array $c,\Closure $transform):bool{return $this->tx($c,true,function($app)use($transform){
+    public function stageOne(array $c,\Closure $transform):bool{return $this->tx($c,true,function($app,$m)use($transform){
+        if(($m['active_index']??null)!=='source')throw new \RuntimeException('Online target index active');
         $r=$this->run('SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope'.self::JOIN_SQL.' WHERE c.application_id=? AND ('.self::VALID.') IS NOT TRUE ORDER BY c.contact_id LIMIT 1 FOR UPDATE',[$app])->fetch(\PDO::FETCH_ASSOC);
         if(!$r)return false;
         $d=$transform(['contactId'=>$r['contact_id'],'subjectId'=>$r['subject_id'],'channel'=>$r['channel'],'lookupDigest'=>$r['lookup_digest'],'envelope'=>json_decode($r['contact_envelope'],true,16,JSON_THROW_ON_ERROR)]);

@@ -109,7 +109,9 @@ export function createProfileService({store,applicationId,activeKeyId,getEncrypt
       if(!channels.has(channel))return null;
       const normalized=contactValue(channel,value);
       const row=await find(channel,normalized,true);
-      return row?{subjectId:row.subjectId,contactId:row.contactId}:null;
+      if(!row||row.verifiedAt==null||row.channel!==channel)return null;
+      if(open(row.envelope,row.subjectId,row.contactId).value!==normalized)return null;
+      return {subjectId:row.subjectId,contactId:row.contactId};
     },
     async markContactVerified(subjectId,contactId,context){
       if(!id(subjectId)||!id(contactId)||context?.verificationAuthorized!==true)return false;
