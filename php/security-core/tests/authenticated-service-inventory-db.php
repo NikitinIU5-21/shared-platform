@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
-foreach(['Envelope','KeyProvider','PdoAuthenticatedServiceInventory'] as $name)require __DIR__.'/../src/'.$name.'.php';
+foreach(['Envelope','KeyProvider','PdoAuthenticatedServiceInventory','PdoPagedSqlInventory'] as $name)require __DIR__.'/../src/'.$name.'.php';
 use SharedPlatform\Security\Envelope;
 use SharedPlatform\Security\KeyProvider;
 use SharedPlatform\Security\PdoAuthenticatedServiceInventory;
+use SharedPlatform\Security\PdoPagedSqlInventory;
 function serviceCheck(bool $ok):void{if(!$ok)throw new RuntimeException('Authenticated service inventory assertion failed');}
 foreach(['MYSQL','PG'] as $prefix){
     $dsn=getenv('TEST_'.$prefix.'_DSN');if(!$dsn)throw new RuntimeException('Database DSN required');
@@ -24,11 +25,21 @@ foreach(['MYSQL','PG'] as $prefix){
         $pdo->prepare("INSERT INTO shared_export_archives(application_id,subject_id,archive_id,envelope,size_bytes,created_at,expires_at) VALUES(?,?,?,?,1024,0,60)")->execute([$app,$owner,$id,$seal($owner,'export:'.$id)]);
         $pdo->prepare("INSERT INTO shared_stream_exports(application_id,subject_id,archive_id,state,chunk_count,size_bytes,seal,created_at,expires_at) VALUES(?,?,?,'ready',1,1,?,0,60)")->execute([$app,$owner,$id,$seal($owner,'stream-export:'.$id.':seal')]);
         $pdo->prepare("INSERT INTO shared_stream_export_chunks(application_id,archive_id,chunk_index,size_bytes,envelope) VALUES(?,?,0,1,?)")->execute([$app,$id,$seal($owner,'stream-export:'.$id.':chunk:0')]);
+        $paged=new PdoPagedSqlInventory($pdo,new KeyProvider('new',fn($k)=>$keys[$k]??null),fn($s)=>$s['applicationId']===$app,function()use(&$maintain){return $maintain;});
+        foreach(array_slice(PdoPagedSqlInventory::sources(),2) as $source){
+            $first=$paged->page($app,'old',$source,null,1);
+            serviceCheck(!$first['done']&&$first['counts']['matches']===1);
+            $last=$paged->page($app,'old',$source,$first['nextAfter'],1);
+            serviceCheck($last['done']&&$last['counts']['total']===0);
+        }
         $good=$inv->inspect($app,'old');serviceCheck($good['complete']&&count($good['counts'])===8&&!$good['retirementAuthorized']);
         foreach($good['counts'] as $c)serviceCheck($c['total']===1&&$c['verified']===1&&$c['matches']===1&&$c['unknown']===0);
         $pdo->prepare('UPDATE shared_max_attempts SET user_envelope=? WHERE application_id=?')->execute([$seal($owner,'wrong','new'),$app]);
         $bad=$inv->inspect($app,'old');serviceCheck(!$bad['complete']&&$bad['counts'][4]===['source'=>'maxAttempts','total'=>1,'verified'=>0,'matches'=>0,'unknown'=>1]);
         $id2=str_repeat('b',64);$queue->execute([$app,$id2,$id2,$id2,$seal('notification-queue',$id2)]);
+        $p1=$paged->page($app,'old','notificationJobs',null,1);
+        $p2=$paged->page($app,'old','notificationJobs',$p1['nextAfter'],1);
+        serviceCheck($p2['counts']['matches']===1&&$p1['nextAfter']!==$p2['nextAfter']);
         serviceCheck($inv->inspect($app,'old',null,1)===['coverage'=>'partial','complete'=>false,'reason'=>'limit_exceeded','retirementAuthorized'=>false]);
         $maintain=false;try{$inv->inspect($app,'old');throw new LogicException('Expected denial');}catch(RuntimeException $e){serviceCheck($e->getMessage()==='Authenticated inventory denied');}
     }finally{$pdo->prepare('DELETE FROM shared_notification_jobs WHERE application_id IN (?,?)')->execute([$app,$other]);$pdo->prepare('DELETE FROM shared_auth_accounts WHERE application_id=?')->execute([$app]);}
