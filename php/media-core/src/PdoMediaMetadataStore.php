@@ -79,6 +79,14 @@ final class PdoMediaMetadataStore implements MediaMetadataStore
             throw $e;
         }
     }
+    public function listIdsPage(array $scope):array
+    {
+        $app=$scope['applicationId']??null;$after=$scope['after']??null;$limit=$scope['limit']??null;
+        if(!self::validId($app)||($after!==null&&!self::validObjectId($after))||!is_int($limit)||$limit<1||$limit>201)throw new \InvalidArgumentException('Invalid media inventory page');
+        $s=$this->pdo->prepare('SELECT object_id FROM shared_media_objects WHERE application_id=?'.($after===null?'':' AND object_id>?').' ORDER BY object_id LIMIT ?');
+        $s->bindValue(1,$app,\PDO::PARAM_STR);$index=2;if($after!==null)$s->bindValue($index++,$after,\PDO::PARAM_STR);
+        $s->bindValue($index,$limit,\PDO::PARAM_INT);$s->execute();return $s->fetchAll(\PDO::FETCH_COLUMN);
+    }
     public function listIds(array $scope):array
     {
         $app=$scope['applicationId']??null;$limit=$scope['limit']??null;

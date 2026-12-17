@@ -46,6 +46,11 @@ export function createPostgresMediaMetadataStore(pool){
         return r.rowCount===1;
       }catch(error){if(error?.code==='23505')return false;throw error;}
     },
+    async listIdsPage({applicationId,after=null,limit}={}){
+      if(!validId(applicationId)||(after!==null&&!validObjectId(after))||!Number.isInteger(limit)||limit<1||limit>201)throw new TypeError('Invalid media inventory page');
+      const r=await pool.query('SELECT object_id FROM shared_media_objects WHERE application_id=$1 AND ($2::varchar IS NULL OR object_id>$2) ORDER BY object_id LIMIT $3',[applicationId,after,limit]);
+      return r.rows.map(row=>row.object_id);
+    },
     async listIds({applicationId,limit}={}){
       if(!validId(applicationId)||!Number.isInteger(limit)||limit<1||limit>2001)throw new TypeError('Invalid media inventory scope');
       const r=await pool.query('SELECT object_id FROM shared_media_objects WHERE application_id=$1 ORDER BY object_id LIMIT $2',[applicationId,limit]);
