@@ -39,6 +39,7 @@ export function createNotificationQueue({store,applicationId,activeKeyId,getEncr
   const previous=previousIdempotencyLookupKey===null?null:Buffer.from(previousIdempotencyLookupKey);
   const idemTag=k=>digest(k,['notification-idempotency-key-v1',applicationId]);
   const idempotencyKeyTag=idemTag(idemKey),previousIdempotencyKeyTag=previous?idemTag(previous):null;
+  const rateKeyTag=digest(rateKeyMaterial,['notification-rate-key-v1',applicationId]);
   const ownerKeyTag=digest(ownerKey,['notification-owner-key-v1',applicationId]);
   const scopes={},intervals={};
   for(const channel of channels){
@@ -59,11 +60,11 @@ export function createNotificationQueue({store,applicationId,activeKeyId,getEncr
     const idempotencyDigest=digest(idemKey,['notification-idempotency-v1',applicationId,idempotencyKey]);
     const ownerDigest=ownerId==null?null:digest(ownerKey,['notification-owner-v1',applicationId,ownerId]);
     const rateKey=digest(rateKeyMaterial,['notification-rate-v1',applicationId,providerScope,clean.channel,clean.destination]);
-    return store.enqueue({applicationId,ownerKeyTag,jobId,idempotencyDigest,idempotencyKeyTag,previousIdempotencyKeyTag,previousIdempotencyDigest:previous?digest(previous,['notification-idempotency-v1',applicationId,idempotencyKey]):null,ownerDigest,channel:clean.channel,kind:clean.kind,rateKey,minIntervalMs:intervals[clean.channel],envelope,maxAttempts});
+    return store.enqueue({applicationId,ownerKeyTag,rateKeyTag,jobId,idempotencyDigest,idempotencyKeyTag,previousIdempotencyKeyTag,previousIdempotencyDigest:previous?digest(previous,['notification-idempotency-v1',applicationId,idempotencyKey]):null,ownerDigest,channel:clean.channel,kind:clean.kind,rateKey,minIntervalMs:intervals[clean.channel],envelope,maxAttempts});
   }
   async function claim({leaseSeconds=60}={}){
     if(!Number.isInteger(leaseSeconds)||leaseSeconds<10||leaseSeconds>300)throw new TypeError('Invalid notification lease');
-    const row=await store.claim({applicationId,ownerKeyTag,leaseSeconds});if(!row)return null;
+    const row=await store.claim({applicationId,ownerKeyTag,rateKeyTag,leaseSeconds});if(!row)return null;
     try{
       const payload=JSON.parse(decryptBytes(row.envelope,{key:keyFor(row.envelope.keyId),keyId:row.envelope.keyId,context:context(row.jobId)}).toString('utf8'));
       return {applicationId,ownerDigest:row.ownerDigest??null,jobId:row.jobId,leaseToken:row.leaseToken,attempts:row.attempts,message:validateMessage(payload)};

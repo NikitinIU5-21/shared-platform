@@ -1,3 +1,5 @@
+import {createRateKeyRotation} from '../packages/notification-core/rate-key-rotation.js';
+import {createPostgresRateKeyRotationStore} from '../packages/notification-core/postgres-rate-key-rotation-store.js';
 import {createIdempotencyRotation} from '../packages/notification-core/idempotency-rotation.js';
 import {createPostgresIdempotencyRotationStore} from '../packages/notification-core/postgres-idempotency-rotation-store.js';
 import {createNotificationOwnerMigration} from '../packages/notification-core/owner-migration.js';
@@ -49,6 +51,7 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
       await pool.query(await readFile(new URL('../database/postgresql/009_notification_preferences.sql',import.meta.url),'utf8'));
     if(!(await pool.query("SELECT to_regclass('public.shared_notification_owner_rotations') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/023_notification_owner_rotation.sql',import.meta.url),'utf8'));
     if(!(await pool.query("SELECT to_regclass('public.shared_notification_idempotency_keys') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/024_notification_idempotency_keys.sql',import.meta.url),'utf8'));
+    if(!(await pool.query("SELECT to_regclass('public.shared_notification_rate_keys') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/025_notification_rate_keys.sql',import.meta.url),'utf8'));
     if(!(await pool.query("SELECT to_regclass('public.shared_notification_holds') AS t")).rows[0].t)
       await pool.query(await readFile(new URL('../database/postgresql/013_notification_holds.sql',import.meta.url),'utf8'));
     const app='queue-it-'+randomUUID(),key=Buffer.alloc(32,0x33),lookup=Buffer.alloc(32,0x44);
@@ -433,6 +436,51 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
       assert.equal((await newOnly.enqueue(event('fresh-event'))).jobId,fresh.jobId);
       assert.equal((await foreign.enqueue(event('old-event'))).jobId,outside.jobId);
       assert.deepEqual(await createIdempotencyRotation({...rc,sourceKey:nextKey,targetKey:third}).begin(op),{state:'transition',remaining:1});
+    }
+
+    {
+      const a=app+'-rate-rotation',b=a+'-other',oldKey=Buffer.alloc(32,124),nextKey=Buffer.alloc(32,125),third=Buffer.alloc(32,126);
+      const cfg={store:createPostgresNotificationQueueStore(pool),applicationId:a,activeKeyId:'k1',getEncryptionKey:()=>key,lookupKey:lookup,rateLookupKey:oldKey,providerScopes:{email:'smtp'},minIntervalMs:{email:60000}};
+      const old=createNotificationQueue(cfg),next=createNotificationQueue({...cfg,rateLookupKey:nextKey}),foreign=createNotificationQueue({...cfg,applicationId:b});
+      const event=k=>({idempotencyKey:k,ownerId:'owner',message:message('same@example.test','Rate rotation')});
+      const first=await old.enqueue(event('old-event'));
+      await foreign.enqueue(event('foreign-event'));const outside=await foreign.claim();assert.ok(outside);
+      let maintain=false;
+      const rc={applicationId:a,sourceKey:oldKey,targetKey:nextKey,store:createPostgresRateKeyRotationStore(pool),authorize:c=>c.context==='worker',canMaintain:()=>maintain};
+      const rot=createRateKeyRotation(rc),op={context:'worker'};
+      await assert.rejects(rot.status({context:'guest'}),/forbidden/);
+      assert.deepEqual(await rot.status(op),{state:'unregistered',pendingJobs:1,activeBuckets:0});
+      await assert.rejects(rot.switchKey(op),/maintenance barrier required/);
+      maintain=true;
+      await assert.rejects(rot.switchKey(op),/pending jobs remain/);
+      const claimed=await old.claim();assert.equal(claimed.jobId,first.jobId);
+      await assert.rejects(rot.switchKey(op),/pending jobs remain/);
+      assert.equal(await old.acknowledge(claimed),true);
+      // Deterministic simulated future bucket; no real sleeping or production changes.
+      await pool.query('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=9007199254740000 WHERE application_id=$1',[a]);
+      assert.deepEqual(await rot.status(op),{state:'unregistered',pendingJobs:0,activeBuckets:1});
+      await assert.rejects(rot.switchKey(op),/active buckets remain/);
+      await pool.query('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=0 WHERE application_id=$1',[a]);
+      const before=(await pool.query('SELECT * FROM shared_notification_jobs WHERE application_id=$1',[a])).rows;
+      assert.deepEqual(await rot.switchKey(op),{state:'target',pendingJobs:0,activeBuckets:0});
+      await assert.rejects(old.enqueue(event('new-event')),/rate key mismatch/);
+      await assert.rejects(old.claim(),/rate key mismatch/);
+      assert.equal((await next.enqueue(event('old-event'))).jobId,first.jobId);
+      assert.deepEqual((await pool.query('SELECT * FROM shared_notification_jobs WHERE application_id=$1',[a])).rows,before);
+      assert.equal((await old.listHistory({ownerId:'owner'})).items.length,1);
+      const fresh=await next.enqueue(event('new-event'));
+      const delivered=await next.claim();assert.equal(delivered.jobId,fresh.jobId);
+      assert.equal(await next.acknowledge(delivered),true);
+      const keys=(await pool.query('SELECT rate_key FROM shared_notification_jobs WHERE application_id=$1',[a])).rows;
+      assert.equal(new Set(keys.map(r=>r.rate_key)).size,2);
+      assert.equal((await foreign.listHistory({ownerId:'owner'})).items.length,1);
+      await assert.rejects(rot.switchKey(op),/campaign mismatch/);
+      const again=createRateKeyRotation({...rc,sourceKey:nextKey,targetKey:third});
+      await assert.rejects(again.switchKey(op),/active buckets remain/);
+      await pool.query('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=0 WHERE application_id=$1',[a]);
+      assert.deepEqual(await again.switchKey(op),{state:'target',pendingJobs:0,activeBuckets:0});
+      await assert.rejects(next.claim(),/rate key mismatch/);
+      assert.equal(await foreign.acknowledge(outside),true);
     }
 
   }finally{await pool.end();}
