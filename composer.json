@@ -17,7 +17,8 @@
       "SharedPlatform\\Security\\": "php/security-core/src/",
       "SharedPlatform\\Auth\\": "php/auth-core/src/",
       "SharedPlatform\\Notification\\": "php/notification-core/src/",
-      "SharedPlatform\\Media\\": "php/media-core/src/"
+      "SharedPlatform\\Media\\": "php/media-core/src/",
+      "SharedPlatform\\Backup\\": "php/backup-core/src/"
     }
   },
   "config": {
