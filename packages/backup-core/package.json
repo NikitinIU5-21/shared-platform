@@ -8,7 +8,8 @@
     "./filesystem-store": "./filesystem-store.js",
     "./receiver": "./receiver.js",
     "./receiver-client": "./receiver-client.js",
-    "./encrypted-chunks": "./encrypted-chunks.js"
+    "./encrypted-chunks": "./encrypted-chunks.js",
+    "./manifest": "./manifest.js"
   },
   "engines": {
     "node": ">=22"
