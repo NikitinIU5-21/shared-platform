@@ -22,7 +22,8 @@
 - [x] per-user notification delivery history (HMAC owner lookup, metadata-only pagination and bounded terminal-job retention);
 - [x] notification preference/settings store and opt-in worker delivery-time preference checks (Node/PHP, PostgreSQL/MySQL);
 - [ ] framework-specific HTTP middleware and per-app runtime wiring;
-- account export/deletion and retention workflows;
+- [x] account lifecycle phase 1: allowlisted auth metadata export, durable deletion request, transactional account freeze/session revocation and gated auth erasure (Node/PHP, PostgreSQL/MySQL);
+- [ ] full decrypted profile/contact and application data export, notification/media cleanup adapters, retention and legal-hold workflows, durable cross-module cleanup orchestration;
 - transaction/race-condition review and independent security audit.
 
 0.4 Media (experimental primitives and storage adapters implemented): private filesystem object stores (Node/PHP), PostgreSQL metadata store (Node), PDO MySQL/PostgreSQL metadata store (PHP), owner ACL hook, content sniffing, mandatory decode/re-encode and metadata-strip processor contract, encrypted upload/read/delete; S3 adapter, real codec, bounded rotation jobs and backup/restore drills remain.

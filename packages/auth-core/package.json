@@ -22,7 +22,9 @@
     "./account-recovery": "./account-recovery.js",
     "./google-id": "./google-id.js",
     "./apple-id": "./apple-id.js",
-    "./external-login": "./external-login.js"
+    "./external-login": "./external-login.js",
+    "./lifecycle": "./lifecycle.js",
+    "./postgres-lifecycle-store": "./postgres-lifecycle-store.js"
   },
   "engines": {
     "node": ">=22"

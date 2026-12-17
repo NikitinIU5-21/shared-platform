@@ -21,6 +21,11 @@ require __DIR__.'/../src/ExternalSessionStore.php';
 require __DIR__.'/../src/SessionService.php';
 require __DIR__.'/../src/PdoSessionStore.php';
 
+require __DIR__.'/../src/AccountLifecycleStore.php';
+require __DIR__.'/../src/AccountLifecycle.php';
+require __DIR__.'/../src/PdoAccountLifecycleStore.php';
+use SharedPlatform\Auth\AccountLifecycle;
+use SharedPlatform\Auth\PdoAccountLifecycleStore;
 use SharedPlatform\Auth\AccountRegistration;
 use SharedPlatform\Auth\PasswordLogin;
 use SharedPlatform\Auth\PasswordReset;
@@ -275,3 +280,37 @@ $mAge->execute([$app,'456',$mctx['subjectId']]);
 $pdo->prepare('UPDATE shared_max_attempts SET issue_count=5 WHERE application_id=? AND bot_id=? AND subject_id=?')->execute([$app,'456',$mctx['subjectId']]);
 dbAccountCheck(!$max->begin($mctx)['issued']);
 echo "MySQL MAX binding integration passed\n";
+
+$lifeExists=(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_deletion_requests'")->fetchColumn();
+if(!$lifeExists)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/010_account_lifecycle.sql'));
+$lifeSubject=bin2hex(random_bytes(16));$otherApp=$app.'-other';$lifeLogin='lifecycle'.bin2hex(random_bytes(3));
+foreach([$app,$otherApp] as $a){
+    $pdo->prepare("INSERT INTO shared_auth_accounts(application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES(?,?,?,'Lifecycle','synthetic-secret-hash','active',1,1)")->execute([$a,$lifeSubject,$lifeLogin]);
+    $pdo->prepare("INSERT INTO shared_auth_sessions(application_id,digest,subject_id,created_at,expires_at) VALUES(?,?,?,1,100)")->execute([$a,str_repeat('a',64),$lifeSubject]);
+    $pdo->prepare("INSERT INTO shared_auth_password_resets(application_id,digest,subject_id,created_at,expires_at) VALUES(?,?,?,1,100)")->execute([$a,str_repeat('b',64),$lifeSubject]);
+    $pdo->prepare("INSERT INTO shared_auth_consents(application_id,subject_id,purpose,document_version,accepted_at) VALUES(?,?,'test','v1',1)")->execute([$a,$lifeSubject]);
+}
+$lifeStore=new PdoAccountLifecycleStore($pdo);$ready=false;
+$lifecycle=new AccountLifecycle($app,$lifeStore,static fn(array $c):bool=>$c['context']==='trusted',static function(array $c)use(&$ready):bool{return $ready;});
+$denied=false;try{$lifecycle->exportMetadata($lifeSubject,'untrusted');}catch(RuntimeException $e){$denied=$e->getMessage()==='Account lifecycle forbidden';}
+dbAccountCheck($denied);
+$exported=$lifecycle->exportMetadata($lifeSubject,'trusted');
+dbAccountCheck($exported['account']['status']==='active'&&$exported['consents'][0]['purpose']==='test'&&!str_contains(json_encode($exported,JSON_THROW_ON_ERROR),'synthetic-secret-hash'));
+dbAccountCheck(!$lifecycle->finalizeDeletion($lifeSubject,str_repeat('c',64),'trusted')['erased']);
+$req=$lifecycle->beginDeletion($lifeSubject,'trusted');
+dbAccountCheck($req['accountStatus']==='disabled'&&$lifecycle->beginDeletion($lifeSubject,'trusted')['requestId']===$req['requestId']);
+dbAccountCheck($lifecycle->getDeletion($lifeSubject,'trusted')['requestId']===$req['requestId']);
+foreach(['shared_auth_sessions','shared_auth_password_resets'] as $table){
+    $stmt=$pdo->prepare('SELECT COUNT(*) FROM '.$table.' WHERE application_id=? AND subject_id=?');
+    $stmt->execute([$app,$lifeSubject]);dbAccountCheck((int)$stmt->fetchColumn()===0);
+    $stmt->execute([$otherApp,$lifeSubject]);dbAccountCheck((int)$stmt->fetchColumn()===1);
+}
+dbAccountCheck($lifecycle->finalizeDeletion($lifeSubject,$req['requestId'],'trusted')['reason']==='cleanup_or_retention_pending');
+$ready=true;
+dbAccountCheck(!$lifecycle->finalizeDeletion($lifeSubject,str_repeat('c',64),'trusted')['erased']);
+dbAccountCheck($lifecycle->finalizeDeletion($lifeSubject,$req['requestId'],'trusted')['erased']);
+dbAccountCheck($lifecycle->exportMetadata($lifeSubject,'trusted')===null&&$lifecycle->getDeletion($lifeSubject,'trusted')===null);
+$stmt=$pdo->prepare('SELECT COUNT(*) FROM shared_auth_consents WHERE application_id=? AND subject_id=?');
+$stmt->execute([$app,$lifeSubject]);dbAccountCheck((int)$stmt->fetchColumn()===0);
+dbAccountCheck($lifeStore->exportMetadata(['applicationId'=>$otherApp,'subjectId'=>$lifeSubject])['account']['status']==='active');
+echo "MySQL account lifecycle integration passed\n";
