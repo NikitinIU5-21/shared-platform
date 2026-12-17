@@ -15,7 +15,8 @@
 
 0.35 Production hardening (next):
 - [x] key-provider contract and single-envelope key rotation (Node.js/PHP, cross-language tests);
-- [ ] application-specific secret-manager adapters, bounded batch rotation and backup/restore drills;
+- [x] bounded profile/contact envelope rotation: app-scoped row locks, exact source key selection, authorized batches and remaining counts (Node/PHP, PostgreSQL/MySQL);
+- [ ] application-specific secret-manager adapters, notification/media/archive rotation, HMAC migration and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
 - [x] PDO MySQL/PostgreSQL atomic rate-limit and append-only audit storage adapters;

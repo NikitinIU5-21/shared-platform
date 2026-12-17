@@ -1,3 +1,7 @@
+import {createProfileRotation} from '../packages/auth-core/profile-rotation.js';
+import {createPostgresProfileRotationStore} from '../packages/auth-core/postgres-profile-rotation-store.js';
+import {createKeyProvider as rotationKeys} from '../packages/security-core/key-provider.js';
+import {encryptBytes as rotationSeal,decryptBytes as rotationOpen} from '../packages/security-core/index.js';
 import {createMaxLink} from '../packages/notification-core/max-link.js';
 import {createPostgresMaxStore} from '../packages/notification-core/postgres-max-store.js';
 import {createTelegramLink} from '../packages/notification-core/telegram-link.js';
@@ -371,6 +375,41 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.equal(await lifecycle.exportMetadata(lifeInput),null);assert.equal(await lifecycle.getDeletion(lifeInput),null);
     assert.equal((await pool.query('SELECT 1 FROM shared_auth_consents WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject])).rowCount,0);
     assert.equal((await lifeStore.exportMetadata({applicationId:otherApp,subjectId:lifeSubject})).account.status,'active');
+    }
+
+    {
+      const ra=app+'-rotate',rb=ra+'-other',subject=randomUUID(),contact=randomUUID();
+      const old=Buffer.alloc(32,31),next=Buffer.alloc(32,32),source='old-R',target='new-R';
+      const keys=rotationKeys({activeKeyId:target,resolveKey:k=>k===source?old:k===target?next:null});
+      const rotate=createProfileRotation({applicationId:ra,store:createPostgresProfileRotationStore(pool),keyProvider:keys,authorize:c=>c.context==='worker'});
+      const ctx=(a,o)=>({applicationId:a,ownerId:subject,objectId:o});
+      const seal=(a,o,v)=>rotationSeal(Buffer.from(v),{key:old,keyId:source,context:ctx(a,o)});
+      for(const a of [ra,rb]){
+        await pool.query("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES($1,$2,'disabled',1,1)",[a,subject]);
+        await pool.query('INSERT INTO shared_auth_profiles(application_id,subject_id,schema_version,profile_envelope,updated_at) VALUES($1,$2,1,$3,7)',[a,subject,seal(a,'profile','{"firstName":"Synthetic"}')]);
+        await pool.query("INSERT INTO shared_auth_contacts(application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES($1,$2,$3,'email',$4,$5,true,3,1,7)",[a,contact,subject,'c'.repeat(64),seal(a,contact,'{"value":"synthetic@example.test"}')]);
+      }
+      const input={kind:'profiles',sourceKeyId:source,context:'worker',limit:1};
+      await assert.rejects(rotate.runBatch({...input,context:'guest'}),/forbidden/);
+      assert.equal(await rotate.countRemaining(input),1);
+      const badKeys=rotationKeys({activeKeyId:target,resolveKey:k=>k===target?next:null});
+      const bad=createProfileRotation({applicationId:ra,store:createPostgresProfileRotationStore(pool),keyProvider:badKeys,authorize:()=>true});
+      await assert.rejects(bad.runBatch(input),/key unavailable/);
+      assert.equal(await rotate.countRemaining(input),1);
+      assert.deepEqual(await rotate.runBatch(input),{rotated:1,remaining:0});
+      assert.deepEqual(await rotate.runBatch(input),{rotated:0,remaining:0});
+      const pr=(await pool.query('SELECT profile_envelope,updated_at FROM shared_auth_profiles WHERE application_id=$1 AND subject_id=$2',[ra,subject])).rows[0];
+      assert.equal(Number(pr.updated_at),7);
+      assert.equal(rotationOpen(pr.profile_envelope,{key:next,keyId:target,context:ctx(ra,'profile')}).toString(),'{"firstName":"Synthetic"}');
+      assert.deepEqual(await rotate.runBatch({...input,kind:'contacts'}),{rotated:1,remaining:0});
+      const cr=(await pool.query('SELECT contact_envelope,lookup_digest,verified_at,updated_at FROM shared_auth_contacts WHERE application_id=$1 AND contact_id=$2',[ra,contact])).rows[0];
+      assert.equal(cr.lookup_digest,'c'.repeat(64));assert.equal(Number(cr.verified_at),3);assert.equal(Number(cr.updated_at),7);
+      assert.equal(rotationOpen(cr.contact_envelope,{key:next,keyId:target,context:ctx(ra,contact)}).toString(),'{"value":"synthetic@example.test"}');
+      assert.equal((await pool.query("SELECT profile_envelope->>'keyId' AS k FROM shared_auth_profiles WHERE application_id=$1",[rb])).rows[0].k,source);
+      const corrupt=seal(rb,'profile','{}');
+      await pool.query('UPDATE shared_auth_profiles SET profile_envelope=$3 WHERE application_id=$1 AND subject_id=$2',[ra,subject,corrupt]);
+      await assert.rejects(rotate.runBatch(input));
+      assert.deepEqual((await pool.query('SELECT profile_envelope FROM shared_auth_profiles WHERE application_id=$1 AND subject_id=$2',[ra,subject])).rows[0].profile_envelope,corrupt);
     }
   }finally{await pool.end();}
 });

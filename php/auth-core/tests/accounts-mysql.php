@@ -2,6 +2,11 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli')exit(1);
 require __DIR__.'/../src/AccountStore.php';
+require __DIR__.'/../../security-core/src/KeyProvider.php';
+require __DIR__.'/../../security-core/src/EnvelopeRotation.php';
+require __DIR__.'/../src/ProfileRotationStore.php';
+require __DIR__.'/../src/ProfileRotation.php';
+require __DIR__.'/../src/PdoProfileRotationStore.php';
 require __DIR__.'/../src/LoginStore.php';
 require __DIR__.'/../src/PasswordResetStore.php';
 require __DIR__.'/../src/ExternalIdentityStore.php';
@@ -406,3 +411,36 @@ $stmt=$pdo->prepare('SELECT COUNT(*) FROM shared_auth_consents WHERE application
 $stmt->execute([$app,$lifeSubject]);dbAccountCheck((int)$stmt->fetchColumn()===0);
 dbAccountCheck($lifeStore->exportMetadata(['applicationId'=>$otherApp,'subjectId'=>$lifeSubject])['account']['status']==='active');
 echo "MySQL account lifecycle integration passed\n";
+
+$ra=$app.'-rotate';$rb=$ra.'-other';$subject=bin2hex(random_bytes(16));$contact='a1234567-1234-4123-8123-123456789012';
+$old=str_repeat(chr(31),32);$next=str_repeat(chr(32),32);$source='old-R';$target='new-R';
+$keys=new \SharedPlatform\Security\KeyProvider($target,static fn($k)=>$k===$source?$old:($k===$target?$next:null));
+$rotation=new \SharedPlatform\Auth\ProfileRotation($ra,new \SharedPlatform\Auth\PdoProfileRotationStore($pdo),$keys,static fn($c)=>$c['context']==='worker');
+$ctx=static fn($a,$o)=>['applicationId'=>$a,'ownerId'=>$subject,'objectId'=>$o];
+$seal=static fn($a,$o,$v)=>\SharedPlatform\Security\Envelope::encrypt($v,$old,$source,$ctx($a,$o));
+foreach([$ra,$rb] as $a){
+    $pdo->prepare("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES(?,?,'disabled',1,1)")->execute([$a,$subject]);
+    $pdo->prepare('INSERT INTO shared_auth_profiles(application_id,subject_id,schema_version,profile_envelope,updated_at) VALUES(?,?,1,?,7)')->execute([$a,$subject,json_encode($seal($a,'profile','{"firstName":"Synthetic"}'),JSON_THROW_ON_ERROR)]);
+    $pdo->prepare("INSERT INTO shared_auth_contacts(application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES(?,?,?,'email',?,?,1,3,1,7)")->execute([$a,$contact,$subject,str_repeat('c',64),json_encode($seal($a,$contact,'{"value":"synthetic@example.test"}'),JSON_THROW_ON_ERROR)]);
+}
+$input=['kind'=>'profiles','sourceKeyId'=>$source,'context'=>'worker','limit'=>1];
+$denied=false;try{$rotation->runBatch(array_replace($input,['context'=>'guest']));}catch(RuntimeException $e){$denied=str_contains($e->getMessage(),'forbidden');}dbAccountCheck($denied);
+dbAccountCheck($rotation->countRemaining($input)===1);
+$badKeys=new \SharedPlatform\Security\KeyProvider($target,static fn($k)=>$k===$target?$next:null);
+$bad=new \SharedPlatform\Auth\ProfileRotation($ra,new \SharedPlatform\Auth\PdoProfileRotationStore($pdo),$badKeys,static fn($c)=>true);
+$missing=false;try{$bad->runBatch($input);}catch(RuntimeException $e){$missing=str_contains($e->getMessage(),'key unavailable');}dbAccountCheck($missing&&$rotation->countRemaining($input)===1);
+dbAccountCheck($rotation->runBatch($input)===['rotated'=>1,'remaining'=>0]);
+dbAccountCheck($rotation->runBatch($input)===['rotated'=>0,'remaining'=>0]);
+$s=$pdo->prepare('SELECT profile_envelope,updated_at FROM shared_auth_profiles WHERE application_id=? AND subject_id=?');$s->execute([$ra,$subject]);$pr=$s->fetch(PDO::FETCH_ASSOC);
+dbAccountCheck((int)$pr['updated_at']===7&&\SharedPlatform\Security\Envelope::decrypt(json_decode($pr['profile_envelope'],true,16,JSON_THROW_ON_ERROR),$next,$target,$ctx($ra,'profile'))==='{"firstName":"Synthetic"}');
+dbAccountCheck($rotation->runBatch(array_replace($input,['kind'=>'contacts']))===['rotated'=>1,'remaining'=>0]);
+$s=$pdo->prepare('SELECT contact_envelope,lookup_digest,verified_at,updated_at FROM shared_auth_contacts WHERE application_id=? AND contact_id=?');$s->execute([$ra,$contact]);$cr=$s->fetch(PDO::FETCH_ASSOC);
+dbAccountCheck($cr['lookup_digest']===str_repeat('c',64)&&(int)$cr['verified_at']===3&&(int)$cr['updated_at']===7);
+dbAccountCheck(\SharedPlatform\Security\Envelope::decrypt(json_decode($cr['contact_envelope'],true,16,JSON_THROW_ON_ERROR),$next,$target,$ctx($ra,$contact))==='{"value":"synthetic@example.test"}');
+$s=$pdo->prepare('SELECT profile_envelope FROM shared_auth_profiles WHERE application_id=? AND subject_id=?');$s->execute([$rb,$subject]);
+dbAccountCheck(json_decode($s->fetchColumn(),true,16,JSON_THROW_ON_ERROR)['keyId']===$source);
+$corrupt=$seal($rb,'profile','{}');
+$pdo->prepare('UPDATE shared_auth_profiles SET profile_envelope=? WHERE application_id=? AND subject_id=?')->execute([json_encode($corrupt,JSON_THROW_ON_ERROR),$ra,$subject]);
+$failed=false;try{$rotation->runBatch($input);}catch(RuntimeException $e){$failed=true;}dbAccountCheck($failed);
+$s->execute([$ra,$subject]);dbAccountCheck(json_decode($s->fetchColumn(),true,16,JSON_THROW_ON_ERROR)==$corrupt);
+echo "MySQL profile rotation integration passed\n";
