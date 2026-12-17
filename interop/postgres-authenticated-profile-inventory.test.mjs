@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import {createPostgresPagedSqlInventory} from '../packages/security-core/postgres-paged-sql-inventory.js';
 import {randomUUID} from 'node:crypto';
 import {encryptBytes} from '../packages/security-core/index.js';
 import {createKeyProvider} from '../packages/security-core/key-provider.js';
@@ -19,6 +20,11 @@ test('auth inventory checks original AAD and every key, not only candidate match
       await pool.query('INSERT INTO shared_auth_profiles(application_id,subject_id,schema_version,profile_envelope,updated_at) VALUES($1,$2,1,$3,0)',[a,s,seal(a,owner,'profile',k)]);
     }
     await pool.query("INSERT INTO shared_auth_contacts(application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,created_at,updated_at) VALUES($1,$2,'a','email',$3,$4,0,0)",[app,contact,'a'.repeat(64),seal(app,'a',contact,'old')]);
+    const page=createPostgresPagedSqlInventory({pool,keyProvider:createKeyProvider({activeKeyId:'new',resolveKey:id=>keys[id]}),authorize:s=>s.applicationId===app,canMaintain:()=>maintain});
+    let after=null,total=0,unknown=0;
+    for(let i=0;i<4;i++){const p=await page({applicationId:app,keyId:'old',source:'profiles',after,limit:1});total+=p.counts.total;unknown+=p.counts.unknown;after=p.nextAfter;if(p.done)break;}
+    assert.equal(total,3);assert.equal(unknown,1);assert.equal(after,null);
+    assert.equal((await page({applicationId:app,keyId:'old',source:'contacts'})).counts.matches,1);
     assert.deepEqual(await inspect({applicationId:app,keyId:'old'}),{coverage:'partial',complete:false,counts:[{source:'profiles',total:3,verified:2,matches:1,unknown:1},{source:'contacts',total:1,verified:1,matches:1,unknown:0}],retirementAuthorized:false});
     assert.deepEqual(await inspect({applicationId:app,keyId:'old',limit:2}),{coverage:'partial',complete:false,reason:'limit_exceeded',retirementAuthorized:false});
     await pool.query("DELETE FROM shared_auth_profiles WHERE application_id=$1 AND subject_id='c'",[app]);
