@@ -9,7 +9,12 @@ export function createPostgresMaxStore(pool,{applicationId,botId,activeKeyId,get
   const args=s=>[applicationId,botId,s];
   const context=(s,a)=>({applicationId,ownerId:s,objectId:'max:'+botId+':'+a});
   const digest=v=>createHmac('sha256',lookupKey).update(['max-user-v1',applicationId,botId,v].join('\0')).digest('hex');
-  async function tx(fn){const db=await pool.connect();try{await db.query('BEGIN');const r=await fn(db);await db.query('COMMIT');return r;}catch(e){try{await db.query('ROLLBACK');}catch{}throw e;}finally{db.release();}}
+  const lookupTag=createHmac('sha256',lookupKey).update(['bot-lookup-rotation-v1',applicationId,'max',botId].join('\0')).digest('hex');
+  async function guard(db){
+    const row=(await db.query('SELECT state,target_tag FROM shared_bot_lookup_rotations WHERE application_id=$1 AND channel=$2 AND bot_id=$3 FOR SHARE',[applicationId,'max',botId])).rows[0];
+    if(row&&(row.state!=='done'||row.target_tag!==lookupTag))throw new Error('Bot lookup rotation blocked or key mismatch');
+  }
+  async function tx(fn){const db=await pool.connect();try{await db.query('BEGIN');await guard(db);const r=await fn(db);await db.query('COMMIT');return r;}catch(e){try{await db.query('ROLLBACK');}catch{}throw e;}finally{db.release();}}
   async function active(db,s){return (await db.query('SELECT status FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2 FOR UPDATE',[applicationId,s])).rows[0]?.status==='active';}
   async function attempt(db,s){return (await db.query('SELECT * FROM shared_max_attempts WHERE application_id=$1 AND bot_id=$2 AND subject_id=$3 FOR UPDATE',args(s))).rows[0];}
   async function binding(db,s){return (await db.query('SELECT * FROM shared_max_bindings WHERE application_id=$1 AND bot_id=$2 AND subject_id=$3 FOR UPDATE',args(s))).rows[0];}
@@ -74,11 +79,13 @@ export function createPostgresMaxStore(pool,{applicationId,botId,activeKeyId,get
     },
     async isDestinationActive(userId){
       if(!validUser(userId))return false;
-      const r=await pool.query(
+      return tx(async db=>{
+      const r=await db.query(
         'SELECT 1 FROM shared_max_bindings b JOIN shared_auth_accounts a ON a.application_id=b.application_id AND a.subject_id=b.subject_id WHERE b.application_id=$1 AND b.bot_id=$2 AND b.user_digest=$3 AND a.status=\'active\' LIMIT 1',
         [applicationId,botId,digest(userId)]
       );
       return r.rowCount===1;
+      });
     },
     async getDestination(subjectId){
       if(!validId(subjectId))return null;

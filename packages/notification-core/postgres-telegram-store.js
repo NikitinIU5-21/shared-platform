@@ -9,7 +9,12 @@ export function createPostgresTelegramStore(pool,{applicationId,botId,activeKeyI
   const args=s=>[applicationId,botId,s];
   const context=(s,a)=>({applicationId,ownerId:s,objectId:'telegram:'+botId+':'+a});
   const digest=v=>createHmac('sha256',lookupKey).update(['telegram-chat-v1',applicationId,botId,v].join('\0')).digest('hex');
-  async function tx(fn){const db=await pool.connect();try{await db.query('BEGIN');const r=await fn(db);await db.query('COMMIT');return r;}catch(e){try{await db.query('ROLLBACK');}catch{}throw e;}finally{db.release();}}
+  const lookupTag=createHmac('sha256',lookupKey).update(['bot-lookup-rotation-v1',applicationId,'telegram',botId].join('\0')).digest('hex');
+  async function guard(db){
+    const row=(await db.query('SELECT state,target_tag FROM shared_bot_lookup_rotations WHERE application_id=$1 AND channel=$2 AND bot_id=$3 FOR SHARE',[applicationId,'telegram',botId])).rows[0];
+    if(row&&(row.state!=='done'||row.target_tag!==lookupTag))throw new Error('Bot lookup rotation blocked or key mismatch');
+  }
+  async function tx(fn){const db=await pool.connect();try{await db.query('BEGIN');await guard(db);const r=await fn(db);await db.query('COMMIT');return r;}catch(e){try{await db.query('ROLLBACK');}catch{}throw e;}finally{db.release();}}
   async function active(db,s){return (await db.query('SELECT status FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2 FOR UPDATE',[applicationId,s])).rows[0]?.status==='active';}
   async function attempt(db,s){return (await db.query('SELECT * FROM shared_telegram_attempts WHERE application_id=$1 AND bot_id=$2 AND subject_id=$3 FOR UPDATE',args(s))).rows[0];}
   async function binding(db,s){return (await db.query('SELECT * FROM shared_telegram_bindings WHERE application_id=$1 AND bot_id=$2 AND subject_id=$3',args(s))).rows[0];}

@@ -213,6 +213,10 @@ require __DIR__.'/../../notification-core/src/TelegramLinkStore.php';
 require __DIR__.'/../../notification-core/src/TelegramLink.php';
 require __DIR__.'/../../notification-core/src/PdoTelegramStore.php';
 $pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/004_telegram_links.sql'));
+$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/022_bot_lookup_rotation.sql'));
+require __DIR__.'/../../notification-core/src/BotLookupRotationStore.php';
+require __DIR__.'/../../notification-core/src/BotLookupRotation.php';
+require __DIR__.'/../../notification-core/src/PdoBotLookupRotationStore.php';
 $tKey=str_repeat("\x55",32);$tCodeKey=str_repeat("\x66",32);$tSecret=str_repeat('s',32);
 $tResolver=static fn(string $id)=>$id==='key-1'?$encKey:null;
 $tStore=new \SharedPlatform\Notification\PdoTelegramStore($pdo,$app,'123','key-1',$tResolver,$tKey);
@@ -626,3 +630,47 @@ dbAccountCheck($finalReader->findVerifiedContact('email','synthetic@example.test
 $reject(static fn()=>$newReader->findVerifiedContact('email','synthetic@example.test'),'key mismatch');
 dbAccountCheck($store->findContact($b,'email',$digest($old,$b,'synthetic@example.test'),true)['contactId']===$cid);
 echo "MySQL repeat contact rotation passed\n";
+
+$a=$app.'-bot-rotate';$subject=bin2hex(random_bytes(16));$pending=bin2hex(random_bytes(16));$enc=str_repeat(chr(101),32);$source=str_repeat(chr(102),32);$target=str_repeat(chr(103),32);
+$resolver=static fn($k)=>$k==='bot-k'?$enc:null;
+$keys=new \SharedPlatform\Security\KeyProvider('bot-k',$resolver);
+foreach([$subject,$pending] as $s)$pdo->prepare("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES(?,?,'active',1,1)")->execute([$a,$s]);
+foreach(['telegram','max'] as $channel){
+    $class=$channel==='telegram'?\SharedPlatform\Notification\PdoTelegramStore::class:\SharedPlatform\Notification\PdoMaxStore::class;
+    $old=new $class($pdo,$a,'789','bot-k',$resolver,$source);$next=new $class($pdo,$a,'789','bot-k',$resolver,$target);$other=new $class($pdo,$a,'790','bot-k',$resolver,$source);
+    $issue=static function($store,$subjectId,$botId,$destination,$attemptId)use($a,$channel){
+        $c=['applicationId'=>$a,'botId'=>$botId,'subjectId'=>$subjectId,'attemptId'=>$attemptId,'sessionDigest'=>str_repeat('b',64),'codeDigest'=>str_repeat('c',64)];
+        dbAccountCheck($store->begin($c+['ttlSeconds'=>600])!==null);
+        dbAccountCheck($store->claim($c+[($channel==='telegram'?'chatId':'userId')=>$destination]));
+        return $c;
+    };
+    $first=$issue($old,$subject,'789','111111',str_repeat('1',64));dbAccountCheck($old->confirm($first));
+    $second=$issue($old,$pending,'789','222222',str_repeat('2',64));
+    $otherProof=$issue($other,$subject,'790','333333',str_repeat('3',64));dbAccountCheck($other->confirm($otherProof));
+    $gate=false;$allow=static fn($c)=>$c['context']==='worker';$maintain=static function($c)use(&$gate){return $gate;};
+    $store=new \SharedPlatform\Notification\PdoBotLookupRotationStore($pdo);
+    $rot=new \SharedPlatform\Notification\BotLookupRotation($a,$channel,'789',$source,$target,$keys,$store,$allow,$maintain);
+    $reject(static fn()=>$rot->begin('worker'),'maintenance barrier required');$gate=true;
+    $reject(static fn()=>$rot->begin('guest'),'forbidden');
+    dbAccountCheck($rot->begin('worker')===['state'=>'running','phase'=>'bindings','total'=>2,'moved'=>0]);
+    $reject(static fn()=>$old->getDestination($subject),'rotation blocked');
+    $reject(static fn()=>$next->confirm($second),'rotation blocked');
+    if($channel==='max')$reject(static fn()=>$old->revokeByUserId('111111'),'rotation blocked');
+    dbAccountCheck($other->getDestination($subject)==='333333');
+    dbAccountCheck($rot->runBatch(['context'=>'worker','limit'=>1])['moved']===1);
+    $reject(static fn()=>$rot->finish('worker'),'incomplete');
+    $resumed=new \SharedPlatform\Notification\BotLookupRotation($a,$channel,'789',$source,$target,$keys,$store,$allow,$maintain);
+    dbAccountCheck($resumed->status('worker')['moved']===1);
+    $col=$channel==='telegram'?'chat':'user';$table='shared_'.$channel.'_attempts';
+    $s=$pdo->prepare("SELECT {$col}_digest FROM $table WHERE application_id=? AND bot_id='789' AND subject_id=?");$s->execute([$a,$pending]);$digest=$s->fetchColumn();
+    $s=$pdo->prepare("UPDATE $table SET {$col}_digest=? WHERE application_id=? AND bot_id='789' AND subject_id=?");$s->execute([str_repeat('d',64),$a,$pending]);
+    $reject(static fn()=>$resumed->runBatch(['context'=>'worker']),'source digest mismatch');dbAccountCheck($resumed->status('worker')['moved']===1);
+    $s->execute([$digest,$a,$pending]);
+    dbAccountCheck($resumed->runBatch(['context'=>'worker'])===['batchMoved'=>1,'state'=>'running','phase'=>'complete','total'=>2,'moved'=>2]);
+    dbAccountCheck($resumed->finish('worker')===['state'=>'done','phase'=>'complete','total'=>2,'moved'=>2]);
+    $reject(static fn()=>$old->getDestination($subject),'key mismatch');
+    dbAccountCheck($next->getDestination($subject)==='111111'&&$next->confirm($second)&&$next->getDestination($pending)==='222222');
+    if($channel==='max')dbAccountCheck($next->isDestinationActive('111111')&&$next->revokeByUserId('111111')&&!$next->isDestinationActive('111111'));
+    dbAccountCheck($other->getDestination($subject)==='333333');
+}
+echo "MySQL bot lookup rotation passed\n";
