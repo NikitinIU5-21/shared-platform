@@ -481,6 +481,32 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
       assert.equal((await store.findContact(a,'email',digest(old,a,'second@example.test'),true)).contactId,second);
       assert.equal(await store.findContact(a,'email',row.target_digest,true),null);
       assert.deepEqual(await cutover.status(input),{total:2,prepared:2,remaining:0});
+      const dualConfig={store,applicationId:a,activeKeyId:'enc-stage',getEncryptionKey:k=>k==='enc-stage'?enc:null,lookupKey:old,lookupTargetKey:next};
+      const dual=createProfileService(dualConfig);
+      assert.equal((await dual.findVerifiedContact('email','synthetic@example.test')).contactId,cid);
+      await pool.query('DELETE FROM shared_auth_contact_lookup_shadow WHERE application_id=$1 AND contact_id=$2',[a,cid]);
+      assert.equal((await dual.findVerifiedContact('email','synthetic@example.test')).contactId,cid);
+      assert.equal((await dual.setContact(subject,'email','synthetic@example.test')).contactId,cid);
+      assert.deepEqual(await cutover.status(input),{total:2,prepared:2,remaining:0});
+      const newContact=await dual.setContact(subject,'email','dual@example.test');
+      assert.equal(newContact.saved,true);
+      assert.deepEqual(await cutover.status(input),{total:3,prepared:3,remaining:0});
+      assert.equal(await dual.findVerifiedContact('email','dual@example.test'),null);
+      assert.equal(await dual.markContactVerified(subject,newContact.contactId,{verificationAuthorized:true}),true);
+      assert.equal((await dual.getVerifiedContact('email','dual@example.test')).contactId,newContact.contactId);
+      const otherSubject=randomUUID();
+      await pool.query("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES($1,$2,'active',1,1)",[a,otherSubject]);
+      assert.equal((await dual.setContact(otherSubject,'email','dual@example.test')).saved,false);
+      const competing=await Promise.all([dual.setContact(subject,'email','race@example.test'),dual.setContact(otherSubject,'email','race@example.test')]);
+      assert.equal(competing.filter(x=>x.saved).length,1);
+      assert.deepEqual(await cutover.status(input),{total:4,prepared:4,remaining:0});
+      await pool.query('UPDATE shared_auth_contact_lookup_shadow SET target_digest=$3 WHERE application_id=$1 AND contact_id=$2',[a,cid,'a'.repeat(64)]);
+      await assert.rejects(dual.findVerifiedContact('email','synthetic@example.test'),/indexes disagree/);
+      await pool.query('UPDATE shared_auth_contact_lookup_shadow SET target_digest=$3 WHERE application_id=$1 AND contact_id=$2',[a,cid,row.target_digest]);
+      await assert.rejects(createProfileService({...dualConfig,lookupKey:next,lookupTargetKey:old}).findVerifiedContact('email','synthetic@example.test'),/campaign mismatch/);
+      assert.equal(await dual.deleteContact(subject,newContact.contactId),true);
+      assert.deepEqual(await cutover.status(input),{total:3,prepared:3,remaining:0});
+
 
     }
   }finally{await pool.end();}

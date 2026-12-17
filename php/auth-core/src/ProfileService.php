@@ -6,6 +6,7 @@ use SharedPlatform\Security\Envelope;
 
 final class ProfileService
 {
+    private ?array $transition=null;
     private array $allowed;
     private array $required;
     private \Closure $keyResolver;
@@ -14,11 +15,17 @@ final class ProfileService
 
     public function __construct(private ProfileStore $store,private string $applicationId,
         private string $activeKeyId,callable $keyResolver,private string $lookupKey,
-        array $allowedFields=['firstName','lastName','middleName','birthDate'],array $requiredFields=[])
+        array $allowedFields=['firstName','lastName','middleName','birthDate'],array $requiredFields=[],private ?string $lookupTargetKey=null)
     {
         if(!preg_match('/\A[\x21-\x7e]{1,256}\z/D',$applicationId)||
             !preg_match('/\A[\x21-\x7e]{1,128}\z/D',$activeKeyId)||strlen($lookupKey)<32)
             throw new \InvalidArgumentException('Invalid profile configuration');
+        if($lookupTargetKey!==null){
+            if(strlen($lookupTargetKey)<32||!is_callable([$store,'findContactTransition']))throw new \InvalidArgumentException('Invalid contact lookup transition');
+            $marker="contact-lookup-staging-v1\0".$applicationId;
+            $this->transition=['sourceTag'=>hash_hmac('sha256',$marker,$lookupKey),'targetTag'=>hash_hmac('sha256',$marker,$lookupTargetKey)];
+            if(hash_equals($this->transition['sourceTag'],$this->transition['targetTag']))throw new \InvalidArgumentException('Lookup keys must differ');
+        }
         foreach($allowedFields as $f)if(!in_array($f,self::FIELDS,true))throw new \InvalidArgumentException('Unknown profile field');
         foreach($requiredFields as $f)if(!in_array($f,$allowedFields,true))throw new \InvalidArgumentException('Invalid required profile field');
         $this->allowed=array_values(array_unique($allowedFields));$this->required=array_values(array_unique($requiredFields));
@@ -86,6 +93,16 @@ final class ProfileService
     {
         return hash_hmac('sha256',$this->applicationId."\0".$channel."\0".$value,$this->lookupKey);
     }
+    private function pair(string $channel,string $value):array
+    {
+        $p=['lookupDigest'=>$this->digest($channel,$value)];
+        return $this->transition===null?$p:$p+$this->transition+['targetDigest'=>hash_hmac('sha256',$this->applicationId."\0".$channel."\0".$value,$this->lookupTargetKey)];
+    }
+    private function find(string $channel,string $value,bool $verifiedOnly):?array
+    {
+        $p=$this->pair($channel,$value);
+        return $this->transition===null?$this->store->findContact($this->applicationId,$channel,$p['lookupDigest'],$verifiedOnly):$this->store->findContactTransition($p+['applicationId'=>$this->applicationId,'channel'=>$channel,'verifiedOnly'=>$verifiedOnly]);
+    }
     public function getProfile(string $subjectId):array
     {
         if(!self::id($subjectId))throw new \InvalidArgumentException('Invalid account ID');
@@ -102,14 +119,14 @@ final class ProfileService
     public function setContact(string $subjectId,string $channel,string $value,bool $primary=false):?string
     {
         if(!self::id($subjectId))throw new \InvalidArgumentException('Invalid account ID');
-        $normalized=$this->normalizeContact($channel,$value);$digest=$this->digest($channel,$normalized);
-        $existing=$this->store->findContact($this->applicationId,$channel,$digest,false);
+        $normalized=$this->normalizeContact($channel,$value);$p=$this->pair($channel,$normalized);$digest=$p['lookupDigest'];
+        $existing=$this->find($channel,$normalized,false);
         if($existing!==null&&$existing['subjectId']!==$subjectId)return null;
         $contactId=$existing['contactId']??self::uuid();$now=time();
         $envelope=$this->seal(['value'=>$normalized],$subjectId,$contactId);
         $ok=$this->store->putContact(['applicationId'=>$this->applicationId,'contactId'=>$contactId,'subjectId'=>$subjectId,
             'channel'=>$channel,'lookupDigest'=>$digest,'envelope'=>$envelope,'isPrimary'=>$primary,
-            'verifiedAt'=>$existing['verifiedAt']??null,'createdAt'=>$existing['createdAt']??$now,'updatedAt'=>$now]);
+            'verifiedAt'=>$existing['verifiedAt']??null,'createdAt'=>$existing['createdAt']??$now,'updatedAt'=>$now]+($this->transition===null?[]:['lookupTransition'=>$p]));
         return $ok?$contactId:null;
     }
     public function listContacts(string $subjectId):array
@@ -124,7 +141,7 @@ final class ProfileService
     public function getVerifiedContact(string $channel,string $value):?array
     {
         $normalized=$this->normalizeContact($channel,$value);
-        $r=$this->store->findContact($this->applicationId,$channel,$this->digest($channel,$normalized),true);
+        $r=$this->find($channel,$normalized,true);
         if($r===null||($r['verifiedAt']??null)===null||($r['channel']??null)!==$channel)return null;
         $payload=$this->open($r['envelope'],$r['subjectId'],$r['contactId']);
         if(($payload['value']??null)!==$normalized)return null;
