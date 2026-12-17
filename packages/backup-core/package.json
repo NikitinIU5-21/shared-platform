@@ -18,7 +18,9 @@
     "./postgres-retry-spool": "./postgres-retry-spool.js",
     "./retry-worker": "./retry-worker.js",
     "./queued-producer": "./queued-producer.js",
-    "./snapshot-coordinator": "./snapshot-coordinator.js"
+    "./snapshot-coordinator": "./snapshot-coordinator.js",
+    "./postgres-delivery-jobs": "./postgres-delivery-jobs.js",
+    "./delivery-runner": "./delivery-runner.js"
   },
   "engines": {
     "node": ">=22"
