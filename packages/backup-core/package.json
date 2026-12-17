@@ -13,7 +13,8 @@
     "./producer": "./producer.js",
     "./postgres-catalog": "./postgres-catalog.js",
     "./recovery-passport": "./recovery-passport.js",
-    "./passport-store": "./passport-store.js"
+    "./passport-store": "./passport-store.js",
+    "./passport-distribution": "./passport-distribution.js"
   },
   "engines": {
     "node": ">=22"
