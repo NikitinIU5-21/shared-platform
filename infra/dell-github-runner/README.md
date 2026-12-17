@@ -19,8 +19,9 @@ shared-platform was public when this bootstrap was prepared. The script checks p
 1. In GitHub, open the target private repository:
    Settings -> Actions -> Runners -> New self-hosted runner -> Linux -> x64.
 2. Keep that page open. The registration token expires after one hour.
-3. On the Dell, download this script from the merged branch/PR and run:
+3. After the PR is merged, on the Dell download the script and run it:
 
+   curl -fsSLO https://raw.githubusercontent.com/NikitinIU5-21/shared-platform/main/infra/dell-github-runner/bootstrap.sh
    sudo bash bootstrap.sh
 
 4. Enter the repository URL when prompted.
