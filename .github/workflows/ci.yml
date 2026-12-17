@@ -152,7 +152,13 @@ jobs:
           php php/auth-core/tests/mysql.php
           php php/auth-core/tests/accounts-mysql.php
           php php/notification-core/tests/queue-mysql.php
+          php php/security-core/tests/key-inventory-mysql.php
         env:
           TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=3306;dbname=session_test;charset=utf8mb4"
           TEST_MYSQL_USER: ci_user
           TEST_MYSQL_PASSWORD: ci_only_password
+
+      - name: Test PostgreSQL key inventory
+        run: node --test interop/postgres-key-inventory.test.mjs
+        env:
+          TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
