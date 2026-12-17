@@ -12,6 +12,7 @@
     "./rotation": "./rotation.js",
     "./integrity": "./integrity.js",
     "./reconciliation": "./reconciliation.js",
+    "./paged-inventory": "./paged-inventory.js",
     "./postgres-rotation-store": "./postgres-rotation-store.js"
   },
   "engines": {
