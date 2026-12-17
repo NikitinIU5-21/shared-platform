@@ -77,7 +77,8 @@
 - [x] portable scoped immutable chunk storage contract and independent multi-target routing with read-back digest verification (Node/PHP; encryption remains pending);
 - [x] private immutable POSIX filesystem backup adapter (Node; bounded verified reads and no-replace durable publication);
 - [x] loopback HTTP Backup Receiver with scoped hashed credentials, separate read/write grants and bounded verified immutable transfers (Node; deployment and remote clients pending);
-- [ ] portable receiver deployment and Node/PHP clients, SFTP and S3-compatible storage adapters; encrypted authenticated backup format and manifest; database/files/configuration capture; durable jobs, scheduling, retries, retention and monitoring; isolated restore and real recovery drills.
+- [x] scoped Node/PHP receiver clients with bounded transfer, strict TLS verification for remote origins and local interoperability tests;
+- [ ] portable receiver deployment, SFTP and S3-compatible storage adapters; encrypted authenticated backup format and manifest; database/files/configuration capture; durable jobs, scheduling, retries, retention and monitoring; isolated restore and real recovery drills.
 - Architecture: independent per-application backup producers; arbitrary configured storage destinations, multiple targets, no hardcoded Dell or central mandatory server. Only encrypted data may leave trusted source infrastructure; destination outages must not prevent normal application operation.
 
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
