@@ -11,6 +11,7 @@
     "./postgres-hold-store": "./postgres-hold-store.js",
     "./rotation": "./rotation.js",
     "./integrity": "./integrity.js",
+    "./reconciliation": "./reconciliation.js",
     "./postgres-rotation-store": "./postgres-rotation-store.js"
   },
   "engines": {
