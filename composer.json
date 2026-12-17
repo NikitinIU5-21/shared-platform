@@ -10,7 +10,8 @@
   },
   "suggest": {
     "ext-pdo_mysql": "Required by the MySQL/PDO adapters",
-    "ext-pdo_pgsql": "Required by PostgreSQL integrations"
+    "ext-pdo_pgsql": "Required by PostgreSQL integrations",
+    "ext-curl": "Required by the PHP backup receiver client"
   },
   "autoload": {
     "psr-4": {
