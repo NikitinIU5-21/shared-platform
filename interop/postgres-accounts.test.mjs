@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomBytes,randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {createAccountLifecycle} from '../packages/auth-core/lifecycle.js';
+import {createPostgresAccountLifecycleStore} from '../packages/auth-core/postgres-lifecycle-store.js';
 import {createPostgresAccountStore} from '../packages/auth-core/postgres-account-store.js';
 import {createPostgresSessionStore} from '../packages/auth-core/postgres-store.js';
 import {createAccountRegistration} from '../packages/auth-core/accounts.js';
@@ -251,5 +253,35 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.deepEqual(await telegram.confirm({attemptId:exhaustedIssue.attemptId,code:exhaustedClaim.code},tctx),{linked:false});
     await pool.query('UPDATE shared_telegram_attempts SET issued_at=issued_at-61,expires_at=expires_at-61,window_started_at=window_started_at-61,issue_count=5 WHERE application_id=$1 AND bot_id=$2 AND subject_id=$3',[app,'123',tctx.subjectId]);
     assert.deepEqual(await telegram.begin(tctx),{issued:false});
+    if(!(await pool.query("SELECT to_regclass('public.shared_auth_deletion_requests') AS t")).rows[0].t)
+      await pool.query(await readFile(new URL('../database/postgresql/010_account_lifecycle.sql',import.meta.url),'utf8'));
+    const lifeSubject=randomUUID(),otherApp=app+'-other',lifeLogin='lifecycle'+randomBytes(3).toString('hex');
+    for(const a of [app,otherApp]){
+      await pool.query("INSERT INTO shared_auth_accounts(application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES($1,$2,$3,'Lifecycle','synthetic-secret-hash','active',1,1)",[a,lifeSubject,lifeLogin]);
+      await pool.query("INSERT INTO shared_auth_sessions(application_id,digest,subject_id,created_at,expires_at) VALUES($1,$2,$3,1,100)",[a,'a'.repeat(64),lifeSubject]);
+      await pool.query("INSERT INTO shared_auth_password_resets(application_id,digest,subject_id,created_at,expires_at) VALUES($1,$2,$3,1,100)",[a,'b'.repeat(64),lifeSubject]);
+      await pool.query("INSERT INTO shared_auth_consents(application_id,subject_id,purpose,document_version,accepted_at) VALUES($1,$2,'test','v1',1)",[a,lifeSubject]);
+    }
+    const lifeStore=createPostgresAccountLifecycleStore(pool);let ready=false;
+    const lifecycle=createAccountLifecycle({applicationId:app,store:lifeStore,authorize:({context})=>context==='trusted',canErase:()=>ready});
+    const lifeInput={subjectId:lifeSubject,context:'trusted'};
+    await assert.rejects(lifecycle.exportMetadata({...lifeInput,context:'untrusted'}),/forbidden/);
+    const exported=await lifecycle.exportMetadata(lifeInput);
+    assert.equal(exported.account.status,'active');assert.equal(exported.consents[0].purpose,'test');assert.ok(!JSON.stringify(exported).includes('synthetic-secret-hash'));
+    assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:'c'.repeat(64)})).erased,false);
+    const req=await lifecycle.beginDeletion(lifeInput);
+    assert.equal(req.accountStatus,'disabled');assert.equal((await lifecycle.beginDeletion(lifeInput)).requestId,req.requestId);
+    assert.equal((await lifecycle.getDeletion(lifeInput)).requestId,req.requestId);
+    for(const table of ['shared_auth_sessions','shared_auth_password_resets']){
+      assert.equal((await pool.query('SELECT 1 FROM '+table+' WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject])).rowCount,0);
+      assert.equal((await pool.query('SELECT 1 FROM '+table+' WHERE application_id=$1 AND subject_id=$2',[otherApp,lifeSubject])).rowCount,1);
+    }
+    assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:req.requestId})).reason,'cleanup_or_retention_pending');
+    ready=true;
+    assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:'c'.repeat(64)})).erased,false);
+    assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:req.requestId})).erased,true);
+    assert.equal(await lifecycle.exportMetadata(lifeInput),null);assert.equal(await lifecycle.getDeletion(lifeInput),null);
+    assert.equal((await pool.query('SELECT 1 FROM shared_auth_consents WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject])).rowCount,0);
+    assert.equal((await lifeStore.exportMetadata({applicationId:otherApp,subjectId:lifeSubject})).account.status,'active');
   }finally{await pool.end();}
 });
