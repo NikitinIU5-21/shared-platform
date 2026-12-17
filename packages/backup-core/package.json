@@ -10,7 +10,8 @@
     "./receiver-client": "./receiver-client.js",
     "./encrypted-chunks": "./encrypted-chunks.js",
     "./manifest": "./manifest.js",
-    "./producer": "./producer.js"
+    "./producer": "./producer.js",
+    "./postgres-catalog": "./postgres-catalog.js"
   },
   "engines": {
     "node": ">=22"
