@@ -16,18 +16,26 @@ shared-platform was public when this bootstrap was prepared. The script checks p
 
 ## Install
 
-1. In GitHub, open the target private repository:
-   Settings -> Actions -> Runners -> New self-hosted runner -> Linux -> x64.
-2. Keep that page open. The registration token expires after one hour.
-3. After the PR is merged, on the Dell download the script and run it:
+1. Merge the bootstrap PR while shared-platform is still public.
+2. Before changing repository visibility, download the script onto the Dell:
 
    curl -fsSLO https://raw.githubusercontent.com/NikitinIU5-21/shared-platform/main/infra/dell-github-runner/bootstrap.sh
+
+3. In GitHub, make the target repository private. For shared-platform:
+   Settings -> General -> Danger Zone -> Change repository visibility -> Private.
+4. Open the target private repository:
+   Settings -> Actions -> Runners -> New self-hosted runner -> Linux -> x64.
+5. Keep that page open. The registration token expires after one hour.
+6. On the Dell, run:
+
    sudo bash bootstrap.sh
 
-4. Enter the repository URL when prompted.
-5. Confirm the repository is private by typing PRIVATE.
-6. Paste the temporary registration token into the terminal prompt. The input is hidden. Never send the token in chat or commit it to Git.
-7. The script downloads the latest official runner release, installs its Linux dependencies, registers it, and installs a systemd service.
+7. Enter the repository URL when prompted.
+8. Confirm the repository is private by typing PRIVATE.
+9. Paste the temporary registration token into the terminal prompt. The input is hidden. Never send the token in chat or commit it to Git.
+10. The script downloads the latest official runner release, installs its Linux dependencies, registers it, and installs a systemd service.
+
+If the target repository was already private before step 2, download the script using an authenticated Git checkout or another trusted file-transfer method instead of the unauthenticated raw URL.
 
 ## Verify
 
