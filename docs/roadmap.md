@@ -19,7 +19,8 @@
 - [x] bounded notification envelope rotation: queue (non-processing), Telegram/MAX bindings and pending attempts, app/bot isolation and row locks (Node/PHP, PostgreSQL/MySQL);
 - [x] recoverable filesystem media rotation: durable pending target, atomic replacement and metadata reconciliation (Node/PHP, PostgreSQL/MySQL);
 - [x] bounded export archive rotation: small archives, stream descriptors and individual chunks with original AAD and transactional row locks (Node/PHP, PostgreSQL/MySQL);
-- [ ] application-specific secret-manager adapters, HMAC migration and backup/restore drills;
+- [x] contact HMAC rotation phase 1: bounded authenticated shadow-index staging, pinned campaign and unchanged legacy lookup (Node/PHP, PostgreSQL/MySQL);
+- [ ] contact HMAC cutover/rollback, other HMAC migration strategies, application-specific secret-manager adapters and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
 - [x] PDO MySQL/PostgreSQL atomic rate-limit and append-only audit storage adapters;

@@ -41,7 +41,9 @@
     "./profile-rotation": "./profile-rotation.js",
     "./postgres-profile-rotation-store": "./postgres-profile-rotation-store.js",
     "./archive-rotation": "./archive-rotation.js",
-    "./postgres-archive-rotation-store": "./postgres-archive-rotation-store.js"
+    "./postgres-archive-rotation-store": "./postgres-archive-rotation-store.js",
+    "./contact-lookup-staging": "./contact-lookup-staging.js",
+    "./postgres-contact-lookup-staging-store": "./postgres-contact-lookup-staging-store.js"
   },
   "engines": {
     "node": ">=22"

@@ -1,3 +1,6 @@
+import {createContactLookupStaging} from '../packages/auth-core/contact-lookup-staging.js';
+import {createPostgresContactLookupStagingStore} from '../packages/auth-core/postgres-contact-lookup-staging-store.js';
+import {createHmac as stagingHmac} from 'node:crypto';
 import {createProfileRotation} from '../packages/auth-core/profile-rotation.js';
 import {createPostgresProfileRotationStore} from '../packages/auth-core/postgres-profile-rotation-store.js';
 import {createKeyProvider as rotationKeys} from '../packages/security-core/key-provider.js';
@@ -410,6 +413,41 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
       await pool.query('UPDATE shared_auth_profiles SET profile_envelope=$3 WHERE application_id=$1 AND subject_id=$2',[ra,subject,corrupt]);
       await assert.rejects(rotate.runBatch(input));
       assert.deepEqual((await pool.query('SELECT profile_envelope FROM shared_auth_profiles WHERE application_id=$1 AND subject_id=$2',[ra,subject])).rows[0].profile_envelope,corrupt);
+    }
+
+    {
+      if(!(await pool.query("SELECT to_regclass('public.shared_auth_contact_lookup_shadow') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/018_contact_lookup_staging.sql',import.meta.url),'utf8'));
+      const a=app+'-lookup-stage',b=a+'-other',subject=randomUUID(),cid=randomUUID(),second=randomUUID();
+      const old=Buffer.alloc(32,91),next=Buffer.alloc(32,92),enc=Buffer.alloc(32,93);
+      const keys=rotationKeys({activeKeyId:'enc-stage',resolveKey:k=>k==='enc-stage'?enc:null});
+      const digest=(key,app,value)=>stagingHmac('sha256',key).update([app,'email',value].join('\0')).digest('hex');
+      const insert=async(app,contact,value,key=old)=>{
+        const envelope=rotationSeal(Buffer.from(JSON.stringify({value})),{key:enc,keyId:'enc-stage',context:{applicationId:app,ownerId:subject,objectId:contact}});
+        await pool.query("INSERT INTO shared_auth_contacts(application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES($1,$2,$3,'email',$4,$5,true,3,1,7)",[app,contact,subject,digest(key,app,value),envelope]);
+      };
+      for(const app of [a,b]){
+        await pool.query("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES($1,$2,'active',1,1)",[app,subject]);
+        await insert(app,cid,'synthetic@example.test');
+      }
+      const cfg={applicationId:a,store:createPostgresContactLookupStagingStore(pool),sourceKey:old,targetKey:next,keyProvider:keys,authorize:c=>c.context==='worker'};
+      const staging=createContactLookupStaging(cfg),input={context:'worker',limit:1};
+      await assert.rejects(staging.runBatch({...input,context:'guest'}),/forbidden/);
+      assert.deepEqual(await staging.status(input),{total:1,prepared:0,remaining:1});
+      assert.deepEqual(await staging.runBatch(input),{staged:1,total:1,prepared:1,remaining:0});
+      const row=(await pool.query('SELECT c.lookup_digest,c.verified_at,c.updated_at,s.target_digest FROM shared_auth_contacts c JOIN shared_auth_contact_lookup_shadow s USING(application_id,contact_id) WHERE c.application_id=$1',[a])).rows[0];
+      assert.equal(row.lookup_digest,digest(old,a,'synthetic@example.test'));assert.equal(row.target_digest,digest(next,a,'synthetic@example.test'));assert.equal(Number(row.verified_at),3);assert.equal(Number(row.updated_at),7);
+      assert.equal((await store.findContact(a,'email',row.lookup_digest,true)).contactId,cid);
+      assert.equal(await store.findContact(a,'email',row.target_digest,true),null);
+      assert.equal((await pool.query('SELECT 1 FROM shared_auth_contact_lookup_shadow WHERE application_id=$1',[b])).rowCount,0);
+      await assert.rejects(createContactLookupStaging({...cfg,targetKey:Buffer.alloc(32,94)}).runBatch(input),/campaign mismatch/);
+      await insert(a,second,'second@example.test');
+      assert.deepEqual(await staging.status(input),{total:2,prepared:1,remaining:1});
+      assert.deepEqual(await staging.runBatch(input),{staged:1,total:2,prepared:2,remaining:0});
+      assert.equal(await store.deleteContact(a,subject,second),true);
+      assert.deepEqual(await staging.status(input),{total:1,prepared:1,remaining:0});
+      await insert(a,second,'bad@example.test',next);
+      await assert.rejects(staging.runBatch(input),/source digest mismatch/);
+      assert.deepEqual(await staging.status(input),{total:2,prepared:1,remaining:1});
     }
   }finally{await pool.end();}
 });
