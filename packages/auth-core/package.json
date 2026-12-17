@@ -39,7 +39,9 @@
     "./deletion-orchestrator": "./deletion-orchestrator.js",
     "./postgres-orchestrator-store": "./postgres-orchestrator-store.js",
     "./profile-rotation": "./profile-rotation.js",
-    "./postgres-profile-rotation-store": "./postgres-profile-rotation-store.js"
+    "./postgres-profile-rotation-store": "./postgres-profile-rotation-store.js",
+    "./archive-rotation": "./archive-rotation.js",
+    "./postgres-archive-rotation-store": "./postgres-archive-rotation-store.js"
   },
   "engines": {
     "node": ">=22"
