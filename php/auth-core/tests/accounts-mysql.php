@@ -32,6 +32,11 @@ require __DIR__.'/../src/PdoRetentionStore.php';
 use SharedPlatform\Auth\PersonalDataExport;
 use SharedPlatform\Auth\RetentionRunner;
 use SharedPlatform\Auth\PdoRetentionStore;
+require __DIR__.'/../src/DeletionOrchestratorStore.php';
+require __DIR__.'/../src/DeletionOrchestrator.php';
+require __DIR__.'/../src/PdoDeletionOrchestratorStore.php';
+use SharedPlatform\Auth\DeletionOrchestrator;
+use SharedPlatform\Auth\PdoDeletionOrchestratorStore;
 use SharedPlatform\Auth\AccountLifecycle;
 require __DIR__.'/../src/AuthHoldStore.php';
 require __DIR__.'/../src/AuthHolds.php';
@@ -321,7 +326,16 @@ dbAccountCheck($ret->runBatch('sessions','trusted')['status']==='held');$held=fa
 dbAccountCheck($ret->runBatch('invitations','trusted')['status']==='not_configured');
 dbAccountCheck($ret->runBatch('sessions','trusted',1)['removed']===1&&$ret->runBatch('sessions','trusted')['removed']===1);
 $s=$pdo->prepare('SELECT COUNT(*) FROM shared_auth_sessions WHERE application_id=?');$s->execute([$ra]);dbAccountCheck((int)$s->fetchColumn()===1);
-$lifecycle=new AccountLifecycle($app,$lifeStore,static fn(array $c):bool=>$c['context']==='trusted',static function(array $c)use(&$ready):bool{return $ready;});
+if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_deletion_progress'")->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/016_deletion_orchestrator.sql')) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
+$verified=false;$runCalls=0;$policy=false;$keys=[];
+$orchStore=new PdoDeletionOrchestratorStore($pdo);
+$steps=[
+    ['name'=>'product','run'=>static function($c)use(&$keys,&$runCalls){$keys[]=$c['idempotencyKey'];$runCalls++;if($runCalls===1)throw new RuntimeException('sensitive error');return true;},'verify'=>static fn($c)=>true],
+    ['name'=>'shared','run'=>static fn($c)=>true,'verify'=>static function($c)use(&$verified){return $verified;}]
+];
+$makeOrch=static function($version='v1')use($app,$orchStore,$steps,&$policy,&$ready){return new DeletionOrchestrator($app,$orchStore,static fn($c)=>$c['context']==='trusted',static function($c)use(&$policy){return $policy;},static function($c)use(&$ready){return $ready;},$version,$steps);};
+$orch=$makeOrch();
+$lifecycle=new AccountLifecycle($app,$lifeStore,static fn(array $c):bool=>$c['context']==='trusted',static function(array $c)use(&$orch):bool{return $orch->canErase($c);});
 $denied=false;try{$lifecycle->exportMetadata($lifeSubject,'untrusted');}catch(RuntimeException $e){$denied=$e->getMessage()==='Account lifecycle forbidden';}
 dbAccountCheck($denied);
 $exported=$lifecycle->exportMetadata($lifeSubject,'trusted');
@@ -347,13 +361,28 @@ foreach(['shared_auth_sessions','shared_auth_password_resets'] as $table){
     $stmt->execute([$otherApp,$lifeSubject]);dbAccountCheck((int)$stmt->fetchColumn()===1);
 }
 dbAccountCheck($lifecycle->finalizeDeletion($lifeSubject,$req['requestId'],'trusted')['reason']==='cleanup_or_retention_pending');
-$ready=true;
+$oi=['subjectId'=>$lifeSubject,'requestId'=>$req['requestId'],'context'=>'trusted'];
+dbAccountCheck($orch->status($oi)['status']==='not_started'&&$orch->runNext($oi)['status']==='held');
+$policy=true;
+$sc=['applicationId'=>$app,'subjectId'=>$lifeSubject,'requestId'=>$req['requestId'],'stepCount'=>2,'planHash'=>hash('sha256',json_encode(['v1','product','shared'],JSON_THROW_ON_ERROR))];
+$token=str_repeat('d',64);
+dbAccountCheck($orchStore->claim($sc+['token'=>$token,'leaseSeconds'=>30])['status']==='claimed'&&$orch->runNext($oi)['status']==='busy');
+$pdo->prepare('UPDATE shared_auth_deletion_progress SET lease_until=1 WHERE application_id=? AND subject_id=?')->execute([$app,$lifeSubject]);
+dbAccountCheck($orchStore->settle($sc+['token'=>$token,'stepIndex'=>0,'done'=>true,'delaySeconds'=>0])===null);
+dbAccountCheck($orch->runNext($oi)['status']==='retry'&&$orch->runNext($oi)['status']==='backoff');
+$mismatch=false;try{$makeOrch('v2')->status($oi);}catch(RuntimeException $e){$mismatch=str_contains($e->getMessage(),'plan mismatch');}dbAccountCheck($mismatch);
+$pdo->prepare('UPDATE shared_auth_deletion_progress SET retry_after=0 WHERE application_id=? AND subject_id=?')->execute([$app,$lifeSubject]);
+$orch=$makeOrch();
+dbAccountCheck($orch->runNext($oi)['status']==='advanced'&&$keys[0]===$keys[1]);
+dbAccountCheck($orch->runNext($oi)['status']==='complete');
+$ready=true;dbAccountCheck(!$orch->canErase($oi));$verified=true;dbAccountCheck($orch->canErase($oi));
 dbAccountCheck(!$lifecycle->finalizeDeletion($lifeSubject,str_repeat('c',64),'trusted')['erased']);
 dbAccountCheck($lifecycle->finalizeDeletion($lifeSubject,$req['requestId'],'trusted')['reason']==='request_changed_or_held');
 dbAccountCheck($holds->release($holdInput+['holdId'=>$accountHold['holdId']]));
 dbAccountCheck(!$lifecycle->finalizeDeletion($lifeSubject,$req['requestId'],'trusted')['erased']);
 dbAccountCheck($holds->release($holdInput+['holdId'=>$consentHold['holdId']]));
 dbAccountCheck($lifecycle->finalizeDeletion($lifeSubject,$req['requestId'],'trusted')['erased']);
+$s=$pdo->prepare('SELECT COUNT(*) FROM shared_auth_deletion_progress WHERE application_id=? AND subject_id=?');$s->execute([$app,$lifeSubject]);dbAccountCheck((int)$s->fetchColumn()===0);
 dbAccountCheck($lifecycle->exportMetadata($lifeSubject,'trusted')===null&&$lifecycle->getDeletion($lifeSubject,'trusted')===null);
 $stmt=$pdo->prepare('SELECT COUNT(*) FROM shared_auth_consents WHERE application_id=? AND subject_id=?');
 $stmt->execute([$app,$lifeSubject]);dbAccountCheck((int)$stmt->fetchColumn()===0);

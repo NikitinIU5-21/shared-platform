@@ -30,7 +30,8 @@
 - [x] notification history per-record preservation holds: independent authorized holds, FK deletion protection, skip held records in shared notification cleanup routes (Node/PHP, PostgreSQL/MySQL);
 - [x] media per-record preservation holds: active-state restrictive FK, direct and account-cleanup deletion guards (Node/PHP, PostgreSQL/MySQL);
 - [x] account and consent preservation holds: independent authorized holds, restrictive account/consent FKs and transactional final-erasure guard (Node/PHP, PostgreSQL/MySQL);
-- [ ] product-specific adapters and HTTP delivery, durable external cleanup orchestration, holds for other data categories and production retention policy integration;
+- [x] durable deletion orchestrator: versioned ordered steps, database lease/fencing, retryable batches and live finalization checks (Node/PHP, PostgreSQL/MySQL);
+- [ ] product-specific adapters and HTTP delivery, host scheduler and durable write/dispatch barrier, holds for other data categories and production retention policy integration;
 - transaction/race-condition review and independent security audit.
 
 0.4 Media (experimental primitives and storage adapters implemented): private filesystem object stores (Node/PHP), PostgreSQL metadata store (Node), PDO MySQL/PostgreSQL metadata store (PHP), owner ACL hook, content sniffing, mandatory decode/re-encode and metadata-strip processor contract, encrypted upload/read/delete; S3 adapter, real codec, bounded rotation jobs and backup/restore drills remain.

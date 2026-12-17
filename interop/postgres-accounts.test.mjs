@@ -7,13 +7,15 @@ import {createPostgresVerificationStore} from '../packages/auth-core/postgres-ve
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import pg from 'pg';
 import {createPersonalDataExport} from '../packages/auth-core/personal-export.js';
 import {createRetentionRunner} from '../packages/auth-core/retention.js';
 import {createPostgresRetentionStore} from '../packages/auth-core/postgres-retention-store.js';
 import {createAuthHolds} from '../packages/auth-core/legal-holds.js';
 import {createPostgresAuthHoldStore} from '../packages/auth-core/postgres-hold-store.js';
+import {createDeletionOrchestrator} from '../packages/auth-core/deletion-orchestrator.js';
+import {createPostgresOrchestratorStore} from '../packages/auth-core/postgres-orchestrator-store.js';
 import {createAccountLifecycle} from '../packages/auth-core/lifecycle.js';
 import {createPostgresAccountLifecycleStore} from '../packages/auth-core/postgres-lifecycle-store.js';
 import {createPostgresAccountStore} from '../packages/auth-core/postgres-account-store.js';
@@ -288,7 +290,15 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.equal((await ret.runBatch({kind:'sessions',context:'trusted',limit:1})).removed,1);
     assert.equal((await ret.runBatch({kind:'sessions',context:'trusted'})).removed,1);
     assert.equal((await pool.query('SELECT 1 FROM shared_auth_sessions WHERE application_id=$1',[ra])).rowCount,1);
-    const lifecycle=createAccountLifecycle({applicationId:app,store:lifeStore,authorize:({context})=>context==='trusted',canErase:()=>ready});
+    if(!(await pool.query("SELECT to_regclass('public.shared_auth_deletion_progress') AS t")).rows[0].t)
+      await pool.query(await readFile(new URL('../database/postgresql/016_deletion_orchestrator.sql',import.meta.url),'utf8'));
+    let verified=false,runCalls=0,policy=false;const keys=[];
+    const orchStore=createPostgresOrchestratorStore(pool);
+    const config={applicationId:app,store:orchStore,authorize:c=>c.context==='trusted',canRun:()=>policy,canFinalize:()=>ready,planVersion:'v1',
+      steps:[{name:'product',run:async c=>{keys.push(c.idempotencyKey);runCalls++;if(runCalls===1)throw Error('sensitive error');return true;},verify:()=>true},
+        {name:'shared',run:()=>true,verify:()=>verified}]};
+    let orch=createDeletionOrchestrator(config);
+    const lifecycle=createAccountLifecycle({applicationId:app,store:lifeStore,authorize:({context})=>context==='trusted',canErase:c=>orch.canErase(c)});
     const lifeInput={subjectId:lifeSubject,context:'trusted'};
     await assert.rejects(lifecycle.exportMetadata({...lifeInput,context:'untrusted'}),/forbidden/);
     const exported=await lifecycle.exportMetadata(lifeInput);
@@ -312,13 +322,33 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
       assert.equal((await pool.query('SELECT 1 FROM '+table+' WHERE application_id=$1 AND subject_id=$2',[otherApp,lifeSubject])).rowCount,1);
     }
     assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:req.requestId})).reason,'cleanup_or_retention_pending');
+    const oi={...lifeInput,requestId:req.requestId};
+    assert.equal((await orch.status(oi)).status,'not_started');
+    assert.equal((await orch.runNext(oi)).status,'held');
+    policy=true;
+    const sc={applicationId:app,subjectId:lifeSubject,requestId:req.requestId,stepCount:2,planHash:createHash('sha256').update(JSON.stringify(['v1','product','shared'])).digest('hex')};
+    const token='d'.repeat(64);
+    assert.equal((await orchStore.claim({...sc,token,leaseSeconds:30})).status,'claimed');
+    assert.equal((await orch.runNext(oi)).status,'busy');
+    await pool.query('UPDATE shared_auth_deletion_progress SET lease_until=1 WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject]);
+    assert.equal(await orchStore.settle({...sc,token,stepIndex:0,done:true,delaySeconds:0}),null);
+    assert.equal((await orch.runNext(oi)).status,'retry');
+    assert.equal((await orch.runNext(oi)).status,'backoff');
+    await assert.rejects(createDeletionOrchestrator({...config,planVersion:'v2'}).status(oi),/plan mismatch/);
+    await pool.query('UPDATE shared_auth_deletion_progress SET retry_after=0 WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject]);
+    orch=createDeletionOrchestrator(config);
+    assert.equal((await orch.runNext(oi)).status,'advanced');assert.equal(keys[0],keys[1]);
+    assert.equal((await orch.runNext(oi)).status,'complete');
     ready=true;
+    assert.equal(await orch.canErase(oi),false);
+    verified=true;assert.equal(await orch.canErase(oi),true);
     assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:'c'.repeat(64)})).erased,false);
     assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:req.requestId})).reason,'request_changed_or_held');
     assert.equal(await holds.release({...lifeInput,holdId:accountHold.holdId}),true);
     assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:req.requestId})).erased,false);
     assert.equal(await holds.release({...lifeInput,holdId:consentHold.holdId}),true);
     assert.equal((await lifecycle.finalizeDeletion({...lifeInput,requestId:req.requestId})).erased,true);
+    assert.equal((await pool.query('SELECT 1 FROM shared_auth_deletion_progress WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject])).rowCount,0);
     assert.equal(await lifecycle.exportMetadata(lifeInput),null);assert.equal(await lifecycle.getDeletion(lifeInput),null);
     assert.equal((await pool.query('SELECT 1 FROM shared_auth_consents WHERE application_id=$1 AND subject_id=$2',[app,lifeSubject])).rowCount,0);
     assert.equal((await lifeStore.exportMetadata({applicationId:otherApp,subjectId:lifeSubject})).account.status,'active');

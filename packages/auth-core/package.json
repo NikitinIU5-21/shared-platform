@@ -35,7 +35,9 @@
     "./stream-export": "./stream-export.js",
     "./postgres-stream-export-store": "./postgres-stream-export-store.js",
     "./legal-holds": "./legal-holds.js",
-    "./postgres-hold-store": "./postgres-hold-store.js"
+    "./postgres-hold-store": "./postgres-hold-store.js",
+    "./deletion-orchestrator": "./deletion-orchestrator.js",
+    "./postgres-orchestrator-store": "./postgres-orchestrator-store.js"
   },
   "engines": {
     "node": ">=22"
