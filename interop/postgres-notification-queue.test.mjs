@@ -1,3 +1,5 @@
+import {createNotificationOwnerRotation} from '../packages/notification-core/owner-rotation.js';
+import {createPostgresNotificationOwnerRotationStore} from '../packages/notification-core/postgres-owner-rotation-store.js';
 import {createNotificationLookupInventory} from '../packages/notification-core/lookup-inventory.js';
 import {createPostgresNotificationLookupInventoryStore} from '../packages/notification-core/postgres-lookup-inventory-store.js';
 import {createHmac as domainHmac} from 'node:crypto';
@@ -318,8 +320,35 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
       assert.equal((await inventory.inspect({ownerIds:['owner-a','owner-b'],context:'worker'})).unknownOwners,0);
       const wrong=createNotificationLookupInventory({applicationId:a,ownerLookupKey:lookup,store:createPostgresNotificationLookupInventoryStore(pool),authorize:()=>true});
       assert.equal((await wrong.inspect({ownerIds:['owner-a','owner-b']})).unknownOwners,2);
+      const newOwner=Buffer.alloc(32,115),store=createPostgresNotificationOwnerRotationStore(pool);
+      let gate=false;
+      const rotation=createNotificationOwnerRotation({applicationId:a,sourceKey:ownerKey,targetKey:newOwner,store,authorize:c=>c.context==='worker',canMaintain:()=>gate});
+      const sw={ownerIds:['owner-a','owner-b'],expectedJobs:2,expectedPreferences:2,context:'worker'};
+      await assert.rejects(rotation.switchOwners(sw),/maintenance barrier required/);
+      gate=true;
+      await assert.rejects(rotation.switchOwners({...sw,context:'guest'}),/forbidden/);
+      await assert.rejects(rotation.switchOwners(sw),/processing jobs remain/);
       assert.equal(await q.acknowledge(claimed),true);
       assert.equal((await inventory.inspect({ownerIds:['owner-a','owner-b'],context:'worker'})).processing,0);
+      await assert.rejects(rotation.switchOwners({...sw,expectedJobs:1}),/count mismatch/);
+      await assert.rejects(rotation.switchOwners({...sw,ownerIds:['owner-a']}),/Unknown notification owner/);
+      const before=(await pool.query('SELECT * FROM shared_notification_jobs WHERE application_id=$1 ORDER BY job_id',[a])).rows;
+      assert.deepEqual(await rotation.switchOwners(sw),{movedJobs:1,movedPreferences:2,ownerlessJobs:1});
+      const after=(await pool.query('SELECT * FROM shared_notification_jobs WHERE application_id=$1 ORDER BY job_id',[a])).rows;
+      assert.deepEqual(after,before.map(j=>({...j,owner_digest:j.owner_digest===null?null:d(newOwner,'notification-owner-v1',a,'owner-a')})));
+      const newQueue=createNotificationQueue({...cfg,ownerLookupKey:newOwner});
+      const newPrefs=createNotificationPreferences({store:createPostgresNotificationPreferenceStore(pool),applicationId:a,lookupKey:newOwner});
+      assert.equal((await newQueue.listHistory({ownerId:'owner-a'})).items.length,1);
+      assert.equal((await q.listHistory({ownerId:'owner-a'})).items.length,0);
+      assert.equal((await newPrefs.get('owner-a'))['channel:email'],true);
+      assert.equal((await newPrefs.get('owner-b'))['kind:reminder'],true);
+      assert.equal((await newQueue.enqueue({idempotencyKey:'event-1',ownerId:'owner-a',message:message('same@example.test','One')})).jobId,first.jobId);
+      assert.equal((await foreign.listHistory({ownerId:'foreign'})).items.length,1);
+      await assert.rejects(rotation.switchOwners(sw),/Unknown notification owner/);
+      const reverse=createNotificationOwnerRotation({applicationId:a,sourceKey:newOwner,targetKey:ownerKey,store,authorize:()=>true,canMaintain:()=>true});
+      assert.deepEqual(await reverse.switchOwners(sw),{movedJobs:1,movedPreferences:2,ownerlessJobs:1});
+      assert.deepEqual((await pool.query('SELECT * FROM shared_notification_jobs WHERE application_id=$1 ORDER BY job_id',[a])).rows,before);
+      assert.equal((await prefs.get('owner-b'))['kind:reminder'],true);
     }
 
   }finally{await pool.end();}

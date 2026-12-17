@@ -21,7 +21,9 @@
     "./bot-lookup-rotation": "./bot-lookup-rotation.js",
     "./postgres-bot-lookup-rotation-store": "./postgres-bot-lookup-rotation-store.js",
     "./lookup-inventory": "./lookup-inventory.js",
-    "./postgres-lookup-inventory-store": "./postgres-lookup-inventory-store.js"
+    "./postgres-lookup-inventory-store": "./postgres-lookup-inventory-store.js",
+    "./owner-rotation": "./owner-rotation.js",
+    "./postgres-owner-rotation-store": "./postgres-owner-rotation-store.js"
   },
   "engines": {
     "node": ">=22"
