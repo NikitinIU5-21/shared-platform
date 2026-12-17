@@ -183,6 +183,7 @@ jobs:
         run: |
           node --test interop/postgres-key-lifecycle.test.mjs
           php php/security-core/tests/key-lifecycle-db.php
+          php php/security-core/tests/registry-key-provider-db.php
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
           TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=3306;dbname=session_test;charset=utf8mb4"
