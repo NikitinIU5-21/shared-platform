@@ -10,7 +10,7 @@ test('all registered keys are verified before isolated restore; registry drift b
   const base=await mkdtemp(join(tmpdir(),'set-recovery-'));
   const [keyRoot,backupRoot,recoveryRoot,restoreRoot,secondRoot]=['keys','backups','recovery','restored','second'].map(x=>join(base,x));
   const scope={applicationId:'app',environment:'test',purpose:'media'};
-  const registry=[{keyId:'live',state:'active'},{keyId:'old',state:'decrypt_only'},{keyId:'next',state:'staged'},{keyId:'pending',state:'retirement_pending'}];
+  const registry=[{keyId:'live',state:'active'},{keyId:'old',state:'decrypt_only'},{keyId:'next',state:'staged'},{keyId:'pending',state:'retirement_pending'},{keyId:'retired',state:'retired'}];
   let revision=4,allow=true;
   const c={scope,store:{read:async()=>({revision,registry})},keyRoot,backupRoot,recoveryRoot,restoreRoot,recoveryKeyId:'wrap',fenceId:'test-fence',authorize:()=>true,canMaintain:()=>allow};
   try{
@@ -21,7 +21,8 @@ test('all registered keys are verified before isolated restore; registry drift b
     await assert.rejects(runKeySetRecoveryDrill(c),/failed/);
     assert.deepEqual(await readdir(restoreRoot),[]);
     localKeyBackup({...c,keyId:'pending',action:'backup'});
-    assert.deepEqual(await runKeySetRecoveryDrill(c),{completed:true,revision:4,counts:{registered:4,verified:4,restored:4,roundTrip:4},applicationDataVerified:false,retirementAuthorized:false});
+    localKeyBackup({...c,keyId:'retired',action:'backup'});
+    assert.deepEqual(await runKeySetRecoveryDrill(c),{completed:true,revision:4,counts:{registered:5,verified:5,restored:5,roundTrip:5},applicationDataVerified:false,retirementAuthorized:false});
     await assert.rejects(runKeySetRecoveryDrill(c),/empty/);
     allow=false;await assert.rejects(runKeySetRecoveryDrill({...c,restoreRoot:secondRoot}),/denied/);allow=true;
     let reads=0;
