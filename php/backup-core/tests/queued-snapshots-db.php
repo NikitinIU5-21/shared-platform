@@ -94,7 +94,7 @@ foreach(['MYSQL'=>'mysql','PG'=>'postgresql'] as $prefix=>$dialect){
         $history=$complete()->complete($c);
         check($history['status']==='recorded'&&!$history['freshVerification']&&!$history['restoreVerified'],'historical only');
         $interrupted=array_replace($c,['backupId'=>bin2hex(random_bytes(32))]);
-        rejected(fn()=>$capture()->capture($interrupted+compact('targets')+['sources'=>[['streamId'=>str_repeat('a',64),'kind'=>'files','open'=>function(){yield str_repeat(chr(1),BackupChunkCodec::MAX_PLAINTEXT_BYTES);throw new RuntimeException('source stopped');}]]]),'source stopped');
+        rejected(fn()=>$capture()->capture($interrupted+['targets'=>$targets,'sources'=>[['streamId'=>str_repeat('a',64),'kind'=>'files','open'=>function(){yield str_repeat(chr(1),BackupChunkCodec::MAX_PLAINTEXT_BYTES);throw new RuntimeException('source stopped');}]]]),'source stopped');
         check($catalog()->read($interrupted)['state']==='reserved'&&$complete()->complete($interrupted)['status']==='not-ready','interrupted');
         check($complete()->complete(array_replace($c,['environment'=>'other']))['status']==='not-ready','scope isolation');
         // Legacy pin that excludes an intended target must not be completed by the queued coordinator.
