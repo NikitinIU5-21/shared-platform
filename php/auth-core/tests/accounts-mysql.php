@@ -5,6 +5,9 @@ require __DIR__.'/../src/AccountStore.php';
 require __DIR__.'/../../security-core/src/KeyProvider.php';
 require __DIR__.'/../../security-core/src/EnvelopeRotation.php';
 require __DIR__.'/../src/ProfileRotationStore.php';
+require __DIR__.'/../src/ContactLookupStagingStore.php';
+require __DIR__.'/../src/ContactLookupStaging.php';
+require __DIR__.'/../src/PdoContactLookupStagingStore.php';
 require __DIR__.'/../src/ProfileRotation.php';
 require __DIR__.'/../src/PdoProfileRotationStore.php';
 require __DIR__.'/../src/LoginStore.php';
@@ -444,3 +447,33 @@ $pdo->prepare('UPDATE shared_auth_profiles SET profile_envelope=? WHERE applicat
 $failed=false;try{$rotation->runBatch($input);}catch(RuntimeException $e){$failed=true;}dbAccountCheck($failed);
 $s->execute([$ra,$subject]);dbAccountCheck(json_decode($s->fetchColumn(),true,16,JSON_THROW_ON_ERROR)==$corrupt);
 echo "MySQL profile rotation integration passed\n";
+
+if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_shadow'")->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/018_contact_lookup_staging.sql')) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
+$a=$app.'-lookup-stage';$b=$a.'-other';$subject=bin2hex(random_bytes(16));$cid='b1234567-1234-4123-8123-123456789012';$second='b1234567-1234-4123-8123-123456789013';
+$old=str_repeat(chr(91),32);$next=str_repeat(chr(92),32);$enc=str_repeat(chr(93),32);
+$keys=new \SharedPlatform\Security\KeyProvider('enc-stage',static fn($k)=>$k==='enc-stage'?$enc:null);
+$digest=static fn($key,$app,$value)=>hash_hmac('sha256',$app."\0email\0".$value,$key);
+$insert=static function($app,$contact,$value,$key)use($pdo,$subject,$enc,$digest){
+    $e=\SharedPlatform\Security\Envelope::encrypt(json_encode(['value'=>$value],JSON_THROW_ON_ERROR),$enc,'enc-stage',['applicationId'=>$app,'ownerId'=>$subject,'objectId'=>$contact]);
+    $pdo->prepare("INSERT INTO shared_auth_contacts(application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES(?,?,?,'email',?,?,1,3,1,7)")->execute([$app,$contact,$subject,$digest($key,$app,$value),json_encode($e,JSON_THROW_ON_ERROR)]);
+};
+foreach([$a,$b] as $scope){
+    $pdo->prepare("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES(?,?,'active',1,1)")->execute([$scope,$subject]);
+    $insert($scope,$cid,'synthetic@example.test',$old);
+}
+$stagingStore=new \SharedPlatform\Auth\PdoContactLookupStagingStore($pdo);$auth=static fn($c)=>$c['context']==='worker';
+$staging=new \SharedPlatform\Auth\ContactLookupStaging($a,$stagingStore,$old,$next,$keys,$auth);$input=['context'=>'worker','limit'=>1];
+$denied=false;try{$staging->runBatch(array_replace($input,['context'=>'guest']));}catch(RuntimeException $e){$denied=str_contains($e->getMessage(),'forbidden');}dbAccountCheck($denied);
+dbAccountCheck($staging->status('worker')===['total'=>1,'prepared'=>0,'remaining'=>1]);
+dbAccountCheck($staging->runBatch($input)===['staged'=>1,'total'=>1,'prepared'=>1,'remaining'=>0]);
+$s=$pdo->prepare('SELECT c.lookup_digest,c.verified_at,c.updated_at,s.target_digest FROM shared_auth_contacts c JOIN shared_auth_contact_lookup_shadow s ON s.application_id=c.application_id AND s.contact_id=c.contact_id WHERE c.application_id=?');$s->execute([$a]);$row=$s->fetch(PDO::FETCH_ASSOC);
+dbAccountCheck($row['lookup_digest']===$digest($old,$a,'synthetic@example.test')&&$row['target_digest']===$digest($next,$a,'synthetic@example.test')&&(int)$row['verified_at']===3&&(int)$row['updated_at']===7);
+dbAccountCheck($store->findContact($a,'email',$row['lookup_digest'],true)['contactId']===$cid&&$store->findContact($a,'email',$row['target_digest'],true)===null);
+$s=$pdo->prepare('SELECT count(*) FROM shared_auth_contact_lookup_shadow WHERE application_id=?');$s->execute([$b]);dbAccountCheck((int)$s->fetchColumn()===0);
+$mismatch=false;try{(new \SharedPlatform\Auth\ContactLookupStaging($a,$stagingStore,$old,str_repeat(chr(94),32),$keys,$auth))->runBatch($input);}catch(RuntimeException $e){$mismatch=str_contains($e->getMessage(),'campaign mismatch');}dbAccountCheck($mismatch);
+$insert($a,$second,'second@example.test',$old);dbAccountCheck($staging->status('worker')===['total'=>2,'prepared'=>1,'remaining'=>1]);
+dbAccountCheck($staging->runBatch($input)===['staged'=>1,'total'=>2,'prepared'=>2,'remaining'=>0]);
+dbAccountCheck($store->deleteContact($a,$subject,$second));dbAccountCheck($staging->status('worker')===['total'=>1,'prepared'=>1,'remaining'=>0]);
+$insert($a,$second,'bad@example.test',$next);$failed=false;try{$staging->runBatch($input);}catch(RuntimeException $e){$failed=str_contains($e->getMessage(),'source digest mismatch');}dbAccountCheck($failed);
+dbAccountCheck($staging->status('worker')===['total'=>2,'prepared'=>1,'remaining'=>1]);
+echo "MySQL contact lookup staging integration passed\n";

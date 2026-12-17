@@ -1,0 +1,40 @@
+import {createHmac,timingSafeEqual} from 'node:crypto';
+import {decryptBytes} from '@nikitiniu5-21/security-core';
+const id=v=>typeof v==='string'&&v.length>=1&&v.length<=256&&!/[^\x21-\x7e]/.test(v);
+const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const channels=new Set(['email','phone','telegram','max']);
+const hmac=(key,value)=>createHmac('sha256',key).update(value,'utf8').digest('hex');
+export function createContactLookupStaging({applicationId,store,sourceKey,targetKey,keyProvider,authorize}){
+  if(!id(applicationId)||!Buffer.isBuffer(sourceKey)||sourceKey.length<32||!Buffer.isBuffer(targetKey)||targetKey.length<32||typeof keyProvider?.getKey!=='function'||typeof authorize!=='function'||!['stageOne','count'].every(k=>typeof store?.[k]==='function'))throw new TypeError('Invalid contact lookup staging configuration');
+  const source=Buffer.from(sourceKey),target=Buffer.from(targetKey);
+  const marker='contact-lookup-staging-v1\0'+applicationId;
+  const sourceTag=hmac(source,marker),targetTag=hmac(target,marker);
+  if(sourceTag===targetTag)throw new TypeError('Lookup keys must differ');
+  const c={applicationId,sourceTag,targetTag};
+  async function allow(action,context){if(await authorize({...c,action,context})!==true)throw new Error('Contact lookup staging forbidden');}
+  function transform(row){
+    if(!id(row?.subjectId)||!id(row.contactId)||row.contactId.length!==36||!channels.has(row.channel)||!hex(row.lookupDigest))throw new Error('Invalid contact staging row');
+    let key,plain;
+    try{
+      key=keyProvider.getKey(row.envelope.keyId);
+      plain=decryptBytes(row.envelope,{key,keyId:row.envelope.keyId,context:{applicationId,ownerId:row.subjectId,objectId:row.contactId}});
+      const value=JSON.parse(plain.toString('utf8'))?.value;
+      if(typeof value!=='string'||!value||Buffer.byteLength(value)>256||/[\x00-\x1f\x7f]/.test(value))throw new Error('Invalid contact payload');
+      const message=[applicationId,row.channel,value].join('\0');
+      if(!timingSafeEqual(Buffer.from(hmac(source,message),'hex'),Buffer.from(row.lookupDigest,'hex')))throw new Error('Contact source digest mismatch');
+      return hmac(target,message);
+    }finally{key?.fill(0);plain?.fill(0);}
+  }
+  return {
+    async status({context}={}){await allow('lookup_stage_count',context);return store.count(c);},
+    async runBatch({context,limit=20}={}){
+      if(!Number.isInteger(limit)||limit<1||limit>50)throw new TypeError('Invalid staging limit');
+      let staged=0;await allow('lookup_stage_run',context);
+      for(;staged<limit;staged++){
+        await allow('lookup_stage_run',context);
+        const ok=await store.stageOne(c,transform);if(ok===false)break;if(ok!==true)throw new Error('Invalid staging result');
+      }
+      return {staged,...await store.count(c)};
+    }
+  };
+}
