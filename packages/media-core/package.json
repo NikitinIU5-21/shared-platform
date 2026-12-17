@@ -13,6 +13,8 @@
     "./integrity": "./integrity.js",
     "./reconciliation": "./reconciliation.js",
     "./paged-inventory": "./paged-inventory.js",
+    "./inventory-campaign": "./inventory-campaign.js",
+    "./postgres-inventory-checkpoint": "./postgres-inventory-checkpoint.js",
     "./postgres-rotation-store": "./postgres-rotation-store.js"
   },
   "engines": {
