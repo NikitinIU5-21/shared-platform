@@ -44,6 +44,7 @@
 - [x] offline encrypted single-key backup, authenticated verification and no-replace isolated restore (Node CLI; separate recovery key; operational recovery drills still required);
 - [x] offline registry-scoped full key-set recovery drill: verify every backup, isolated restore and synthetic authenticated encryption round trip (Node; real application recovery still required);
 - [x] explicit revision-checked logical key retirement, fresh preflight, permanent ID tombstone and provider denial (Node/PHP; no secret destruction);
+- [x] bounded authenticated profile/contact envelope inventory with original AAD, all-key verification and unknown-record blockers (Node/PHP, PostgreSQL/MySQL; partial coverage);
 - [ ] authenticated inventory of all dependencies and durable retirement controls, application-specific secret-manager adapters and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
