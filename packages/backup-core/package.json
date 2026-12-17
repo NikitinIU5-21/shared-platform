@@ -12,7 +12,8 @@
     "./manifest": "./manifest.js",
     "./producer": "./producer.js",
     "./postgres-catalog": "./postgres-catalog.js",
-    "./recovery-passport": "./recovery-passport.js"
+    "./recovery-passport": "./recovery-passport.js",
+    "./passport-store": "./passport-store.js"
   },
   "engines": {
     "node": ">=22"
