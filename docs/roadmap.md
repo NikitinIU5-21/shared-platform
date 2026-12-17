@@ -34,6 +34,7 @@
 - [x] advisory key retirement preflight contract (Node/PHP): strict host evidence and authorization, no secret mutation;
 - [x] read-only SQL envelope key-reference inventory: profiles, contacts, queue, bot bindings/attempts, export archives/chunks and media metadata (Node/PHP, PostgreSQL/MySQL; partial, unauthenticated);
 - [x] known-object media AES-GCM integrity inspection (Node/PHP, actual filesystem regression tests; not completeness evidence);
+- [x] bounded filesystem/SQL media reconciliation with authenticated matched-object checks and orphan/missing/temp counts (Node/PHP; maintenance only, max 2000 entries);
 - [ ] authenticated inventory of all dependencies and durable retirement controls, application-specific secret-manager adapters and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
