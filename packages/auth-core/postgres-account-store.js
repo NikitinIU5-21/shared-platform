@@ -11,11 +11,17 @@ export function createPostgresAccountStore(pool) {
     catch (error) { try { await db.query('ROLLBACK'); } catch {} throw error; }
     finally { db.release(); }
   }
+  async function legacyLookupLock(db,applicationId){
+    const m=(await db.query('SELECT active_index FROM shared_auth_contact_lookup_campaigns WHERE application_id=$1 FOR SHARE',[applicationId])).rows[0];
+    if(m&&m.active_index!=='source')throw new Error('Dual contact lookup required');
+  }
   async function transitionLock(db,c){
     const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
     if(!hex(c.sourceTag)||!hex(c.targetTag)||c.sourceTag===c.targetTag||!hex(c.lookupDigest)||!hex(c.targetDigest))throw new TypeError('Invalid contact lookup transition');
-    const m=(await db.query('SELECT source_tag,target_tag FROM shared_auth_contact_lookup_campaigns WHERE application_id=$1 FOR SHARE',[c.applicationId])).rows[0];
+    const m=(await db.query('SELECT source_tag,target_tag,active_index FROM shared_auth_contact_lookup_campaigns WHERE application_id=$1 FOR SHARE',[c.applicationId])).rows[0];
     if(!m||m.source_tag!==c.sourceTag||m.target_tag!==c.targetTag)throw new Error('Contact lookup campaign mismatch');
+    if(!['source','target'].includes(m.active_index))throw new Error('Invalid active contact index');
+    return m.active_index;
   }
   return {
     async create(record, {invitationDigest = null} = {}) {
@@ -190,21 +196,22 @@ export function createPostgresAccountStore(pool) {
       });
     },
     async findContact(applicationId, channel, lookupDigest, verifiedOnly = false) {
-      const db = await pool.connect();
-      try {
+      return transaction(async db=>{
+        await legacyLookupLock(db,applicationId);
         const r = await db.query(
           "SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a USING(application_id,subject_id) WHERE c.application_id=$1 AND c.channel=$2 AND c.lookup_digest=$3 AND a.status='active' AND ($4::boolean=false OR c.verified_at IS NOT NULL)",
           [applicationId,channel,lookupDigest,verifiedOnly]);
         const x = r.rows[0];
         return x ? {contactId:x.contact_id,subjectId:x.subject_id,channel:x.channel,lookupDigest:x.lookup_digest,envelope:x.contact_envelope,isPrimary:x.is_primary,verifiedAt:x.verified_at===null?null:safeTime(x.verified_at),createdAt:safeTime(x.created_at),updatedAt:safeTime(x.updated_at)} : null;
-      } finally { db.release(); }
+      });
     },
     async findContactTransition(c){
       return transaction(async db=>{
-        await transitionLock(db,c);
+        const active=await transitionLock(db,c);
         const rows=(await db.query("SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at,a.status,s.source_digest,s.target_digest,s.channel AS shadow_channel FROM shared_auth_contacts c JOIN shared_auth_accounts a USING(application_id,subject_id) LEFT JOIN shared_auth_contact_lookup_shadow s USING(application_id,contact_id) WHERE c.application_id=$1 AND c.channel=$2 AND (c.lookup_digest=$3 OR (s.channel=$2 AND s.target_digest=$4)) LIMIT 2",[c.applicationId,c.channel,c.lookupDigest,c.targetDigest])).rows;
         if(rows.length>1)throw new Error('Contact lookup indexes disagree');
         const x=rows[0];if(!x)return null;
+        if(active==='target'&&x.target_digest!==c.targetDigest)throw new Error('Active contact index incomplete');
         if(x.lookup_digest!==c.lookupDigest||(x.target_digest!==null&&(x.source_digest!==c.lookupDigest||x.target_digest!==c.targetDigest||x.shadow_channel!==c.channel)))throw new Error('Contact lookup indexes disagree');
         if(x.status!=='active'||(c.verifiedOnly&&x.verified_at===null))return null;
         return {contactId:x.contact_id,subjectId:x.subject_id,channel:x.channel,lookupDigest:x.lookup_digest,envelope:x.contact_envelope,isPrimary:x.is_primary,verifiedAt:x.verified_at===null?null:safeTime(x.verified_at),createdAt:safeTime(x.created_at),updatedAt:safeTime(x.updated_at)};
@@ -223,6 +230,7 @@ export function createPostgresAccountStore(pool) {
       try { return await transaction(async db => {
         const t=r.lookupTransition;
         if(t){if(t.lookupDigest!==r.lookupDigest)throw new Error('Invalid contact lookup transition');await transitionLock(db,{...t,applicationId:r.applicationId});}
+        else await legacyLookupLock(db,r.applicationId);
         const a = await db.query("SELECT status FROM shared_auth_accounts WHERE application_id=$1 AND subject_id=$2 FOR UPDATE",[r.applicationId,r.subjectId]);
         if (a.rows[0]?.status !== 'active') return false;
         const old=(await db.query("SELECT subject_id,channel,lookup_digest FROM shared_auth_contacts WHERE application_id=$1 AND contact_id=$2 FOR UPDATE",[r.applicationId,r.contactId])).rows[0];

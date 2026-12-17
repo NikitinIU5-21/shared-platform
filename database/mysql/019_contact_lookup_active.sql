@@ -1,0 +1,1 @@
+ALTER TABLE shared_auth_contact_lookup_campaigns ADD COLUMN active_index VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'source', ADD CONSTRAINT shared_contact_active_index CHECK (active_index IN ('source','target'));

@@ -45,6 +45,8 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     await pool.query(sessionSql);
     const accountTable=await pool.query("SELECT to_regclass('public.shared_auth_accounts') IS NOT NULL AS present");
     if(!accountTable.rows[0].present)await pool.query(accountSql);
+    if(!(await pool.query("SELECT to_regclass('public.shared_auth_contact_lookup_shadow') AS t")).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/018_contact_lookup_staging.sql',import.meta.url),'utf8'));
+    if(!(await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='active_index'")).rowCount)await pool.query(await readFile(new URL('../database/postgresql/019_contact_lookup_active.sql',import.meta.url),'utf8'));
     const store=createPostgresAccountStore(pool),sessionStore=createPostgresSessionStore(pool);
     const app='it-'+randomUUID(),login='teacher'+randomBytes(3).toString('hex');
     const registration=createAccountRegistration({store,applicationId:app,policy:{mode:'open',allowAdminCreation:true}});
@@ -506,6 +508,37 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
       await assert.rejects(createProfileService({...dualConfig,lookupKey:next,lookupTargetKey:old}).findVerifiedContact('email','synthetic@example.test'),/campaign mismatch/);
       assert.equal(await dual.deleteContact(subject,newContact.contactId),true);
       assert.deepEqual(await cutover.status(input),{total:3,prepared:3,remaining:0});
+      let deployed=false;
+      const online=createContactLookupStaging({...cfg,canActivate:()=>deployed});
+      const activation={context:'worker',expectedActiveIndex:'source',activeIndex:'target'};
+      assert.deepEqual(await online.onlineStatus(input),{activeIndex:'source'});
+      await assert.rejects(online.activateIndex(activation),/deployment gate required/);
+      deployed=true;
+      await assert.rejects(online.activateIndex({...activation,context:'guest'}),/forbidden/);
+      await pool.query('DELETE FROM shared_auth_contact_lookup_shadow WHERE application_id=$1 AND contact_id=$2',[a,cid]);
+      await assert.rejects(online.activateIndex(activation),/staging incomplete/);
+      assert.equal((await online.runBatch(input)).staged,1);
+      const oldReader=createProfileService({...dualConfig,lookupTargetKey:null});
+      assert.deepEqual(await online.activateIndex(activation),{activeIndex:'target'});
+      assert.deepEqual(await online.onlineStatus(input),{activeIndex:'target'});
+      await assert.rejects(online.activateIndex(activation),/active index changed/);
+      await assert.rejects(oldReader.findVerifiedContact('email','synthetic@example.test'),/Dual contact lookup required/);
+      await assert.rejects(oldReader.setContact(subject,'email','legacy@example.test'),/Dual contact lookup required/);
+      assert.equal((await dual.findVerifiedContact('email','synthetic@example.test')).contactId,cid);
+      assert.equal((await store.findContact(b,'email',digest(old,b,'synthetic@example.test'),true)).contactId,cid);
+      await assert.rejects(online.runBatch(input),/Online target index active/);
+      await assert.rejects(cutover.switchIndex({...sw,expectedCount:3}),/Online target index active/);
+      const added=await dual.setContact(subject,'email','active@example.test');
+      assert.equal(added.saved,true);assert.equal(await dual.markContactVerified(subject,added.contactId,{verificationAuthorized:true}),true);
+      assert.equal((await dual.findVerifiedContact('email','active@example.test')).contactId,added.contactId);
+      await pool.query('DELETE FROM shared_auth_contact_lookup_shadow WHERE application_id=$1 AND contact_id=$2',[a,cid]);
+      await assert.rejects(dual.findVerifiedContact('email','synthetic@example.test'),/Active contact index incomplete/);
+      assert.deepEqual(await online.activateIndex({...activation,expectedActiveIndex:'target',activeIndex:'source'}),{activeIndex:'source'});
+      assert.equal((await oldReader.findVerifiedContact('email','synthetic@example.test')).contactId,cid);
+      assert.equal((await oldReader.findVerifiedContact('email','active@example.test')).contactId,added.contactId);
+      assert.equal((await online.runBatch(input)).staged,1);
+      assert.deepEqual(await online.status(input),{total:4,prepared:4,remaining:0});
+
 
 
     }

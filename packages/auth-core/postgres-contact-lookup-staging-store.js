@@ -7,7 +7,7 @@ export function createPostgresContactLookupStagingStore(pool){
     const a=args(c),db=await pool.connect();try{
       await db.query('BEGIN');
       if(create)await db.query('INSERT INTO shared_auth_contact_lookup_campaigns(application_id,source_tag,target_tag) VALUES($1,$2,$3) ON CONFLICT(application_id) DO NOTHING',a);
-      const m=(await db.query('SELECT source_tag,target_tag FROM shared_auth_contact_lookup_campaigns WHERE application_id=$1 FOR UPDATE',a.slice(0,1))).rows[0];
+      const m=(await db.query('SELECT source_tag,target_tag,active_index FROM shared_auth_contact_lookup_campaigns WHERE application_id=$1 FOR UPDATE',a.slice(0,1))).rows[0];
       if(m&&(m.source_tag!==c.sourceTag||m.target_tag!==c.targetTag))throw new Error('Contact lookup campaign mismatch');
       const out=await fn(db,a[0],m);await db.query('COMMIT');return out;
     }catch(e){try{await db.query('ROLLBACK');}catch{}throw e;}finally{db.release();}
@@ -19,10 +19,26 @@ export function createPostgresContactLookupStagingStore(pool){
       const r=(await db.query(`SELECT count(*) AS total,count(*) FILTER (WHERE ${valid}) AS prepared ${join} WHERE c.application_id=$1`,[app])).rows[0];
       const total=Number(r.total),prepared=Number(r.prepared);return {total,prepared,remaining:total-prepared};
     });},
+    async onlineStatus(c){
+      return tx(c,false,async(db,app,m)=>({activeIndex:m?.active_index??null}));
+    },
+    async activateIndex(c){
+      if(!['source','target'].includes(c.expectedActiveIndex)||!['source','target'].includes(c.activeIndex)||c.activeIndex===c.expectedActiveIndex)throw new TypeError('Invalid online cutover');
+      return tx(c,false,async(db,app,m)=>{
+        if(!m||m.active_index!==c.expectedActiveIndex)throw new Error('Contact active index changed');
+        if(c.activeIndex==='target'){
+          const row=(await db.query(`SELECT count(*) AS total,count(*) FILTER (WHERE ${valid}) AS prepared ${join} WHERE c.application_id=$1`,[app])).rows[0];
+          if(row.total!==row.prepared)throw new Error('Contact lookup staging incomplete');
+        }
+        await db.query('UPDATE shared_auth_contact_lookup_campaigns SET active_index=$2 WHERE application_id=$1',[app,c.activeIndex]);
+        return {activeIndex:c.activeIndex};
+      });
+    },
     async switchIndex(c,transform){
       if(!Number.isInteger(c.expectedCount)||c.expectedCount<0||c.expectedCount>500||typeof transform!=='function')throw new TypeError('Invalid contact lookup cutover');
       return tx(c,false,async(db,app,campaign)=>{
         if(!campaign)throw new Error('Contact lookup campaign missing');
+        if(campaign.active_index!=='source')throw new Error('Online target index active');
         // Lock all existing contacts; the host must also prevent new inserts and runtime reads during maintenance.
         const rows=(await db.query(`SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,s.source_digest,s.target_digest,s.channel AS shadow_channel ${join} WHERE c.application_id=$1 ORDER BY c.contact_id LIMIT 501 FOR UPDATE OF c`,[app])).rows;
         if(rows.length!==c.expectedCount)throw new Error('Contact lookup cutover count mismatch');
@@ -43,7 +59,8 @@ export function createPostgresContactLookupStagingStore(pool){
         return {switched:rows.length};
       });
     },
-    async stageOne(c,transform){if(typeof transform!=='function')throw new TypeError('Invalid staging transform');return tx(c,true,async(db,app)=>{
+    async stageOne(c,transform){if(typeof transform!=='function')throw new TypeError('Invalid staging transform');return tx(c,true,async(db,app,m)=>{
+      if(m?.active_index!=='source')throw new Error('Online target index active');
       const r=(await db.query(`SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope ${join} WHERE c.application_id=$1 AND NOT (${valid}) IS TRUE ORDER BY c.contact_id LIMIT 1 FOR UPDATE OF c`,[app])).rows[0];
       if(!r)return false;
       const digest=transform({contactId:r.contact_id,subjectId:r.subject_id,channel:r.channel,lookupDigest:r.lookup_digest,envelope:r.contact_envelope});
