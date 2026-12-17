@@ -83,7 +83,8 @@
 - [x] bounded one-shot encrypted backup producer with stable source callbacks, per-target verified delivery, manifest pinning and result persistence contracts (Node/PHP);
 - [x] per-app durable backup catalog with atomic reservation/pin/result transitions and authenticated manifest reference (Node/PHP, PostgreSQL/MySQL);
 - [x] indexed paged catalog history with state filter and bounded metadata-only delivery summaries (Node/PHP, PostgreSQL/MySQL);
-- [ ] portable receiver deployment, SFTP and S3-compatible storage adapters; independent recovery metadata, encrypted retry spool; database/files/configuration capture; durable jobs, scheduling, retries, retention and monitoring; isolated restore and real recovery drills.
+- [x] portable encrypted recovery passport codec with independent recovery-purpose keys and authenticated manifest locator (Node/PHP);
+- [ ] portable receiver deployment, SFTP and S3-compatible storage adapters; independent recovery passport publication/discovery and catalog replication, encrypted retry spool; database/files/configuration capture; durable jobs, scheduling, retries, retention and monitoring; isolated restore and real recovery drills.
 - Architecture: independent per-application backup producers; arbitrary configured storage destinations, multiple targets, no hardcoded Dell or central mandatory server. Only encrypted data may leave trusted source infrastructure; destination outages must not prevent normal application operation.
 
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
