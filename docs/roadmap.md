@@ -50,7 +50,8 @@
 - [x] durable SQL inventory checkpoint campaign across ten sources, revision CAS and atomic accumulated counts (Node/PHP, PostgreSQL/MySQL; host supplies continuous maintenance fence);
 - [x] combined shared-envelope diagnostic cross-checking SQL metadata, authenticated SQL and filesystem campaigns (Node/PHP; partial, no retirement approval);
 - [x] scoped HMAC dependency metadata diagnostic for six domains (Node/PHP, PostgreSQL/MySQL; not proof of key retirement readiness);
-- [ ] authenticated inventory of all dependencies and durable retirement controls, application-specific secret-manager adapters and backup/restore drills;
+- [x] combined shared-envelope and six-domain HMAC metadata dependency review with trusted bot roster, conservative blockers and deployment checklist (Node/PHP; diagnostic only);
+- [ ] deployment-specific authenticated HMAC and replay evidence, exhaustive dependency inventory, durable host maintenance/audit controls, application-specific secret-manager adapters and real backup/restore drills (see docs/key-dependency-review.md);
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
 - [x] PDO MySQL/PostgreSQL atomic rate-limit and append-only audit storage adapters;
