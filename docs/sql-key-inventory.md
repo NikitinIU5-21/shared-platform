@@ -1,0 +1,9 @@
+# SQL key reference inventory (partial)
+
+Node createPostgresKeyInventory and PHP PdoKeyInventory (native MySQL PDO) count stored envelope key IDs in profiles, contacts, notification queue payloads, Telegram/MAX bindings and attempts, export archives, stream seals and chunks, and current/pending media metadata key IDs, including terminal jobs and inactive accounts. Both require trusted authorization of application ID and requested key ID. All queries are fixed, parameterized and read-only; results contain counts as decimal strings, never ciphertext, owner IDs, contact values or key material. Missing tables or failed SQL abort the inspection, not return zero.
+
+Each source reports total, matches and unknown (missing, non-string or invalid key ID). Key IDs are case-sensitive printable ASCII, 1–128 characters. The scan is a single aggregate statement over each supported database; it may be expensive for large applications. Run on a verified database under an appropriate maintenance barrier, not an unrestricted public endpoint. The host must configure the correct database and environment. 
+
+This is a partial unauthenticated metadata inventory: a valid-looking key ID is not proof of envelope authenticity. Zero matches does not prove a key can be retired. Actual media object contents, HMAC digests, application-specific data, pending writes, replicas, backups and external dependencies are not covered. Do not map the result directly to an affirmative retirement preflight check. No mutation, migrations, secret-manager integration or production operation.
+
+Nullable bot attempt envelopes and stream seals are conservatively counted as unknown when absent (even when legitimate); absent pending media rotation targets are excluded. Counts refer to stored references, not distinct keys or distinct objects. All tables and the media rotation column must exist before running this full scan. Media object metadata is not proof of filesystem state.

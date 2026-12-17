@@ -32,7 +32,8 @@
 - [x] notification idempotency key transition: dual digest lookup, durable configuration fence, conservative retention/replay retirement gate (Node/PHP, PostgreSQL/MySQL);
 - [x] notification rate HMAC rotation: drained-queue and expired-bucket gate, durable active-key fence (Node/PHP, PostgreSQL/MySQL);
 - [x] advisory key retirement preflight contract (Node/PHP): strict host evidence and authorization, no secret mutation;
-- [ ] concrete key inventory and durable retirement controls, application-specific secret-manager adapters and backup/restore drills;
+- [x] read-only SQL envelope key-reference inventory: profiles, contacts, queue, bot bindings/attempts, export archives/chunks and media metadata (Node/PHP, PostgreSQL/MySQL; partial, unauthenticated);
+- [ ] authenticated inventory of all dependencies and durable retirement controls, application-specific secret-manager adapters and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
 - [x] PDO MySQL/PostgreSQL atomic rate-limit and append-only audit storage adapters;

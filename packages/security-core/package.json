@@ -8,6 +8,7 @@
     "./key-provider": "./key-provider.js",
     "./rotation": "./rotation.js",
     "./key-retirement": "./key-retirement.js",
+    "./postgres-key-inventory": "./postgres-key-inventory.js",
     "./csrf": "./csrf.js",
     "./origin": "./origin.js",
     "./rate-limit": "./rate-limit.js",
