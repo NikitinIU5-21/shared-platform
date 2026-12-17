@@ -1,0 +1,7 @@
+# Recovery passport distribution
+
+The Node distributor and PHP PassportDistributor coordinate 1–32 explicitly configured independent passport stores. The caller must persist the exact already-sealed ciphertext before invoking publish. The distributor authenticates the passport against the original scope before writing, checks a scope-wide authorization and per-target write/verify permissions, and sends identical bytes to each target. Store adapters must implement bounded reads (16 KiB), immutable conditional creation (stored/exists), and scoped authorization. The Node filesystem passport store is compatible directly; PHP exposes a storage interface for host-specific adapters.
+
+Each target returns verified, denied, unverified or unavailable. Verification compares the entire read-back ciphertext with the original authenticated bytes; failures are isolated. Retry the identical ciphertext rather than resealing, and never overwrite a conflicting passport. The caller must persist outcomes and arrange independent failure domains, target identity, timeouts and a durable ciphertext spool. The returned SHA-256 digest and size identify the exact ciphertext, not the underlying backup. restoreVerified is always false.
+
+No remote passport protocol or client, scheduler, automatic retries, external catalog replication, or deployed servers are included. The distributor is a one-shot orchestration primitive; actual disaster recovery still requires independent key custody and verification of all referenced data.
