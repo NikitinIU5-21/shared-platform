@@ -16,7 +16,7 @@ final class PdoContactLookupStagingStore implements ContactLookupStagingStore
             if($create)$this->run('INSERT INTO shared_auth_contact_lookup_campaigns(application_id,source_tag,target_tag) VALUES(?,?,?) ON DUPLICATE KEY UPDATE application_id=application_id',[$c['applicationId'],$c['sourceTag'],$c['targetTag']]);
             $m=$this->run('SELECT source_tag,target_tag FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR UPDATE',[$c['applicationId']])->fetch(\PDO::FETCH_ASSOC);
             if($m&&($m['source_tag']!==$c['sourceTag']||$m['target_tag']!==$c['targetTag']))throw new \RuntimeException('Contact lookup campaign mismatch');
-            $r=$fn($c['applicationId']);$this->pdo->commit();return $r;
+            $r=$fn($c['applicationId'],$m?:null);$this->pdo->commit();return $r;
         }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
     private const JOIN_SQL=' FROM shared_auth_contacts c LEFT JOIN shared_auth_contact_lookup_shadow s ON s.application_id=c.application_id AND s.contact_id=c.contact_id';
@@ -25,6 +25,29 @@ final class PdoContactLookupStagingStore implements ContactLookupStagingStore
         $r=$this->run('SELECT count(*) AS total,COALESCE(SUM(CASE WHEN '.self::VALID.' THEN 1 ELSE 0 END),0) AS prepared'.self::JOIN_SQL.' WHERE c.application_id=?',[$app])->fetch(\PDO::FETCH_ASSOC);
         $total=(int)$r['total'];$prepared=(int)$r['prepared'];return ['total'=>$total,'prepared'=>$prepared,'remaining'=>$total-$prepared];
     });}
+    public function switchIndex(array $c,\Closure $transform):array
+    {
+        if(!is_int($c['expectedCount']??null)||$c['expectedCount']<0||$c['expectedCount']>500)throw new \InvalidArgumentException('Invalid contact lookup cutover');
+        return $this->tx($c,false,function($app,$campaign)use($c,$transform){
+            if(!$campaign)throw new \RuntimeException('Contact lookup campaign missing');
+            $rows=$this->run('SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,s.source_digest,s.target_digest,s.channel AS shadow_channel'.self::JOIN_SQL.' WHERE c.application_id=? ORDER BY c.contact_id LIMIT 501 FOR UPDATE',[$app])->fetchAll(\PDO::FETCH_ASSOC);
+            if(count($rows)!==$c['expectedCount'])throw new \RuntimeException('Contact lookup cutover count mismatch');
+            foreach($rows as $r){
+                if(!ContactLookupStaging::hex($r['target_digest'])||$r['source_digest']!==$r['lookup_digest']||$r['shadow_channel']!==$r['channel'])throw new \RuntimeException('Contact lookup staging incomplete');
+                $e=$this->run('SELECT contact_envelope FROM shared_auth_contacts WHERE application_id=? AND contact_id=? FOR UPDATE',[$app,$r['contact_id']])->fetchColumn();
+                if($transform(['contactId'=>$r['contact_id'],'subjectId'=>$r['subject_id'],'channel'=>$r['channel'],'lookupDigest'=>$r['lookup_digest'],'envelope'=>json_decode($e,true,16,JSON_THROW_ON_ERROR)])!==$r['target_digest'])throw new \RuntimeException('Contact lookup target digest mismatch');
+            }
+            $this->run('DELETE FROM shared_auth_contact_lookup_shadow WHERE application_id=?',[$app]);
+            foreach($rows as $r){
+                if($this->run('UPDATE shared_auth_contacts SET lookup_digest=? WHERE application_id=? AND contact_id=? AND lookup_digest=?',[$r['target_digest'],$app,$r['contact_id'],$r['lookup_digest']])->rowCount()!==1)throw new \RuntimeException('Contact lookup cutover write failed');
+                $this->run('INSERT INTO shared_auth_contact_lookup_shadow(application_id,contact_id,channel,source_digest,target_digest) VALUES(?,?,?,?,?)',[$app,$r['contact_id'],$r['channel'],$r['target_digest'],$r['lookup_digest']]);
+            }
+            $check=$this->run('SELECT count(*) AS total,COALESCE(SUM(CASE WHEN '.self::VALID.' THEN 1 ELSE 0 END),0) AS prepared'.self::JOIN_SQL.' WHERE c.application_id=?',[$app])->fetch(\PDO::FETCH_ASSOC);
+            if((int)$check['total']!==$c['expectedCount']||(int)$check['prepared']!==$c['expectedCount'])throw new \RuntimeException('Contact lookup changed during cutover');
+            $this->run('UPDATE shared_auth_contact_lookup_campaigns SET source_tag=?,target_tag=? WHERE application_id=?',[$c['targetTag'],$c['sourceTag'],$app]);
+            return ['switched'=>count($rows)];
+        });
+    }
     public function stageOne(array $c,\Closure $transform):bool{return $this->tx($c,true,function($app)use($transform){
         $r=$this->run('SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope'.self::JOIN_SQL.' WHERE c.application_id=? AND ('.self::VALID.') IS NOT TRUE ORDER BY c.contact_id LIMIT 1 FOR UPDATE',[$app])->fetch(\PDO::FETCH_ASSOC);
         if(!$r)return false;
