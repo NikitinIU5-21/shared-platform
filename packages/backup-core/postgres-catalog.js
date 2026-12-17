@@ -29,6 +29,24 @@ function result(v,p,all){
   if(v.completeTargets.length!==complete.length||!complete.every(t=>v.completeTargets.includes(t))||v.allVerified!==(complete.length===all.length))invalid();
   return {reference:p.reference,chunkCount:p.chunkCount,totalBytes:p.totalBytes,results:rows,completeTargets:complete,allVerified:v.allVerified};
 }
+// Metadata only: recorded delivery is historical, not proof of present recoverability.
+function listRow(row){
+  if(!hex(row.backup_id)||!['reserved','pinned','recorded'].includes(row.state))invalid();
+  const all=targets(JSON.parse(row.targets));
+  const millis=v=>{if(typeof v!=='string'||!/^(0|[1-9][0-9]*)$/.test(v)||!Number.isSafeInteger(Number(v)))invalid();return Number(v);};
+  const createdAt=millis(row.created_ms),updatedAt=millis(row.updated_ms);
+  if(updatedAt<createdAt)invalid();
+  let delivery=null;
+  if(row.state==='recorded'){
+    const r=JSON.parse(row.result);
+    if(!Number.isInteger(r?.chunkCount)||r.chunkCount<0||r.chunkCount>8192||!Number.isSafeInteger(r.totalBytes)||r.totalBytes<r.chunkCount||r.totalBytes>r.chunkCount*4194143||!Array.isArray(r.results)||r.results.length!==all.length||!Array.isArray(r.completeTargets))invalid();
+    const counts={verified:0,denied:0,unverified:0,unavailable:0},complete=[];
+    for(const [i,t] of all.entries()){const item=r.results[i];if(item?.target!==t||!Object.hasOwn(counts,item.status))invalid();counts[item.status]++;if(item.status==='verified')complete.push(t);}
+    if(r.completeTargets.length!==complete.length||!complete.every(t=>r.completeTargets.includes(t))||r.allVerified!==(complete.length===all.length))invalid();
+    delivery={chunkCount:r.chunkCount,totalBytes:r.totalBytes,counts,allVerified:r.allVerified};
+  }else if(row.result!==null)invalid();
+  return {backupId:row.backup_id,state:row.state,createdAt,updatedAt,targetCount:all.length,delivery};
+}
 export function createPostgresBackupCatalog({pool,manifestCodec,authorize}={}){
   if(typeof pool?.query!=='function'||typeof manifestCodec?.open!=='function'||typeof authorize!=='function')throw Error('Invalid backup catalog configuration');
   async function gate(v,action){const c=scope(v);if(await authorize({...c,actor:v.actor,action})!==true)throw Error('Backup catalog denied');return c;}
@@ -36,6 +54,27 @@ export function createPostgresBackupCatalog({pool,manifestCodec,authorize}={}){
   const where='application_id=$1 AND environment=$2 AND backup_id=$3';
   async function row(c){return (await pool.query('SELECT state,targets,pin,result FROM shared_backup_catalog WHERE '+where,args(c))).rows[0];}
   return Object.freeze({
+    async list(v={}){
+      if(!id(v.applicationId,256)||!id(v.environment,128))invalid();
+      const c={applicationId:v.applicationId,environment:v.environment},state=v.state??null,after=v.after??null,limit=v.limit??25;
+      if(state!==null&&!['reserved','pinned','recorded'].includes(state)||after!==null&&!hex(after)||!Number.isInteger(limit)||limit<1||limit>100)invalid();
+      const check=async()=>{if(await authorize({...c,actor:v.actor,action:'backup_catalog_list'})!==true)throw Error('Backup catalog denied');};
+      await check();
+      const params=[c.applicationId,c.environment],conditions=['a.application_id=$1','a.environment=$2'];
+      if(after!==null){
+        const exists=await pool.query('SELECT 1 FROM shared_backup_catalog WHERE application_id=$1 AND environment=$2 AND backup_id=$3',[...params,after]);
+        if(exists.rowCount!==1)invalid();
+        params.push(after);
+        conditions.push('(a.created_at,a.backup_id)<(SELECT created_at,backup_id FROM shared_backup_catalog WHERE application_id=$1 AND environment=$2 AND backup_id=$3)');
+      }
+      if(state!==null){params.push(state);conditions.push('a.state=$'+params.length);}
+      params.push(limit+1);
+      const sql='SELECT a.backup_id,a.state,CASE WHEN octet_length(a.targets)<=4096 THEN a.targets END AS targets,CASE WHEN octet_length(a.result)<=16384 THEN a.result END AS result,floor(extract(epoch from a.created_at)*1000)::text AS created_ms,floor(extract(epoch from a.updated_at)*1000)::text AS updated_ms FROM shared_backup_catalog a WHERE '+conditions.join(' AND ')+' ORDER BY a.created_at DESC,a.backup_id DESC LIMIT $'+params.length;
+      const rows=(await pool.query(sql,params)).rows,more=rows.length>limit;
+      const items=rows.slice(0,limit).map(listRow);
+      await check();
+      return {items,nextAfter:more?items.at(-1).backupId:null,coverage:'catalog-metadata-only',restoreVerified:false};
+    },
     async reserveId(v){const c=await gate(v,'backup_catalog_reserve'),all=targets(v.targets);
       const r=await pool.query("INSERT INTO shared_backup_catalog(application_id,environment,backup_id,state,targets) VALUES($1,$2,$3,'reserved',$4) ON CONFLICT DO NOTHING",[...args(c),JSON.stringify(all)]);return r.rowCount===1;},
     async pinManifest(v){

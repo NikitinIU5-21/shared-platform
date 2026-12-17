@@ -52,6 +52,54 @@ final class PdoBackupCatalog
     private function row(array $c):?array{$s=$this->query('SELECT state,targets,pin,result FROM shared_backup_catalog WHERE '.self::WHERE,array_values($c));$r=$s->fetch(\PDO::FETCH_ASSOC);$s->closeCursor();return $r===false?null:$r;}
     private static function encode(array $v):string{return json_encode($v,JSON_THROW_ON_ERROR);}
     private static function decode(string $v):array{return json_decode($v,true,32,JSON_THROW_ON_ERROR);}
+    private static function listRow(array $row):array{
+        $state=$row['state'];$backupId=$row['backup_id'];
+        if(!self::hex($backupId)||!in_array($state,['reserved','pinned','recorded'],true))self::invalid();
+        if(!is_string($row['targets']))self::invalid();
+        $all=self::targets(self::decode($row['targets']));
+        $millis=function($v):int{
+            if(!is_string($v)||!preg_match('/\A(?:0|[1-9][0-9]{0,15})\z/D',$v)||(int)$v>9007199254740991)self::invalid();
+            return (int)$v;
+        };
+        $createdAt=$millis($row['created_ms']);$updatedAt=$millis($row['updated_ms']);
+        if($updatedAt<$createdAt)self::invalid();
+        $delivery=null;
+        if($state==='recorded'){
+            if(!is_string($row['result']))self::invalid();
+            $r=self::decode($row['result']);
+            if(!is_int($r['chunkCount']??null)||$r['chunkCount']<0||$r['chunkCount']>8192||!is_int($r['totalBytes']??null)||$r['totalBytes']<$r['chunkCount']||$r['totalBytes']>$r['chunkCount']*4194143||!is_array($r['results']??null)||!array_is_list($r['results'])||count($r['results'])!==count($all)||!is_array($r['completeTargets']??null)||!array_is_list($r['completeTargets']))self::invalid();
+            $counts=['verified'=>0,'denied'=>0,'unverified'=>0,'unavailable'=>0];$complete=[];
+            foreach($all as $i=>$t){
+                $item=$r['results'][$i];$status=$item['status']??null;
+                if(($item['target']??null)!==$t||!is_string($status)||!array_key_exists($status,$counts))self::invalid();
+                $counts[$status]++;if($status==='verified')$complete[]=$t;
+            }
+            if(count($r['completeTargets'])!==count($complete)||array_filter($complete,fn($t)=>!in_array($t,$r['completeTargets'],true))||($r['allVerified']??null)!==(count($complete)===count($all)))self::invalid();
+            $delivery=['chunkCount'=>$r['chunkCount'],'totalBytes'=>$r['totalBytes'],'counts'=>$counts,'allVerified'=>$r['allVerified']];
+        }elseif($row['result']!==null)self::invalid();
+        return compact('backupId','state','createdAt','updatedAt','delivery')+['targetCount'=>count($all)];
+    }
+    public function list(array $v=[]):array{
+        if(!self::id($v['applicationId']??null,256)||!self::id($v['environment']??null,128))self::invalid();
+        $c=['applicationId'=>$v['applicationId'],'environment'=>$v['environment']];
+        $state=$v['state']??null;$after=$v['after']??null;$limit=$v['limit']??25;
+        if(($state!==null&&!in_array($state,['reserved','pinned','recorded'],true))||($after!==null&&!self::hex($after))||!is_int($limit)||$limit<1||$limit>100)self::invalid();
+        $check=function()use($c,$v){if(($this->authorize)($c+['actor'=>$v['actor']??null,'action'=>'backup_catalog_list'])!==true)throw new \RuntimeException('Backup catalog denied');};
+        $check();$params=array_values($c);$conditions=['a.application_id=?','a.environment=?'];
+        if($after!==null){
+            $q=$this->query('SELECT 1 FROM shared_backup_catalog WHERE '.self::WHERE,[...$params,$after]);
+            $exists=$q->fetchColumn();$q->closeCursor();if($exists===false)self::invalid();
+            $conditions[]='(a.created_at,a.backup_id)<(SELECT created_at,backup_id FROM shared_backup_catalog WHERE '.self::WHERE.')';
+            $params=[...$params,...array_values($c),$after];
+        }
+        if($state!==null){$conditions[]='a.state=?';$params[]=$state;}
+        $time=fn($field)=>$this->driver==='pgsql'?'floor(extract(epoch from a.'.$field.')*1000)::text':'CAST(FLOOR(UNIX_TIMESTAMP(a.'.$field.')*1000) AS CHAR)';
+        $sql='SELECT a.backup_id,a.state,CASE WHEN octet_length(a.targets)<=4096 THEN a.targets END AS targets,CASE WHEN octet_length(a.result)<=16384 THEN a.result END AS result,'.$time('created_at').' AS created_ms,'.$time('updated_at').' AS updated_ms FROM shared_backup_catalog a WHERE '.implode(' AND ',$conditions).' ORDER BY a.created_at DESC,a.backup_id DESC LIMIT '.($limit+1);
+        $q=$this->query($sql,$params);$rows=$q->fetchAll(\PDO::FETCH_ASSOC);$q->closeCursor();
+        $more=count($rows)>$limit;$items=array_map(self::listRow(...),array_slice($rows,0,$limit));
+        $check();
+        return ['items'=>$items,'nextAfter'=>$more?$items[count($items)-1]['backupId']:null,'coverage'=>'catalog-metadata-only','restoreVerified'=>false];
+    }
     public function reserveId(array $v):bool{
         $c=$this->gate($v,'backup_catalog_reserve');$all=self::targets($v['targets']??null);
         try{

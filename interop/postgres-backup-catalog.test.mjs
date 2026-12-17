@@ -21,6 +21,7 @@ test('durable catalog integrates producer and rejects duplicate or inconsistent 
   const router=createBackupStorageRouter({targets:{disk:{put(v){objects.set(v.objectId,Buffer.from(v.bytes));return 'stored';},get(v){return objects.get(v.objectId);}},offline:{put(){throw Error('offline');},get(){throw Error('offline');}}},authorize});
   try{
     await pool.query((await readFile(new URL('../database/postgresql/029_backup_catalog.sql',import.meta.url),'utf8')).replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS'));
+    await pool.query((await readFile(new URL('../database/postgresql/030_backup_catalog_list.sql',import.meta.url),'utf8')).replaceAll('CREATE INDEX','CREATE INDEX IF NOT EXISTS'));
     const catalog=factory(),produce=createBackupProducer({router,chunkCodec,manifestCodec,authorize,reserveId:catalog.reserveId,pinManifest:catalog.pinManifest,recordResult:catalog.recordResult});
     const result=await produce({...c,sources:[{streamId:'b'.repeat(64),kind:'files',*open(){yield Buffer.from('backup fixture');}}]});
     const saved=await factory().read(c);
@@ -38,6 +39,19 @@ test('durable catalog integrates producer and rejects duplicate or inconsistent 
     const forged={reference:sealed.reference,chunkCount:0,totalBytes:0,results:[{target:'disk',status:'verified'},{target:'offline',status:'verified'}],completeTargets:['disk','offline'],allVerified:true};
     await assert.rejects(catalog.recordResult({...d,result:forged}),/Invalid backup catalog/);
     assert.equal((await catalog.read(d)).state,'pinned');
-    allowed=false;await assert.rejects(catalog.read(c),/denied/);
+    const e={...c,backupId:randomBytes(32).toString('hex')};assert.equal(await catalog.reserveId(e),true);
+    await pool.query("UPDATE shared_backup_catalog SET created_at='2026-01-01 00:00:00+00',updated_at='2026-01-01 00:00:00+00' WHERE application_id=$1",[c.applicationId]);
+    const ordered=[c.backupId,d.backupId,e.backupId].sort().reverse();
+    let after=null;const seen=[];
+    for(let i=0;i<3;i++){const page=await catalog.list({...c,limit:1,after});assert.equal(page.items.length,1);seen.push(page.items[0].backupId);after=page.nextAfter;assert.equal(page.restoreVerified,false);}
+    assert.deepEqual(seen,ordered);assert.equal(after,null);
+    const recorded=await catalog.list({...c,state:'recorded'});
+    assert.equal(recorded.items.length,1);assert.deepEqual(recorded.items[0].delivery,{chunkCount:1,totalBytes:14,counts:{verified:1,denied:0,unverified:0,unavailable:1},allVerified:false});
+    assert.equal(recorded.items[0].createdAt,1767225600000);assert.ok(!JSON.stringify(recorded).includes(result.reference.objectId));
+    assert.equal((await catalog.list({...c,state:'pinned'})).items[0].backupId,d.backupId);
+    assert.equal((await catalog.list({...c,environment:'other'})).items.length,0);
+    await assert.rejects(catalog.list({...c,environment:'other',after:d.backupId}),/Invalid backup catalog/);
+    await assert.rejects(catalog.list({...c,limit:101}),/Invalid backup catalog/);
+    allowed=false;await assert.rejects(catalog.read(c),/denied/);await assert.rejects(catalog.list(c),/denied/);
   }finally{try{await pool.query('DELETE FROM shared_backup_catalog WHERE application_id=$1',[c.applicationId]);}finally{await pool.end();}}
 });
