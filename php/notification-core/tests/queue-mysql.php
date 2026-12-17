@@ -3,6 +3,10 @@ declare(strict_types=1);
 if(PHP_SAPI!=='cli')exit(1);
 require __DIR__.'/../../security-core/src/Envelope.php';
 require __DIR__.'/../src/NotificationService.php';
+require __DIR__.'/../../security-core/src/EnvelopeRotation.php';
+require __DIR__.'/../src/NotificationRotationStore.php';
+require __DIR__.'/../src/NotificationRotation.php';
+require __DIR__.'/../src/PdoNotificationRotationStore.php';
 require __DIR__.'/../src/NotificationQueueStore.php';
 require __DIR__.'/../src/NotificationQueue.php';
 require __DIR__.'/../src/PdoNotificationQueueStore.php';
@@ -242,3 +246,42 @@ mysqlQueueCheck($otherHolds->release($heldJob+['holdId'=>$h3['holdId']]));
 mysqlQueueCheck($retention->runBatch('notification_history','worker')['removed']===1);
 mysqlQueueCheck(count($oq->listHistory($owner)['items'])===1&&count($cq->listHistory($otherOwner)['items'])===1);
 echo "MySQL account cleanup and retention integration passed\n";
+
+foreach(['shared_telegram_attempts'=>'004_telegram_links.sql','shared_max_attempts'=>'005_max_links.sql'] as $table=>$file){
+    $s=$pdo->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?');$s->execute([$table]);
+    if(!(int)$s->fetchColumn())foreach(explode(';',file_get_contents(__DIR__.'/../../../database/mysql/'.$file)) as $sql){if(trim($sql)!=='')$pdo->exec($sql);}
+}
+$a=$app.'-rotate';$b=$a.'-other';$subject=bin2hex(random_bytes(16));$old=str_repeat(chr(71),32);$next=str_repeat(chr(72),32);$source='old-R';$target='new-R';
+$keys=new KeyProvider($target,static fn($k)=>$k===$source?$old:($k===$target?$next:null));
+$rotate=new \SharedPlatform\Notification\NotificationRotation($a,new \SharedPlatform\Notification\PdoNotificationRotationStore($pdo),$keys,static fn($c)=>$c['context']==='worker');
+$enc=static fn($app,$owner,$object,$v)=>json_encode(\SharedPlatform\Security\Envelope::encrypt($v,$old,$source,['applicationId'=>$app,'ownerId'=>$owner,'objectId'=>$object]),JSON_THROW_ON_ERROR);
+$dec=static fn($e,$owner,$object)=>\SharedPlatform\Security\Envelope::decrypt(json_decode($e,true,16,JSON_THROW_ON_ERROR),$next,$target,['applicationId'=>$a,'ownerId'=>$owner,'objectId'=>$object]);
+$j1=str_repeat('1',64);$j2=str_repeat('2',64);
+foreach([$a,$b] as $appScope){
+    $pdo->prepare("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES(?,?,'active',1,1)")->execute([$appScope,$subject]);
+    foreach([[$j1,'queued'],[$j2,'processing']] as [$j,$status]){
+        $pdo->prepare("INSERT INTO shared_notification_jobs(application_id,job_id,idempotency_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,max_attempts,available_at_ms,lease_token,lease_until_ms,created_at_ms,updated_at_ms) VALUES(?,?,?,'email','system',?,0,?,?,3,1,?,?,1,7)")->execute([$appScope,$j,$j,$j,$enc($appScope,'notification-queue',$j,'synthetic'),$status,$status==='processing'?str_repeat('3',64):null,$status==='processing'?100:null]);
+    }
+    foreach(['telegram','max'] as $channel)foreach(['123','456'] as $bot){
+        $col=$channel==='telegram'?'chat':'user';$attempt=str_repeat('4',64);$e=$enc($appScope,$subject,$channel.':'.$bot.':'.$attempt,'123456');
+        $pdo->prepare("INSERT INTO shared_{$channel}_bindings(application_id,bot_id,subject_id,attempt_id,{$col}_digest,{$col}_envelope,linked_at) VALUES(?,?,?,?,?,?,7)")->execute([$appScope,$bot,$subject,$attempt,$attempt,$e]);
+        $pdo->prepare("INSERT INTO shared_{$channel}_attempts(application_id,bot_id,subject_id,attempt_id,session_digest,issued_at,expires_at,window_started_at,issue_count,attempts_left,{$col}_digest,{$col}_envelope,code_digest) VALUES(?,?,?,?,?,1,601,1,1,5,?,?,?)")->execute([$appScope,$bot,$subject,$attempt,$attempt,$attempt,$e,$attempt]);
+    }
+}
+$input=['kind'=>'queue','sourceKeyId'=>$source,'context'=>'worker','limit'=>1];
+$denied=false;try{$rotate->runBatch(array_replace($input,['context'=>'guest']));}catch(RuntimeException $e){$denied=str_contains($e->getMessage(),'forbidden');}mysqlQueueCheck($denied);
+mysqlQueueCheck($rotate->runBatch($input)===['rotated'=>1,'remaining'=>1]);
+mysqlQueueCheck($rotate->runBatch($input)===['rotated'=>0,'remaining'=>1]);
+$s=$pdo->prepare('SELECT payload_envelope,status,updated_at_ms FROM shared_notification_jobs WHERE application_id=? AND job_id=?');$s->execute([$a,$j1]);$r=$s->fetch(PDO::FETCH_ASSOC);
+mysqlQueueCheck($dec($r['payload_envelope'],'notification-queue',$j1)==='synthetic'&&$r['status']==='queued'&&(int)$r['updated_at_ms']===7);
+$pdo->prepare("UPDATE shared_notification_jobs SET status='retry',lease_token=NULL,lease_until_ms=NULL WHERE application_id=? AND job_id=?")->execute([$a,$j2]);
+mysqlQueueCheck($rotate->runBatch($input)===['rotated'=>1,'remaining'=>0]);
+$s->execute([$b,$j1]);mysqlQueueCheck(json_decode($s->fetch(PDO::FETCH_ASSOC)['payload_envelope'],true,16,JSON_THROW_ON_ERROR)['keyId']===$source);
+foreach(['telegram','max'] as $channel)foreach(['bindings','attempts'] as $type){
+    $col=$channel==='telegram'?'chat':'user';$table='shared_'.$channel.'_'.$type;$kind=$channel.'_'.$type;
+    mysqlQueueCheck($rotate->runBatch(array_replace($input,['kind'=>$kind,'botId'=>'123']))===['rotated'=>1,'remaining'=>0]);
+    $s=$pdo->prepare("SELECT {$col}_envelope AS e,{$col}_digest AS d FROM $table WHERE application_id=? AND bot_id='123' AND subject_id=?");$s->execute([$a,$subject]);$r=$s->fetch(PDO::FETCH_ASSOC);
+    mysqlQueueCheck($dec($r['e'],$subject,$channel.':123:'.str_repeat('4',64))==='123456'&&$r['d']===str_repeat('4',64));
+    mysqlQueueCheck($rotate->countRemaining(array_replace($input,['kind'=>$kind,'botId'=>'456']))===1);
+}
+echo "MySQL notification rotation integration passed\n";

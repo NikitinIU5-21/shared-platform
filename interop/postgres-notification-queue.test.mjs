@@ -1,3 +1,6 @@
+import {createNotificationRotation} from '../packages/notification-core/rotation.js';
+import {createPostgresNotificationRotationStore} from '../packages/notification-core/postgres-rotation-store.js';
+import {encryptBytes as sealRotation,decryptBytes as openRotation} from '../packages/security-core/index.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -212,5 +215,44 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     assert.equal((await retention.runBatch({kind:'notification_history'})).removed,1);
     assert.equal((await oq.listHistory({ownerId:owner})).items.length,1);
     assert.equal((await cq.listHistory({ownerId:otherOwner})).items.length,1);
+
+    {
+      for(const [table,file] of [['shared_telegram_attempts','004_telegram_links.sql'],['shared_max_attempts','005_max_links.sql']]){
+        if(!(await pool.query('SELECT to_regclass($1) AS t',['public.'+table])).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/'+file,import.meta.url),'utf8'));
+      }
+      const a=app+'-rotate',b=a+'-other',subject=randomUUID(),old=Buffer.alloc(32,71),next=Buffer.alloc(32,72),source='old-R',target='new-R';
+      const keys=createKeyProvider({activeKeyId:target,resolveKey:k=>k===source?old:k===target?next:null});
+      const rotate=createNotificationRotation({applicationId:a,store:createPostgresNotificationRotationStore(pool),keyProvider:keys,authorize:c=>c.context==='worker'});
+      const enc=(app,ownerId,objectId,v)=>sealRotation(Buffer.from(v),{key:old,keyId:source,context:{applicationId:app,ownerId,objectId}});
+      const dec=(e,ownerId,objectId)=>openRotation(e,{key:next,keyId:target,context:{applicationId:a,ownerId,objectId}}).toString();
+      const j1='1'.repeat(64),j2='2'.repeat(64);
+      for(const app of [a,b]){
+        await pool.query("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES($1,$2,'active',1,1)",[app,subject]);
+        for(const [j,status] of [[j1,'queued'],[j2,'processing']]){
+          await pool.query("INSERT INTO shared_notification_jobs(application_id,job_id,idempotency_digest,channel,kind,rate_key,min_interval_ms,payload_envelope,status,max_attempts,available_at_ms,lease_token,lease_until_ms,created_at_ms,updated_at_ms) VALUES($1,$2,$2,'email','system',$2,0,$3,$4,3,1,$5,$6,1,7)",[app,j,enc(app,'notification-queue',j,'synthetic'),status,status==='processing'?'3'.repeat(64):null,status==='processing'?100:null]);
+        }
+        for(const channel of ['telegram','max'])for(const bot of ['123','456']){
+          const col=channel==='telegram'?'chat':'user',attempt='4'.repeat(64),e=enc(app,subject,channel+':'+bot+':'+attempt,'123456');
+          await pool.query(`INSERT INTO shared_${channel}_bindings(application_id,bot_id,subject_id,attempt_id,${col}_digest,${col}_envelope,linked_at) VALUES($1,$2,$3,$4,$4,$5,7)`,[app,bot,subject,attempt,e]);
+          await pool.query(`INSERT INTO shared_${channel}_attempts(application_id,bot_id,subject_id,attempt_id,session_digest,issued_at,expires_at,window_started_at,issue_count,attempts_left,${col}_digest,${col}_envelope,code_digest) VALUES($1,$2,$3,$4,$4,1,601,1,1,5,$4,$5,$4)`,[app,bot,subject,attempt,e]);
+        }
+      }
+      const input={kind:'queue',sourceKeyId:source,context:'worker',limit:1};
+      await assert.rejects(rotate.runBatch({...input,context:'guest'}),/forbidden/);
+      assert.deepEqual(await rotate.runBatch(input),{rotated:1,remaining:1});
+      assert.deepEqual(await rotate.runBatch(input),{rotated:0,remaining:1});
+      const job=(await pool.query('SELECT payload_envelope,status,updated_at_ms FROM shared_notification_jobs WHERE application_id=$1 AND job_id=$2',[a,j1])).rows[0];
+      assert.equal(dec(job.payload_envelope,'notification-queue',j1),'synthetic');assert.equal(job.status,'queued');assert.equal(Number(job.updated_at_ms),7);
+      await pool.query("UPDATE shared_notification_jobs SET status='retry',lease_token=NULL,lease_until_ms=NULL WHERE application_id=$1 AND job_id=$2",[a,j2]);
+      assert.deepEqual(await rotate.runBatch(input),{rotated:1,remaining:0});
+      assert.equal((await pool.query("SELECT payload_envelope->>'keyId' AS k FROM shared_notification_jobs WHERE application_id=$1 AND job_id=$2",[b,j1])).rows[0].k,source);
+      for(const channel of ['telegram','max'])for(const type of ['bindings','attempts']){
+        const col=channel==='telegram'?'chat':'user',table='shared_'+channel+'_'+type,kind=channel+'_'+type;
+        assert.deepEqual(await rotate.runBatch({...input,kind,botId:'123'}),{rotated:1,remaining:0});
+        const r=(await pool.query(`SELECT ${col}_envelope AS e,${col}_digest AS d FROM ${table} WHERE application_id=$1 AND bot_id='123' AND subject_id=$2`,[a,subject])).rows[0];
+        assert.equal(dec(r.e,subject,channel+':123:'+'4'.repeat(64)),'123456');assert.equal(r.d,'4'.repeat(64));
+        assert.equal(await rotate.countRemaining({...input,kind,botId:'456'}),1);
+      }
+    }
   }finally{await pool.end();}
 });

@@ -15,7 +15,9 @@
     "./postgres-queue-store": "./postgres-queue-store.js",
     "./preferences": "./preferences.js",
     "./legal-holds": "./legal-holds.js",
-    "./postgres-hold-store": "./postgres-hold-store.js"
+    "./postgres-hold-store": "./postgres-hold-store.js",
+    "./rotation": "./rotation.js",
+    "./postgres-rotation-store": "./postgres-rotation-store.js"
   },
   "engines": {
     "node": ">=22"
