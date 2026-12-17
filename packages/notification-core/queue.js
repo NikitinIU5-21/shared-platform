@@ -29,10 +29,12 @@ function decodeHistoryCursor(cursor){
   return {beforeCreatedAtMs:createdAtMs,beforeJobId:match[2]};
 }
 function encodeHistoryCursor(item){return Buffer.from(`${item.createdAtMs}:${item.jobId}`,'utf8').toString('base64url');}
-export function createNotificationQueue({store,applicationId,activeKeyId,getEncryptionKey,lookupKey,providerScopes,minIntervalMs={email:0,phone:1000,telegram:1000,max:500,webpush:500},maxAttempts=5}){
+export function createNotificationQueue({store,applicationId,activeKeyId,getEncryptionKey,lookupKey,ownerLookupKey=lookupKey,idempotencyLookupKey=lookupKey,rateLookupKey=lookupKey,providerScopes,minIntervalMs={email:0,phone:1000,telegram:1000,max:500,webpush:500},maxAttempts=5}){
   if(!store||!['enqueue','claim','acknowledge','retry','fail','listHistory','pruneHistory'].every(k=>typeof store[k]==='function')||!ascii(applicationId)||!ascii(activeKeyId)||
     typeof getEncryptionKey!=='function'||!Buffer.isBuffer(lookupKey)||lookupKey.length!==32||!providerScopes||typeof providerScopes!=='object'||
     !Number.isInteger(maxAttempts)||maxAttempts<1||maxAttempts>10)throw new TypeError('Invalid notification queue configuration');
+  if(![ownerLookupKey,idempotencyLookupKey,rateLookupKey].every(k=>Buffer.isBuffer(k)&&k.length===32))throw new TypeError('Invalid notification domain key');
+  const ownerKey=Buffer.from(ownerLookupKey),idemKey=Buffer.from(idempotencyLookupKey),rateKeyMaterial=Buffer.from(rateLookupKey);
   const scopes={},intervals={};
   for(const channel of channels){
     if(providerScopes[channel]!==undefined){if(!ascii(providerScopes[channel]))throw new TypeError('Invalid notification provider scope');scopes[channel]=providerScopes[channel];}
@@ -49,9 +51,9 @@ export function createNotificationQueue({store,applicationId,activeKeyId,getEncr
     if(!providerScope)throw new TypeError('Notification channel is not configured');
     const jobId=randomBytes(32).toString('hex');
     const envelope=encryptBytes(Buffer.from(JSON.stringify(clean),'utf8'),{key:keyFor(activeKeyId),keyId:activeKeyId,context:context(jobId)});
-    const idempotencyDigest=digest(lookupKey,['notification-idempotency-v1',applicationId,idempotencyKey]);
-    const ownerDigest=ownerId==null?null:digest(lookupKey,['notification-owner-v1',applicationId,ownerId]);
-    const rateKey=digest(lookupKey,['notification-rate-v1',applicationId,providerScope,clean.channel,clean.destination]);
+    const idempotencyDigest=digest(idemKey,['notification-idempotency-v1',applicationId,idempotencyKey]);
+    const ownerDigest=ownerId==null?null:digest(ownerKey,['notification-owner-v1',applicationId,ownerId]);
+    const rateKey=digest(rateKeyMaterial,['notification-rate-v1',applicationId,providerScope,clean.channel,clean.destination]);
     return store.enqueue({applicationId,jobId,idempotencyDigest,ownerDigest,channel:clean.channel,kind:clean.kind,rateKey,minIntervalMs:intervals[clean.channel],envelope,maxAttempts});
   }
   async function claim({leaseSeconds=60}={}){
@@ -74,7 +76,7 @@ export function createNotificationQueue({store,applicationId,activeKeyId,getEncr
   async function listHistory({ownerId,limit=20,cursor}={}){
     if(!ascii(ownerId)||!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Invalid notification history query');
     const before=decodeHistoryCursor(cursor);
-    const rows=await store.listHistory({applicationId,ownerDigest:digest(lookupKey,['notification-owner-v1',applicationId,ownerId]),limit:limit+1,...(before||{})});
+    const rows=await store.listHistory({applicationId,ownerDigest:digest(ownerKey,['notification-owner-v1',applicationId,ownerId]),limit:limit+1,...(before||{})});
     const hasMore=rows.length>limit;
     const items=rows.slice(0,limit).map(r=>({
       jobId:r.job_id,channel:r.channel,kind:r.kind,status:r.status,

@@ -1,3 +1,6 @@
+import {createNotificationLookupInventory} from '../packages/notification-core/lookup-inventory.js';
+import {createPostgresNotificationLookupInventoryStore} from '../packages/notification-core/postgres-lookup-inventory-store.js';
+import {createHmac as domainHmac} from 'node:crypto';
 import {createArchiveRotation} from '../packages/auth-core/archive-rotation.js';
 import {createPostgresArchiveRotationStore} from '../packages/auth-core/postgres-archive-rotation-store.js';
 import {createHash as archiveHash} from 'node:crypto';
@@ -288,5 +291,36 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
         assert.equal(await rotate.countRemaining({...input,kind,botId:'456'}),1);
       }
     }
+    {
+      const a=app+'-domain-keys',b=a+'-other',ownerKey=Buffer.alloc(32,112),idemKey=Buffer.alloc(32,113),rateKey=Buffer.alloc(32,114);
+      const cfg={store:createPostgresNotificationQueueStore(pool),applicationId:a,activeKeyId:'k1',getEncryptionKey:id=>id==='k1'?key:null,lookupKey:lookup,ownerLookupKey:ownerKey,idempotencyLookupKey:idemKey,rateLookupKey:rateKey,providerScopes:{email:'smtp-primary'},minIntervalMs:{email:1000}};
+      const q=createNotificationQueue(cfg);
+      const first=await q.enqueue({idempotencyKey:'event-1',ownerId:'owner-a',message:message('same@example.test','One')});
+      const dup=await q.enqueue({idempotencyKey:'event-1',ownerId:'owner-a',message:message('same@example.test','One')});
+      assert.equal(dup.jobId,first.jobId);assert.equal(dup.duplicate,true);
+      await q.enqueue({idempotencyKey:'event-2',message:message('other@example.test','Two')});
+      const d=(k,...parts)=>domainHmac('sha256',k).update(parts.join('\0')).digest('hex');
+      const r=(await pool.query('SELECT owner_digest,idempotency_digest,rate_key FROM shared_notification_jobs WHERE application_id=$1 AND job_id=$2',[a,first.jobId])).rows[0];
+      assert.deepEqual(r,{owner_digest:d(ownerKey,'notification-owner-v1',a,'owner-a'),idempotency_digest:d(idemKey,'notification-idempotency-v1',a,'event-1'),rate_key:d(rateKey,'notification-rate-v1',a,'smtp-primary','email','same@example.test')});
+      const prefs=createNotificationPreferences({store:createPostgresNotificationPreferenceStore(pool),applicationId:a,lookupKey:ownerKey});
+      await prefs.set({ownerId:'owner-a',key:'channel:email',enabled:true});
+      await prefs.set({ownerId:'owner-b',key:'kind:reminder',enabled:true});
+      assert.equal((await q.listHistory({ownerId:'owner-a'})).items.length,1);
+      assert.equal((await q.listHistory({ownerId:'owner-b'})).items.length,0);
+      const claimed=await q.claim();assert.ok(claimed);
+      const foreign=createNotificationQueue({...cfg,applicationId:b});
+      await foreign.enqueue({idempotencyKey:'event-1',ownerId:'foreign',message:message('foreign@example.test','Other')});
+      const inventory=createNotificationLookupInventory({applicationId:a,ownerLookupKey:ownerKey,store:createPostgresNotificationLookupInventoryStore(pool),authorize:c=>c.context==='worker'});
+      await assert.rejects(inventory.inspect({ownerIds:['owner-a'],context:'guest'}),/forbidden/);
+      await assert.rejects(inventory.inspect({ownerIds:['owner-a','owner-a'],context:'worker'}),/Invalid owner inventory/);
+      assert.deepEqual(await inventory.inspect({ownerIds:[],context:'worker'}),{jobs:2,processing:1,ownerless:1,preferences:2,owners:2,unknownOwners:2,rateBuckets:1});
+      assert.equal((await inventory.inspect({ownerIds:['owner-a'],context:'worker'})).unknownOwners,1);
+      assert.equal((await inventory.inspect({ownerIds:['owner-a','owner-b'],context:'worker'})).unknownOwners,0);
+      const wrong=createNotificationLookupInventory({applicationId:a,ownerLookupKey:lookup,store:createPostgresNotificationLookupInventoryStore(pool),authorize:()=>true});
+      assert.equal((await wrong.inspect({ownerIds:['owner-a','owner-b']})).unknownOwners,2);
+      assert.equal(await q.acknowledge(claimed),true);
+      assert.equal((await inventory.inspect({ownerIds:['owner-a','owner-b'],context:'worker'})).processing,0);
+    }
+
   }finally{await pool.end();}
 });
