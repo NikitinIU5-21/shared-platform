@@ -10,10 +10,11 @@ final class NotificationQueue
     private array $intervals=[];
     public function __construct(private NotificationQueueStore $store,private string $applicationId,private string $activeKeyId,
         private \Closure $getEncryptionKey,private string $lookupKey,array $providerScopes,
-        array $minIntervalMs=['email'=>0,'phone'=>1000,'telegram'=>1000,'max'=>500,'webpush'=>500],private int $maxAttempts=5)
+        array $minIntervalMs=['email'=>0,'phone'=>1000,'telegram'=>1000,'max'=>500,'webpush'=>500],private int $maxAttempts=5,private ?string $ownerLookupKey=null,private ?string $idempotencyLookupKey=null,private ?string $rateLookupKey=null)
     {
         if(!self::ascii($applicationId)||!self::ascii($activeKeyId)||strlen($activeKeyId)>128||strlen($lookupKey)!==32||$maxAttempts<1||$maxAttempts>10)
             throw new \InvalidArgumentException('Invalid notification queue configuration');
+        foreach([$ownerLookupKey,$idempotencyLookupKey,$rateLookupKey] as $domainKey)if($domainKey!==null&&strlen($domainKey)!==32)throw new \InvalidArgumentException('Invalid notification domain key');
         foreach(self::CHANNELS as $channel){
             if(isset($providerScopes[$channel])){
                 if(!self::ascii($providerScopes[$channel]))throw new \InvalidArgumentException('Invalid notification provider scope');
@@ -68,7 +69,15 @@ final class NotificationQueue
     {
         return rtrim(strtr(base64_encode($item['createdAtMs'].':'.$item['jobId']),'+/','-_'),'=');
     }
-    private function digest(array $parts):string{return hash_hmac('sha256',implode("\0",$parts),$this->lookupKey);}
+    private function digest(array $parts):string{
+        $key=match($parts[0]){
+            'notification-owner-v1'=>$this->ownerLookupKey??$this->lookupKey,
+            'notification-idempotency-v1'=>$this->idempotencyLookupKey??$this->lookupKey,
+            'notification-rate-v1'=>$this->rateLookupKey??$this->lookupKey,
+            default=>throw new \LogicException('Unknown notification digest domain')
+        };
+        return hash_hmac('sha256',implode("\0",$parts),$key);
+    }
     public function enqueue(array $input):array
     {
         $idempotency=$input['idempotencyKey']??null;$ownerId=$input['ownerId']??null;

@@ -19,7 +19,9 @@
     "./rotation": "./rotation.js",
     "./postgres-rotation-store": "./postgres-rotation-store.js",
     "./bot-lookup-rotation": "./bot-lookup-rotation.js",
-    "./postgres-bot-lookup-rotation-store": "./postgres-bot-lookup-rotation-store.js"
+    "./postgres-bot-lookup-rotation-store": "./postgres-bot-lookup-rotation-store.js",
+    "./lookup-inventory": "./lookup-inventory.js",
+    "./postgres-lookup-inventory-store": "./postgres-lookup-inventory-store.js"
   },
   "engines": {
     "node": ">=22"
