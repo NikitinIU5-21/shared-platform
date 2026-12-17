@@ -175,6 +175,25 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
             return true;
         });
     }
+    private function transitionLock(array $c):void
+    {
+        foreach(['sourceTag','targetTag','lookupDigest','targetDigest'] as $k)if(!is_string($c[$k]??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$c[$k]))throw new \InvalidArgumentException('Invalid contact lookup transition');
+        if($c['sourceTag']===$c['targetTag'])throw new \InvalidArgumentException('Invalid contact lookup transition');
+        $m=$this->run('SELECT source_tag,target_tag FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$c['applicationId']])->fetch(\PDO::FETCH_ASSOC);
+        if(!$m||$m['source_tag']!==$c['sourceTag']||$m['target_tag']!==$c['targetTag'])throw new \RuntimeException('Contact lookup campaign mismatch');
+    }
+    public function findContactTransition(array $c):?array
+    {
+        return $this->transaction(function()use($c):?array{
+            $this->transitionLock($c);
+            $rows=$this->run("SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at,a.status,s.source_digest,s.target_digest,s.channel AS shadow_channel FROM shared_auth_contacts c JOIN shared_auth_accounts a ON a.application_id=c.application_id AND a.subject_id=c.subject_id LEFT JOIN shared_auth_contact_lookup_shadow s ON s.application_id=c.application_id AND s.contact_id=c.contact_id WHERE c.application_id=? AND c.channel=? AND (c.lookup_digest=? OR (s.channel=? AND s.target_digest=?)) LIMIT 2",[$c['applicationId'],$c['channel'],$c['lookupDigest'],$c['channel'],$c['targetDigest']])->fetchAll(\PDO::FETCH_ASSOC);
+            if(count($rows)>1)throw new \RuntimeException('Contact lookup indexes disagree');
+            $r=$rows[0]??null;if(!$r)return null;
+            if($r['lookup_digest']!==$c['lookupDigest']||($r['target_digest']!==null&&($r['source_digest']!==$c['lookupDigest']||$r['target_digest']!==$c['targetDigest']||$r['shadow_channel']!==$c['channel'])))throw new \RuntimeException('Contact lookup indexes disagree');
+            if($r['status']!=='active'||(!empty($c['verifiedOnly'])&&$r['verified_at']===null))return null;
+            return self::contactRow($r);
+        });
+    }
     public function findContact(string $applicationId,string $channel,string $lookupDigest,bool $verifiedOnly=false):?array
     {
         $sql="SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a ON a.application_id=c.application_id AND a.subject_id=c.subject_id WHERE c.application_id=? AND c.channel=? AND c.lookup_digest=? AND a.status='active'";
@@ -191,6 +210,8 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     public function putContact(array $record):bool
     {
         try{return $this->transaction(function()use($record):bool{
+            $t=$record['lookupTransition']??null;
+            if($t!==null){if(($t['lookupDigest']??null)!==$record['lookupDigest'])throw new \RuntimeException('Invalid contact lookup transition');$this->transitionLock(['applicationId'=>$record['applicationId']]+$t);}
             $a=$this->run("SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",[$record['applicationId'],$record['subjectId']])->fetch(\PDO::FETCH_ASSOC);
             if(($a['status']??null)!=='active')return false;
             $existing=$this->run("SELECT subject_id,channel,lookup_digest FROM shared_auth_contacts WHERE application_id=? AND contact_id=? FOR UPDATE",[$record['applicationId'],$record['contactId']])->fetch(\PDO::FETCH_ASSOC);
@@ -201,6 +222,10 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
                 $this->run("UPDATE shared_auth_contacts SET contact_envelope=?,is_primary=?,updated_at=? WHERE application_id=? AND contact_id=?",[$envelope,(int)$record['isPrimary'],$record['updatedAt'],$record['applicationId'],$record['contactId']]);
             }else{
                 $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,NULL,?,?)",[$record['applicationId'],$record['contactId'],$record['subjectId'],$record['channel'],$record['lookupDigest'],$envelope,(int)$record['isPrimary'],$record['createdAt'],$record['updatedAt']]);
+            }
+            if($t!==null){
+                $this->run('DELETE FROM shared_auth_contact_lookup_shadow WHERE application_id=? AND contact_id=?',[$record['applicationId'],$record['contactId']]);
+                $this->run('INSERT INTO shared_auth_contact_lookup_shadow(application_id,contact_id,channel,source_digest,target_digest) VALUES(?,?,?,?,?)',[$record['applicationId'],$record['contactId'],$record['channel'],$record['lookupDigest'],$t['targetDigest']]);
             }
             return true;
         });}catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}

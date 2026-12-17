@@ -21,6 +21,7 @@
 - [x] bounded export archive rotation: small archives, stream descriptors and individual chunks with original AAD and transactional row locks (Node/PHP, PostgreSQL/MySQL);
 - [x] contact HMAC rotation phase 1: bounded authenticated shadow-index staging, pinned campaign and unchanged legacy lookup (Node/PHP, PostgreSQL/MySQL);
 - [x] contact HMAC rotation phase 2: maintenance-only transactional switch and reversible staging, full authenticated recheck (up to 500 contacts per app, Node/PHP);
+- [x] contact HMAC online preparation: opt-in dual-index writes and fail-closed dual-index lookup while the old index remains authoritative (Node/PHP);
 - [ ] online/large-dataset contact HMAC cutover, other HMAC migration strategies, application-specific secret-manager adapters and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;

@@ -41,15 +41,29 @@ function contactValue(channel,value){
   if(!/^[\p{L}\p{N}_.@+-]{2,256}$/u.test(v))throw new TypeError('Invalid messenger identifier');
   return v.toLowerCase();
 }
-export function createProfileService({store,applicationId,activeKeyId,getEncryptionKey,lookupKey,allowedFields=['firstName','lastName','middleName','birthDate'],requiredFields=[]}){
+export function createProfileService({store,applicationId,activeKeyId,getEncryptionKey,lookupKey,lookupTargetKey=null,allowedFields=['firstName','lastName','middleName','birthDate'],requiredFields=[]}){
   if(!id(applicationId)||!store||!['getProfile','putProfile','findContact','listContacts','putContact','markContactVerified','deleteContact'].every(k=>typeof store[k]==='function'))throw new TypeError('Invalid profile store');
   if(typeof activeKeyId!=='string'||!id(activeKeyId)||typeof getEncryptionKey!=='function'||!Buffer.isBuffer(lookupKey)||lookupKey.length<32)throw new TypeError('Invalid profile keys');
+  if(lookupTargetKey!==null&&(!Buffer.isBuffer(lookupTargetKey)||lookupTargetKey.length<32||typeof store.findContactTransition!=='function'))throw new TypeError('Invalid contact lookup transition');
+  const sourceKey=Buffer.from(lookupKey),targetKey=lookupTargetKey===null?null:Buffer.from(lookupTargetKey);
+  const marker='contact-lookup-staging-v1\0'+applicationId;
+  const tag=k=>createHmac('sha256',k).update(marker,'utf8').digest('hex');
+  const transition=targetKey?{sourceTag:tag(sourceKey),targetTag:tag(targetKey)}:null;
+  if(transition&&transition.sourceTag===transition.targetTag)throw new TypeError('Lookup keys must differ');
   const allowed=new Set(allowedFields),required=new Set(requiredFields);
   if([...allowed].some(x=>!fields.has(x))||[...required].some(x=>!allowed.has(x)))throw new TypeError('Invalid profile field policy');
   function key(keyId){const k=getEncryptionKey(keyId);if(!Buffer.isBuffer(k)||k.length!==32)throw new TypeError('Invalid encryption key');return k;}
   function seal(value,ownerId,objectId){return encryptBytes(Buffer.from(JSON.stringify(value),'utf8'),{key:key(activeKeyId),keyId:activeKeyId,context:{applicationId,ownerId,objectId}});}
   function open(envelope,ownerId,objectId){const bytes=decryptBytes(envelope,{key:key(envelope.keyId),keyId:envelope.keyId,context:{applicationId,ownerId,objectId}});return JSON.parse(bytes.toString('utf8'));}
-  function digest(channel,value){return createHmac('sha256',lookupKey).update(applicationId+'\0'+channel+'\0'+value,'utf8').digest('hex');}
+  function digest(channel,value){return createHmac('sha256',sourceKey).update(applicationId+'\0'+channel+'\0'+value,'utf8').digest('hex');}
+  function pair(channel,value){
+    const lookupDigest=digest(channel,value);
+    return transition?{...transition,lookupDigest,targetDigest:createHmac('sha256',targetKey).update(applicationId+'\0'+channel+'\0'+value,'utf8').digest('hex')}:{lookupDigest};
+  }
+  async function find(channel,value,verifiedOnly){
+    const p=pair(channel,value);
+    return transition?store.findContactTransition({applicationId,channel,...p,verifiedOnly}):store.findContact(applicationId,channel,p.lookupDigest,verifiedOnly);
+  }
   async function getProfile(subjectId){
     if(!id(subjectId))return null;
     const row=await store.getProfile(applicationId,subjectId);
@@ -69,12 +83,12 @@ export function createProfileService({store,applicationId,activeKeyId,getEncrypt
     },
     async setContact(subjectId,channel,value,{isPrimary=false}={}){
       if(!id(subjectId)||!channels.has(channel)||typeof isPrimary!=='boolean')throw new TypeError('Invalid contact request');
-      const normalized=contactValue(channel,value),lookupDigest=digest(channel,normalized);
-      const existing=await store.findContact(applicationId,channel,lookupDigest,false);
+      const normalized=contactValue(channel,value),p=pair(channel,normalized),lookupDigest=p.lookupDigest;
+      const existing=await find(channel,normalized,false);
       if(existing&&existing.subjectId!==subjectId)return {saved:false};
       const contactId=existing?.contactId??randomUUID(),now=Math.floor(Date.now()/1000);
       const envelope=seal({value:normalized},subjectId,contactId);
-      const ok=await store.putContact({applicationId,contactId,subjectId,channel,lookupDigest,envelope,isPrimary,verifiedAt:existing?.verifiedAt??null,createdAt:existing?.createdAt??now,updatedAt:now});
+      const ok=await store.putContact({applicationId,contactId,subjectId,channel,lookupDigest,...(transition?{lookupTransition:p}:{}),envelope,isPrimary,verifiedAt:existing?.verifiedAt??null,createdAt:existing?.createdAt??now,updatedAt:now});
       return {saved:ok,contactId:ok?contactId:undefined};
     },
     async listContacts(subjectId){
@@ -85,7 +99,7 @@ export function createProfileService({store,applicationId,activeKeyId,getEncrypt
     async getVerifiedContact(channel,value){
       if(!channels.has(channel))return null;
       const normalized=contactValue(channel,value);
-      const row=await store.findContact(applicationId,channel,digest(channel,normalized),true);
+      const row=await find(channel,normalized,true);
       if(!row||row.verifiedAt==null||row.channel!==channel)return null;
       const payload=open(row.envelope,row.subjectId,row.contactId);
       if(payload.value!==normalized)return null;
@@ -94,7 +108,7 @@ export function createProfileService({store,applicationId,activeKeyId,getEncrypt
     async findVerifiedContact(channel,value){
       if(!channels.has(channel))return null;
       const normalized=contactValue(channel,value);
-      const row=await store.findContact(applicationId,channel,digest(channel,normalized),true);
+      const row=await find(channel,normalized,true);
       return row?{subjectId:row.subjectId,contactId:row.contactId}:null;
     },
     async markContactVerified(subjectId,contactId,context){

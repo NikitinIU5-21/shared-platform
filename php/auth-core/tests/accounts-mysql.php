@@ -513,3 +513,25 @@ dbAccountCheck($store->findContact($a,'email',$digest($old,$a,'second@example.te
 dbAccountCheck($store->findContact($a,'email',$row['target_digest'],true)===null);
 dbAccountCheck($cutover->status('worker')===['total'=>2,'prepared'=>2,'remaining'=>0]);
 echo "MySQL contact lookup cutover and rollback passed\n";
+
+$dual=new ProfileService($store,$a,'enc-stage',static fn($k)=>$k==='enc-stage'?$enc:null,$old,['firstName','lastName','middleName','birthDate'],[],$next);
+dbAccountCheck($dual->findVerifiedContact('email','synthetic@example.test')['contactId']===$cid);
+$pdo->prepare('DELETE FROM shared_auth_contact_lookup_shadow WHERE application_id=? AND contact_id=?')->execute([$a,$cid]);
+dbAccountCheck($dual->findVerifiedContact('email','synthetic@example.test')['contactId']===$cid);
+dbAccountCheck($dual->setContact($subject,'email','synthetic@example.test')===$cid);
+dbAccountCheck($cutover->status('worker')===['total'=>2,'prepared'=>2,'remaining'=>0]);
+$newContact=$dual->setContact($subject,'email','dual@example.test');
+dbAccountCheck(is_string($newContact)&&$cutover->status('worker')===['total'=>3,'prepared'=>3,'remaining'=>0]);
+dbAccountCheck($dual->findVerifiedContact('email','dual@example.test')===null);
+dbAccountCheck($dual->markContactVerified($subject,$newContact,['verificationAuthorized'=>true]));
+dbAccountCheck($dual->getVerifiedContact('email','dual@example.test')['contactId']===$newContact);
+$otherSubject=bin2hex(random_bytes(16));
+$pdo->prepare("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES(?,?,'active',1,1)")->execute([$a,$otherSubject]);
+dbAccountCheck($dual->setContact($otherSubject,'email','dual@example.test')===null);
+$pdo->prepare('UPDATE shared_auth_contact_lookup_shadow SET target_digest=? WHERE application_id=? AND contact_id=?')->execute([str_repeat('a',64),$a,$cid]);
+$reject(static fn()=>$dual->findVerifiedContact('email','synthetic@example.test'),'indexes disagree');
+$pdo->prepare('UPDATE shared_auth_contact_lookup_shadow SET target_digest=? WHERE application_id=? AND contact_id=?')->execute([$row['target_digest'],$a,$cid]);
+$wrong=new ProfileService($store,$a,'enc-stage',static fn($k)=>$k==='enc-stage'?$enc:null,$next,['firstName','lastName','middleName','birthDate'],[],$old);
+$reject(static fn()=>$wrong->findVerifiedContact('email','synthetic@example.test'),'campaign mismatch');
+dbAccountCheck($dual->deleteContact($subject,$newContact)&&$cutover->status('worker')===['total'=>2,'prepared'=>2,'remaining'=>0]);
+echo "MySQL contact lookup dual-index preparation passed\n";
