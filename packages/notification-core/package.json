@@ -17,7 +17,9 @@
     "./legal-holds": "./legal-holds.js",
     "./postgres-hold-store": "./postgres-hold-store.js",
     "./rotation": "./rotation.js",
-    "./postgres-rotation-store": "./postgres-rotation-store.js"
+    "./postgres-rotation-store": "./postgres-rotation-store.js",
+    "./bot-lookup-rotation": "./bot-lookup-rotation.js",
+    "./postgres-bot-lookup-rotation-store": "./postgres-bot-lookup-rotation-store.js"
   },
   "engines": {
     "node": ">=22"

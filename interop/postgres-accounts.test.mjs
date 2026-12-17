@@ -1,3 +1,5 @@
+import {createBotLookupRotation} from '../packages/notification-core/bot-lookup-rotation.js';
+import {createPostgresBotLookupRotationStore} from '../packages/notification-core/postgres-bot-lookup-rotation-store.js';
 import {createContactLookupStaging} from '../packages/auth-core/contact-lookup-staging.js';
 import {createPostgresContactLookupStagingStore} from '../packages/auth-core/postgres-contact-lookup-staging-store.js';
 import {createHmac as stagingHmac} from 'node:crypto';
@@ -175,6 +177,7 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.equal((await pool.query('SELECT 1 FROM shared_auth_contact_challenges WHERE application_id=$1 AND contact_id=$2',[app,exp.contactId])).rowCount,0);
 
     await pool.query(await readFile(new URL('../database/postgresql/004_telegram_links.sql',import.meta.url),'utf8'));
+    await pool.query(await readFile(new URL('../database/postgresql/022_bot_lookup_rotation.sql',import.meta.url),'utf8'));
     const telegramConfig={applicationId:app,botId:'123',activeKeyId:'k1',getEncryptionKey:id=>id==='k1'?encryptionKey:null,lookupKey:Buffer.alloc(32,0x55)};
     const telegramStore=createPostgresTelegramStore(pool,telegramConfig);
     const telegramSecret='s'.repeat(32);
@@ -607,5 +610,61 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
       assert.equal((await store.findContact(b,'email',digest(old,b,'synthetic@example.test'),true)).contactId,cid);
 
     }
+    {
+      const a=app+'-bot-rotate',subject=randomUUID(),pending=randomUUID(),enc=Buffer.alloc(32,101),source=Buffer.alloc(32,102),target=Buffer.alloc(32,103);
+      const keys=rotationKeys({activeKeyId:'bot-k',resolveKey:k=>k==='bot-k'?enc:null});
+      for(const s of [subject,pending])await pool.query("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES($1,$2,'active',1,1)",[a,s]);
+      for(const channel of ['telegram','max']){
+        const factory=channel==='telegram'?createPostgresTelegramStore:createPostgresMaxStore;
+        const config={applicationId:a,botId:'789',activeKeyId:'bot-k',getEncryptionKey:k=>k==='bot-k'?enc:null,lookupKey:source};
+        const old=factory(pool,config),next=factory(pool,{...config,lookupKey:target}),other=factory(pool,{...config,botId:'790'});
+        const scope={applicationId:a,botId:'789'},sessionDigest='b'.repeat(64),codeDigest='c'.repeat(64);
+        const issue=async(store,subjectId,botId,destination,attemptId)=>{
+          const c={applicationId:a,botId,subjectId,attemptId,sessionDigest,codeDigest};
+          assert.ok(await store.begin({...c,ttlSeconds:600}));
+          assert.equal(await store.claim({...c,[channel==='telegram'?'chatId':'userId']:destination}),true);
+          return c;
+        };
+        const first=await issue(old,subject,'789','111111','1'.repeat(64));
+        assert.equal(await old.confirm(first),true);
+        const second=await issue(old,pending,'789','222222','2'.repeat(64));
+        const otherProof=await issue(other,subject,'790','333333','3'.repeat(64));
+        assert.equal(await other.confirm(otherProof),true);
+        let gate=false;
+        const cfg={applicationId:a,channel,botId:'789',sourceKey:source,targetKey:target,keyProvider:keys,store:createPostgresBotLookupRotationStore(pool),authorize:c=>c.context==='worker',canMaintain:()=>gate};
+        const rot=createBotLookupRotation(cfg),input={context:'worker'};
+        await assert.rejects(rot.begin(input),/maintenance barrier required/);
+        gate=true;
+        await assert.rejects(rot.begin({context:'guest'}),/forbidden/);
+        assert.deepEqual(await rot.begin(input),{state:'running',phase:'bindings',total:2,moved:0});
+        await assert.rejects(old.getDestination(subject),/rotation blocked/);
+        await assert.rejects(next.confirm(second),/rotation blocked/);
+        if(channel==='max')await assert.rejects(old.revokeByUserId('111111'),/rotation blocked/);
+        assert.equal(await other.getDestination(subject),'333333');
+        assert.equal((await rot.runBatch({...input,limit:1})).moved,1);
+        await assert.rejects(rot.finish(input),/incomplete/);
+        const resumed=createBotLookupRotation(cfg);
+        assert.equal((await resumed.status(input)).moved,1);
+        const col=channel==='telegram'?'chat':'user',table='shared_'+channel+'_attempts';
+        const r=(await pool.query(`SELECT ${col}_digest AS d,code_digest FROM ${table} WHERE application_id=$1 AND bot_id='789' AND subject_id=$2`,[a,pending])).rows[0];
+        await pool.query(`UPDATE ${table} SET ${col}_digest=$3 WHERE application_id=$1 AND bot_id='789' AND subject_id=$2`,[a,pending,'d'.repeat(64)]);
+        await assert.rejects(resumed.runBatch(input),/source digest mismatch/);
+        assert.equal((await resumed.status(input)).moved,1);
+        await pool.query(`UPDATE ${table} SET ${col}_digest=$3 WHERE application_id=$1 AND bot_id='789' AND subject_id=$2`,[a,pending,r.d]);
+        assert.deepEqual(await resumed.runBatch(input),{batchMoved:1,state:'running',phase:'complete',total:2,moved:2});
+        assert.deepEqual(await resumed.finish(input),{state:'done',phase:'complete',total:2,moved:2});
+        await assert.rejects(old.getDestination(subject),/key mismatch/);
+        assert.equal(await next.getDestination(subject),'111111');
+        assert.equal(await next.confirm(second),true);
+        assert.equal(await next.getDestination(pending),'222222');
+        if(channel==='max'){
+          assert.equal(await next.isDestinationActive('111111'),true);
+          assert.equal(await next.revokeByUserId('111111'),true);
+          assert.equal(await next.isDestinationActive('111111'),false);
+        }
+        assert.equal(await other.getDestination(subject),'333333');
+      }
+    }
+
   }finally{await pool.end();}
 });

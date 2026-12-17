@@ -20,10 +20,15 @@ final class PdoTelegramStore implements TelegramLinkStore
     private function context(string $s,string $a):array{return ['applicationId'=>$this->applicationId,'ownerId'=>$s,'objectId'=>'telegram:'.$this->botId.':'.$a];}
     private function digest(string $v):string{return hash_hmac('sha256',implode("\0",['telegram-chat-v1',$this->applicationId,$this->botId,$v]),$this->lookupKey);}
     private function run(string $sql,array $args=[]):\PDOStatement{$s=$this->pdo->prepare($sql);$s->execute($args);return $s;}
+    private function guard():void{
+        $tag=hash_hmac('sha256',implode("\0",['bot-lookup-rotation-v1',$this->applicationId,'telegram',$this->botId]),$this->lookupKey);
+        $r=$this->run('SELECT state,target_tag FROM shared_bot_lookup_rotations WHERE application_id=? AND channel=? AND bot_id=? FOR SHARE',[$this->applicationId,'telegram',$this->botId])->fetch(\PDO::FETCH_ASSOC);
+        if($r&&($r['state']!=='done'||$r['target_tag']!==$tag))throw new \RuntimeException('Bot lookup rotation blocked or key mismatch');
+    }
     private function tx(callable $fn):mixed{
         if($this->pdo->inTransaction())throw new \LogicException('Nested transaction');
         $this->pdo->beginTransaction();
-        try{$r=$fn();$this->pdo->commit();return $r;}catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+        try{$this->guard();$r=$fn();$this->pdo->commit();return $r;}catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
     private function active(string $s):bool{return $this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$this->applicationId,$s])->fetchColumn()==='active';}
     private function attempt(string $s):?array{return $this->run('SELECT * FROM shared_telegram_attempts WHERE application_id=? AND bot_id=? AND subject_id=? FOR UPDATE',$this->args($s))->fetch(\PDO::FETCH_ASSOC)?:null;}

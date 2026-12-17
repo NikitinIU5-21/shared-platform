@@ -20,10 +20,15 @@ final class PdoMaxStore implements MaxLinkStore
     private function context(string $s,string $a):array{return ['applicationId'=>$this->applicationId,'ownerId'=>$s,'objectId'=>'max:'.$this->botId.':'.$a];}
     private function digest(string $v):string{return hash_hmac('sha256',implode("\0",['max-user-v1',$this->applicationId,$this->botId,$v]),$this->lookupKey);}
     private function run(string $sql,array $args=[]):\PDOStatement{$s=$this->pdo->prepare($sql);$s->execute($args);return $s;}
+    private function guard():void{
+        $tag=hash_hmac('sha256',implode("\0",['bot-lookup-rotation-v1',$this->applicationId,'max',$this->botId]),$this->lookupKey);
+        $r=$this->run('SELECT state,target_tag FROM shared_bot_lookup_rotations WHERE application_id=? AND channel=? AND bot_id=? FOR SHARE',[$this->applicationId,'max',$this->botId])->fetch(\PDO::FETCH_ASSOC);
+        if($r&&($r['state']!=='done'||$r['target_tag']!==$tag))throw new \RuntimeException('Bot lookup rotation blocked or key mismatch');
+    }
     private function tx(callable $fn):mixed{
         if($this->pdo->inTransaction())throw new \LogicException('Nested transaction');
         $this->pdo->beginTransaction();
-        try{$r=$fn();$this->pdo->commit();return $r;}catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+        try{$this->guard();$r=$fn();$this->pdo->commit();return $r;}catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }
     private function active(string $s):bool{return $this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$this->applicationId,$s])->fetchColumn()==='active';}
     private function attempt(string $s):?array{return $this->run('SELECT * FROM shared_max_attempts WHERE application_id=? AND bot_id=? AND subject_id=? FOR UPDATE',$this->args($s))->fetch(\PDO::FETCH_ASSOC)?:null;}
@@ -87,8 +92,8 @@ final class PdoMaxStore implements MaxLinkStore
     }
     public function isDestinationActive(string $userId):bool{
         if(!self::user($userId))return false;
-        return $this->run('SELECT 1 FROM shared_max_bindings b INNER JOIN shared_auth_accounts a ON a.application_id=b.application_id AND a.subject_id=b.subject_id WHERE b.application_id=? AND b.bot_id=? AND b.user_digest=? AND a.status=? LIMIT 1',
-            [$this->applicationId,$this->botId,$this->digest($userId),'active'])->fetchColumn()!==false;
+        return $this->tx(function()use($userId):bool{return $this->run('SELECT 1 FROM shared_max_bindings b INNER JOIN shared_auth_accounts a ON a.application_id=b.application_id AND a.subject_id=b.subject_id WHERE b.application_id=? AND b.bot_id=? AND b.user_digest=? AND a.status=? LIMIT 1',
+            [$this->applicationId,$this->botId,$this->digest($userId),'active'])->fetchColumn()!==false;});
     }
     public function getDestination(string $subjectId):?string{
         if(!self::id($subjectId))return null;
