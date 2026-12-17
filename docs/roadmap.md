@@ -48,6 +48,7 @@
 - [x] bounded authenticated notification, Telegram/MAX and export archive envelope inventory (eight SQL sources, original AAD, all-key verification, Node/PHP, PostgreSQL/MySQL; partial coverage);
 - [x] keyset-paged authenticated inventory of ten SQL envelope sources (Node/PHP, PostgreSQL/MySQL; host-owned cursor persistence and continuous maintenance fence);
 - [x] durable SQL inventory checkpoint campaign across ten sources, revision CAS and atomic accumulated counts (Node/PHP, PostgreSQL/MySQL; host supplies continuous maintenance fence);
+- [x] combined shared-envelope diagnostic cross-checking SQL metadata, authenticated SQL and filesystem campaigns (Node/PHP; partial, no retirement approval);
 - [ ] authenticated inventory of all dependencies and durable retirement controls, application-specific secret-manager adapters and backup/restore drills;
 - [x] verified email/phone delivery and password recovery through confirmed contacts (direct send; reset secrets excluded from queue);
 - [x] framework-neutral CSRF/Origin, rate-limit and audit primitives with Node/PHP parity and storage contracts;
