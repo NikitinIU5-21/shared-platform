@@ -24,7 +24,9 @@
     "./apple-id": "./apple-id.js",
     "./external-login": "./external-login.js",
     "./lifecycle": "./lifecycle.js",
-    "./postgres-lifecycle-store": "./postgres-lifecycle-store.js"
+    "./postgres-lifecycle-store": "./postgres-lifecycle-store.js",
+    "./cleanup": "./cleanup.js",
+    "./postgres-cleanup-store": "./postgres-cleanup-store.js"
   },
   "engines": {
     "node": ">=22"

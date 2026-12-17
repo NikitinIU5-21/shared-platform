@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {createAccountCleanup} from '../packages/auth-core/cleanup.js';
+import {createPostgresAccountCleanupStore} from '../packages/auth-core/postgres-cleanup-store.js';
+import {createAccountLifecycle} from '../packages/auth-core/lifecycle.js';
+import {createPostgresAccountLifecycleStore} from '../packages/auth-core/postgres-lifecycle-store.js';
 import {createNotificationPreferences,createPostgresNotificationPreferenceStore} from '../packages/notification-core/preferences.js';
 import {createNotificationService} from '../packages/notification-core/index.js';
 import {createNotificationQueue,createNotificationWorker} from '../packages/notification-core/queue.js';
@@ -91,5 +95,43 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     const otherApp=createNotificationPreferences({store:preferenceStore,applicationId:app+'-other',lookupKey:lookup});
     assert.equal((await otherApp.get('user-a'))['channel:email'],false);
     assert.equal((await createNotificationPreferences({store:preferenceStore,applicationId:app,lookupKey:lookup}).get('user-a'))['kind:reminder'],true);
+    // These migrations may already be present from the preceding CI integration tests.
+    await pool.query(await readFile(new URL('../database/postgresql/001_sessions.sql',import.meta.url),'utf8'));
+    for(const [table,file] of [['shared_auth_accounts','002_accounts_profiles.sql'],['shared_auth_deletion_requests','010_account_lifecycle.sql'],['shared_media_objects','008_media.sql']]){
+      if(!(await pool.query('SELECT to_regclass($1) AS t',[table])).rows[0].t)await pool.query(await readFile(new URL('../database/postgresql/'+file,import.meta.url),'utf8'));
+    }
+    const ca='cleanup-'+randomUUID(), cb=ca+'-other', owner=randomUUID(), otherOwner=randomUUID();
+    await pool.query("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES($1,$2,'active',1,1)",[ca,owner]);
+    const qFor=applicationId=>createNotificationQueue({store:createPostgresNotificationQueueStore(pool),applicationId,activeKeyId:'k1',getEncryptionKey:()=>key,lookupKey:lookup,providerScopes:{email:'smtp'},minIntervalMs:{email:0}});
+    const cq=qFor(ca), oq=qFor(cb);
+    const enq=(q,id,ownerId)=>q.enqueue({idempotencyKey:id,ownerId,message:message(id+'@example.test','Test')});
+    await enq(cq,'processing',owner);const processing=await cq.claim();
+    await enq(cq,'owned1',owner);await enq(cq,'owned2',owner);await enq(cq,'other',otherOwner);await enq(oq,'otherapp',owner);
+    const prefFor=applicationId=>createNotificationPreferences({store:preferenceStore,applicationId,lookupKey:lookup});
+    for(const [a,o] of [[ca,owner],[ca,otherOwner],[cb,owner]])await prefFor(a).set({ownerId:o,key:'channel:email',enabled:true});
+    const ids=[randomUUID(),randomUUID()].sort(), otherId=randomUUID();
+    const mediaRows=[[ca,owner,ids[0]],[ca,owner,ids[1]],[ca,otherOwner,otherId],[cb,owner,ids[0]]];
+    for(const [a,o,i] of mediaRows)await pool.query("INSERT INTO shared_media_objects(application_id,owner_id,object_id,mime_type,size_bytes,width,height,key_id,created_at) VALUES($1,$2,$3,'image/png',1,1,1,'key',1)",[a,o,i]);
+    const bytes=new Set(mediaRows.map(([a,o,i])=>a+':'+i));let failObject=true,allowed=false;
+    const cleanup=createAccountCleanup({applicationId:ca,lookupKey:lookup,store:createPostgresAccountCleanupStore(pool),authorize:c=>c.context==='worker',canClean:()=>allowed,objectStore:{delete:async({applicationId,objectId})=>{if(failObject)throw Error('offline');bytes.delete(applicationId+':'+objectId);return true;}}});
+    const lifecycle=createAccountLifecycle({applicationId:ca,store:createPostgresAccountLifecycleStore(pool),authorize:c=>c.context==='worker',canErase:cleanup.canErase});
+    const req=await lifecycle.beginDeletion({subjectId:owner,context:'worker'});
+    const input={subjectId:owner,requestId:req.requestId,context:'worker',limit:1};
+    assert.equal((await cleanup.runBatch(input)).reason,'policy_or_barrier_pending');
+    allowed=true;
+    await assert.rejects(cleanup.runBatch({...input,requestId:'0'.repeat(64)}),/Stale/);
+    await assert.rejects(cleanup.runBatch({...input,context:'guest'}),/forbidden/);
+    await assert.rejects(cleanup.runBatch(input),/offline/);
+    assert.equal((await pool.query('SELECT status FROM shared_media_objects WHERE application_id=$1 AND object_id=$2',[ca,ids[0]])).rows[0].status,'deleting');
+    assert.equal(await cleanup.canErase(input),false);
+    failObject=false;const batch=await cleanup.runBatch(input);assert.equal(batch.jobsRemoved,1);assert.equal(batch.mediaRemoved,1);assert.equal(batch.complete,false);
+    const batch2=await cleanup.runBatch(input);assert.equal(batch2.mediaRemoved,1);assert.deepEqual(batch2.remaining,{jobs:1,preferences:0,media:0});
+    assert.equal((await lifecycle.finalizeDeletion(input)).erased,false);
+    assert.equal(await cq.fail(processing,{errorCode:'account_deleted'}),true);
+    assert.equal((await cleanup.runBatch(input)).complete,true);
+    assert.equal((await cq.listHistory({ownerId:otherOwner})).items.length,1);assert.equal((await oq.listHistory({ownerId:owner})).items.length,1);
+    assert.equal((await prefFor(ca).get(otherOwner))['channel:email'],true);assert.equal((await prefFor(cb).get(owner))['channel:email'],true);
+    assert.deepEqual([...bytes].sort(),[ca+':'+otherId,cb+':'+ids[0]].sort());
+    assert.equal((await lifecycle.finalizeDeletion(input)).erased,true);
   }finally{await pool.end();}
 });

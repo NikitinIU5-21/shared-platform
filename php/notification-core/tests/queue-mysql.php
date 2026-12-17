@@ -10,6 +10,18 @@ require __DIR__.'/../src/NotificationPreferenceStore.php';
 require __DIR__.'/../src/NotificationPreferences.php';
 require __DIR__.'/../src/PdoNotificationPreferenceStore.php';
 require __DIR__.'/../src/NotificationWorker.php';
+require __DIR__.'/../../auth-core/src/AccountLifecycleStore.php';
+require __DIR__.'/../../auth-core/src/AccountLifecycle.php';
+require __DIR__.'/../../auth-core/src/PdoAccountLifecycleStore.php';
+require __DIR__.'/../../auth-core/src/AccountCleanupStore.php';
+require __DIR__.'/../../auth-core/src/AccountCleanup.php';
+require __DIR__.'/../../auth-core/src/PdoAccountCleanupStore.php';
+require __DIR__.'/../../media-core/src/MediaObjectStore.php';
+use SharedPlatform\Auth\AccountLifecycle;
+use SharedPlatform\Auth\PdoAccountLifecycleStore;
+use SharedPlatform\Auth\AccountCleanup;
+use SharedPlatform\Auth\PdoAccountCleanupStore;
+use SharedPlatform\Media\MediaObjectStore;
 use SharedPlatform\Notification\NotificationPreferences;
 use SharedPlatform\Notification\PdoNotificationPreferenceStore;
 use SharedPlatform\Notification\NotificationWorker;
@@ -91,3 +103,50 @@ $otherApp=new NotificationPreferences($preferenceStore,$app.'-other',$lookup);
 mysqlQueueCheck($otherApp->get('user-a')['channel:email']===false);
 mysqlQueueCheck((new NotificationPreferences($preferenceStore,$app,$lookup))->get('user-a')['kind:reminder']===true);
 echo "MySQL notification queue integration passed\n";
+
+$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/001_sessions.sql'));
+foreach(['shared_auth_accounts'=>'002_accounts_profiles.sql','shared_auth_deletion_requests'=>'010_account_lifecycle.sql','shared_media_objects'=>'008_media.sql'] as $table=>$file){
+    $s=$pdo->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?');$s->execute([$table]);
+    if(!(int)$s->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/'.$file));
+}
+$ca='cleanup-'.bin2hex(random_bytes(8));$cb=$ca.'-other';$owner='owner';$otherOwner='other-owner';
+$pdo->prepare("INSERT INTO shared_auth_accounts(application_id,subject_id,status,created_at,updated_at) VALUES(?,?,'active',1,1)")->execute([$ca,$owner]);
+$qFor=static fn($a)=>new NotificationQueue(new PdoNotificationQueueStore($pdo),$a,'k1',static fn($id)=>$key,$lookup,['email'=>'smtp'],['email'=>0]);
+$cq=$qFor($ca);$oq=$qFor($cb);
+$enq=static fn($q,$id,$o)=>$q->enqueue(['idempotencyKey'=>$id,'ownerId'=>$o,'message'=>$message($id.'@example.test','Test')]);
+$enq($cq,'processing',$owner);$processing=$cq->claim();
+$enq($cq,'owned1',$owner);$enq($cq,'owned2',$owner);$enq($cq,'other',$otherOwner);$enq($oq,'otherapp',$owner);
+$prefFor=static fn($a)=>new NotificationPreferences($preferenceStore,$a,$lookup);
+foreach([[$ca,$owner],[$ca,$otherOwner],[$cb,$owner]] as [$a,$o])$prefFor($a)->set($o,'channel:email',true);
+$ids=['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002'];$otherId='10000000-0000-4000-8000-000000000003';
+$mediaRows=[[$ca,$owner,$ids[0]],[$ca,$owner,$ids[1]],[$ca,$otherOwner,$otherId],[$cb,$owner,$ids[0]]];
+$objects=new class implements MediaObjectStore {
+    public array $bytes=[];public bool $offline=true;
+    public function put(string $a,string $i,array $e):bool{$this->bytes[$a.':'.$i]=true;return true;}
+    public function get(string $a,string $i):?array{return null;}
+    public function delete(string $a,string $i):bool{if($this->offline)throw new RuntimeException('offline');unset($this->bytes[$a.':'.$i]);return true;}
+};
+foreach($mediaRows as [$a,$o,$i]){
+    $pdo->prepare("INSERT INTO shared_media_objects(application_id,owner_id,object_id,mime_type,size_bytes,width,height,key_id,created_at) VALUES(?,?,?,'image/png',1,1,1,'key',1)")->execute([$a,$o,$i]);$objects->put($a,$i,[]);
+}
+$allowed=false;$auth=static fn($c)=>$c['context']==='worker';
+$cleanup=new AccountCleanup($ca,$lookup,new PdoAccountCleanupStore($pdo),$objects,$auth,static function($c)use(&$allowed):bool{return $allowed;});
+$lifecycle=new AccountLifecycle($ca,new PdoAccountLifecycleStore($pdo),$auth,static fn($c)=>$cleanup->canErase($c));
+$req=$lifecycle->beginDeletion($owner,'worker');$input=['subjectId'=>$owner,'requestId'=>$req['requestId'],'context'=>'worker','limit'=>1];
+mysqlQueueCheck($cleanup->runBatch($input)['reason']==='policy_or_barrier_pending');
+$allowed=true;
+$stale=false;try{$cleanup->runBatch(array_replace($input,['requestId'=>str_repeat('0',64)]));}catch(RuntimeException $e){$stale=str_contains($e->getMessage(),'Stale');}mysqlQueueCheck($stale);
+$denied=false;try{$cleanup->runBatch(array_replace($input,['context'=>'guest']));}catch(RuntimeException $e){$denied=str_contains($e->getMessage(),'forbidden');}mysqlQueueCheck($denied);
+$failed=false;try{$cleanup->runBatch($input);}catch(RuntimeException $e){$failed=$e->getMessage()==='offline';}mysqlQueueCheck($failed);
+$s=$pdo->prepare('SELECT status FROM shared_media_objects WHERE application_id=? AND object_id=?');$s->execute([$ca,$ids[0]]);mysqlQueueCheck($s->fetchColumn()==='deleting');
+mysqlQueueCheck(!$cleanup->canErase($input));$objects->offline=false;
+$b=$cleanup->runBatch($input);mysqlQueueCheck($b['jobsRemoved']===1&&$b['mediaRemoved']===1&&!$b['complete']);
+$b=$cleanup->runBatch($input);mysqlQueueCheck($b['mediaRemoved']===1&&$b['remaining']===['jobs'=>1,'preferences'=>0,'media'=>0]);
+mysqlQueueCheck(!$lifecycle->finalizeDeletion($owner,$req['requestId'],'worker')['erased']);
+mysqlQueueCheck($cq->fail($processing,'account_deleted'));
+mysqlQueueCheck($cleanup->runBatch($input)['complete']);
+mysqlQueueCheck(count($cq->listHistory($otherOwner)['items'])===1&&count($oq->listHistory($owner)['items'])===1);
+mysqlQueueCheck($prefFor($ca)->get($otherOwner)['channel:email']&&$prefFor($cb)->get($owner)['channel:email']);
+mysqlQueueCheck(count($objects->bytes)===2&&isset($objects->bytes[$ca.':'.$otherId],$objects->bytes[$cb.':'.$ids[0]]));
+mysqlQueueCheck($lifecycle->finalizeDeletion($owner,$req['requestId'],'worker')['erased']);
+echo "MySQL account cleanup integration passed\n";
