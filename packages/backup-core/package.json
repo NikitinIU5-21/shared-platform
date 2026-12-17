@@ -6,7 +6,8 @@
   "exports": {
     ".": "./index.js",
     "./filesystem-store": "./filesystem-store.js",
-    "./receiver": "./receiver.js"
+    "./receiver": "./receiver.js",
+    "./receiver-client": "./receiver-client.js"
   },
   "engines": {
     "node": ">=22"
