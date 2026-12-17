@@ -40,6 +40,10 @@ jobs:
           composer install --no-interaction --no-progress --no-scripts
           php php/tests/composer-autoload.php
       - run: php -l php/backup-core/src/BackupStorageRouter.php && php php/backup-core/tests/storage-router.php
+      - name: Test Node/PHP authenticated backup manifest interoperability
+        run: |
+          php -l php/backup-core/src/BackupManifestCodec.php
+          node --test interop/backup-manifest.test.mjs
       - name: Test Node/PHP encrypted backup chunk interoperability
         run: |
           php -l php/backup-core/src/BackupChunkCodec.php

@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {createBackupManifestCodec} from '../packages/backup-core/manifest.js';
+import {createBackupChunkCodec} from '../packages/backup-core/encrypted-chunks.js';
+import {createKeyProvider} from '../packages/security-core/key-provider.js';
+const chunks=createBackupChunkCodec({keyProvider:createKeyProvider({activeKeyId:'backup',resolveKey:()=>Buffer.alloc(32,5)})});
+const codec=createBackupManifestCodec({chunkCodec:chunks});
+const c={applicationId:'app/"\\test',environment:'test',backupId:'a'.repeat(64)};
+const streamId='b'.repeat(64),plain=Buffer.from('fixture'),bytes=chunks.encrypt({...c,streamId,index:0,bytes:plain});
+const streams=[{streamId,kind:'mysql',chunks:[{objectId:createHash('sha256').update(bytes).digest('hex'),size:bytes.length,plainSize:plain.length,keyId:'backup'}]}];
+const php=input=>spawnSync('php',['php/backup-core/tests/manifest-bridge.php'],{input:JSON.stringify(input),encoding:'utf8',timeout:10000});
+test('Node/PHP authenticated manifest interoperability',()=>{
+  const sealed=codec.seal({...c,streams});
+  const input={action:'open',context:c,bytes:sealed.bytes.toString('base64'),reference:sealed.reference};
+  let r=php(input);assert.equal(r.status,0,r.stderr);assert.deepEqual(JSON.parse(r.stdout),sealed.manifest);
+  r=php({action:'seal',context:c,streams});assert.equal(r.status,0,r.stderr);
+  const other=JSON.parse(r.stdout);
+  assert.deepEqual(codec.open({...c,bytes:Buffer.from(other.bytes,'base64'),reference:other.reference}),sealed.manifest);
+  assert.notEqual(php({...input,context:{...c,environment:'wrong'}}).status,0);
+  assert.notEqual(php({...input,reference:{...sealed.reference,size:1}}).status,0);
+  assert.notEqual(php({action:'seal',context:c,streams:[streams[0],streams[0]]}).status,0);
+});
