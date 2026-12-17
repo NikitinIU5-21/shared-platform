@@ -12,7 +12,7 @@ final class PdoRetentionStore implements RetentionStore
     {
         $kind=$c['kind']??null;$days=$c['days']??null;$limit=$c['limit']??null;
         if(!AccountLifecycle::validId($c['applicationId']??null)||!is_string($kind)||!isset(self::SPECS[$kind])||!is_int($days)||$days<0||$days>36500||($kind==='notification_history'&&$days<1)||!is_int($limit)||$limit<1||$limit>1000)throw new \InvalidArgumentException('Invalid retention scope');
-        [$table,$key,$age,$ms]=self::SPECS[$kind];$unit=$ms?1000:1;$terminal=$ms?" AND status IN ('sent','failed')":"";
+        [$table,$key,$age,$ms]=self::SPECS[$kind];$unit=$ms?1000:1;$terminal=$ms?" AND status IN ('sent','failed') AND NOT EXISTS (SELECT 1 FROM shared_notification_holds h WHERE h.application_id=shared_notification_jobs.application_id AND h.job_id=shared_notification_jobs.job_id)":"";
         $s=$this->pdo->prepare("DELETE FROM $table WHERE application_id=? AND $age < FLOOR(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*$unit)-?".$terminal." ORDER BY $age,$key LIMIT ".$limit);
         $s->execute([$c['applicationId'],$days*86400*$unit]);return $s->rowCount();
     }

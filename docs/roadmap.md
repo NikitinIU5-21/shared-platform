@@ -27,7 +27,8 @@
 - [x] account lifecycle phase 3: authorized decrypted auth profile/contact export and opt-in bounded expired-token/terminal notification retention (Node/PHP, PostgreSQL/MySQL; host category-level hold gate);
 - [x] account lifecycle phase 4a: bounded extensible TAR export, owner-scoped media adapter, encrypted temporary SQL storage, authorized download and expiry cleanup (Node/PHP, PostgreSQL/MySQL);
 - [x] account lifecycle phase 4b: bounded streaming TAR archives, encrypted ordered chunks and authenticated completion descriptor, paged media providers and expiry cleanup (Node/PHP, PostgreSQL/MySQL);
-- [ ] product-specific adapters and HTTP delivery, durable external cleanup orchestration, per-record legal holds and production retention policy integration;
+- [x] notification history per-record preservation holds: independent authorized holds, FK deletion protection, skip held records in shared notification cleanup routes (Node/PHP, PostgreSQL/MySQL);
+- [ ] product-specific adapters and HTTP delivery, durable external cleanup orchestration, holds for other data categories and production retention policy integration;
 - transaction/race-condition review and independent security audit.
 
 0.4 Media (experimental primitives and storage adapters implemented): private filesystem object stores (Node/PHP), PostgreSQL metadata store (Node), PDO MySQL/PostgreSQL metadata store (PHP), owner ACL hook, content sniffing, mandatory decode/re-encode and metadata-strip processor contract, encrypted upload/read/delete; S3 adapter, real codec, bounded rotation jobs and backup/restore drills remain.

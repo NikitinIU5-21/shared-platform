@@ -64,7 +64,7 @@ export function createPostgresNotificationQueueStore(pool){
       return tx(async db=>{
         const now=await clock(db);if(c.beforeMs>now)throw new TypeError('Notification history cutoff is in the future');
         const r=await db.query(`WITH doomed AS (
-          SELECT job_id FROM shared_notification_jobs WHERE application_id=$1 AND status IN ('sent','failed') AND updated_at_ms<$2
+          SELECT job_id FROM shared_notification_jobs WHERE application_id=$1 AND status IN ('sent','failed') AND updated_at_ms<$2 AND NOT EXISTS (SELECT 1 FROM shared_notification_holds h WHERE h.application_id=shared_notification_jobs.application_id AND h.job_id=shared_notification_jobs.job_id)
           ORDER BY updated_at_ms,job_id LIMIT $3 FOR UPDATE SKIP LOCKED
         ) DELETE FROM shared_notification_jobs j USING doomed d WHERE j.application_id=$1 AND j.job_id=d.job_id`,[c.applicationId,c.beforeMs,c.limit]);
         return r.rowCount;

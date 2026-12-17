@@ -105,7 +105,7 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
             throw new \InvalidArgumentException('Invalid notification history retention request');
         return $this->tx(function()use($c):int{
             if($c['beforeMs']>$this->clock())throw new \InvalidArgumentException('Notification history cutoff is in the future');
-            $s=$this->run("DELETE FROM shared_notification_jobs WHERE application_id=? AND status IN ('sent','failed') AND updated_at_ms<? ORDER BY updated_at_ms,job_id LIMIT ".(int)$c['limit'],[$c['applicationId'],$c['beforeMs']]);
+            $s=$this->run("DELETE FROM shared_notification_jobs WHERE application_id=? AND status IN ('sent','failed') AND updated_at_ms<? AND NOT EXISTS (SELECT 1 FROM shared_notification_holds h WHERE h.application_id=shared_notification_jobs.application_id AND h.job_id=shared_notification_jobs.job_id) ORDER BY updated_at_ms,job_id LIMIT ".(int)$c['limit'],[$c['applicationId'],$c['beforeMs']]);
             return $s->rowCount();
         });
     }

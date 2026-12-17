@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {createNotificationHolds} from '../packages/notification-core/legal-holds.js';
+import {createPostgresNotificationHoldStore} from '../packages/notification-core/postgres-hold-store.js';
 import {createStreamExport,createStreamingMediaProvider} from '../packages/auth-core/stream-export.js';
 import {createPostgresStreamExportStore} from '../packages/auth-core/postgres-stream-export-store.js';
 import {createExportArchive,createOwnedMediaExport,jsonExportEntry} from '../packages/auth-core/export-archive.js';
@@ -30,6 +32,8 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     if(historyColumn.rowCount===0)await pool.query(await readFile(new URL('../database/postgresql/008_notification_history.sql',import.meta.url),'utf8'));
     if(!(await pool.query("SELECT to_regclass('public.shared_notification_preferences') AS t")).rows[0].t)
       await pool.query(await readFile(new URL('../database/postgresql/009_notification_preferences.sql',import.meta.url),'utf8'));
+    if(!(await pool.query("SELECT to_regclass('public.shared_notification_holds') AS t")).rows[0].t)
+      await pool.query(await readFile(new URL('../database/postgresql/013_notification_holds.sql',import.meta.url),'utf8'));
     const app='queue-it-'+randomUUID(),key=Buffer.alloc(32,0x33),lookup=Buffer.alloc(32,0x44);
     const queue=createNotificationQueue({store:createPostgresNotificationQueueStore(pool),applicationId:app,activeKeyId:'k1',
       getEncryptionKey:id=>id==='k1'?key:null,lookupKey:lookup,providerScopes:{email:'smtp-primary',webpush:'webpush-primary'},minIntervalMs:{email:1000,webpush:500}});
@@ -167,7 +171,20 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     failObject=false;const batch=await cleanup.runBatch(input);assert.equal(batch.jobsRemoved,1);assert.equal(batch.mediaRemoved,1);assert.equal(batch.complete,false);
     const batch2=await cleanup.runBatch(input);assert.equal(batch2.mediaRemoved,1);assert.deepEqual(batch2.remaining,{jobs:1,preferences:0,media:0});
     assert.equal((await lifecycle.finalizeDeletion(input)).erased,false);
+    const holdStore=createPostgresNotificationHoldStore(pool),holds=createNotificationHolds({applicationId:ca,store:holdStore,authorize:c=>c.context==='worker'});
+    const holdInput={jobId:processing.jobId,context:'worker'};
+    assert.equal(await holds.place(holdInput),null);
     assert.equal(await cq.fail(processing,{errorCode:'account_deleted'}),true);
+    await assert.rejects(holds.place({...holdInput,context:'guest'}),/forbidden/);
+    const h1=await holds.place(holdInput),h2=await holds.place(holdInput);
+    assert.equal((await holds.list(holdInput)).length,2);
+    assert.equal(await holdStore.release({applicationId:cb,jobId:processing.jobId,holdId:h1.holdId}),false);
+    await assert.rejects(pool.query('DELETE FROM shared_notification_jobs WHERE application_id=$1 AND job_id=$2',[ca,processing.jobId]),e=>e.code==='23503');
+    assert.equal((await cleanup.runBatch(input)).complete,false);
+    assert.equal((await lifecycle.finalizeDeletion(input)).erased,false);
+    assert.equal(await holds.release({...holdInput,holdId:h1.holdId}),true);
+    assert.equal((await cleanup.runBatch(input)).complete,false);
+    assert.equal(await holds.release({...holdInput,holdId:h2.holdId}),true);
     assert.equal((await cleanup.runBatch(input)).complete,true);
     assert.equal((await cq.listHistory({ownerId:otherOwner})).items.length,1);assert.equal((await oq.listHistory({ownerId:owner})).items.length,1);
     assert.equal((await prefFor(ca).get(otherOwner))['channel:email'],true);assert.equal((await prefFor(cb).get(owner))['channel:email'],true);
@@ -179,6 +196,11 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     await pool.query("UPDATE shared_notification_jobs SET status='sent',sent_at_ms=1,updated_at_ms=1 WHERE application_id=$1 AND job_id=$2",[cb,terminal.jobId]);
     await pool.query("UPDATE shared_notification_jobs SET updated_at_ms=1 WHERE application_id=$1 AND status='queued'",[cb]);
     const retention=createRetentionRunner({applicationId:cb,store:createPostgresRetentionStore(pool),retentionDays:{notification_history:1},authorize:()=>true,canPrune:()=>true});
+    const otherHolds=createNotificationHolds({applicationId:cb,store:holdStore,authorize:()=>true});
+    const heldJob={jobId:terminal.jobId}, h3=await otherHolds.place(heldJob);
+    assert.equal((await retention.runBatch({kind:'notification_history'})).removed,0);
+    assert.equal(await oq.pruneHistory({beforeMs:3,limit:10}),0);
+    assert.equal(await otherHolds.release({...heldJob,holdId:h3.holdId}),true);
     assert.equal((await retention.runBatch({kind:'notification_history'})).removed,1);
     assert.equal((await oq.listHistory({ownerId:owner})).items.length,1);
     assert.equal((await cq.listHistory({ownerId:otherOwner})).items.length,1);
