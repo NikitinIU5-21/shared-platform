@@ -15,6 +15,7 @@
     "./postgres-key-inventory": "./postgres-key-inventory.js",
     "./postgres-authenticated-profile-inventory": "./postgres-authenticated-profile-inventory.js",
     "./postgres-authenticated-service-inventory": "./postgres-authenticated-service-inventory.js",
+    "./postgres-paged-sql-inventory": "./postgres-paged-sql-inventory.js",
     "./csrf": "./csrf.js",
     "./origin": "./origin.js",
     "./rate-limit": "./rate-limit.js",
