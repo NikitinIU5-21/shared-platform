@@ -11,6 +11,7 @@
     "./rotation": "./rotation.js",
     "./key-retirement": "./key-retirement.js",
     "./combined-key-inventory": "./combined-key-inventory.js",
+    "./postgres-hmac-dependency-inventory": "./postgres-hmac-dependency-inventory.js",
     "./key-lifecycle": "./key-lifecycle.js",
     "./postgres-key-lifecycle": "./postgres-key-lifecycle.js",
     "./postgres-key-inventory": "./postgres-key-inventory.js",
