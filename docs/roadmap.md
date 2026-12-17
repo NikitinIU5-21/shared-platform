@@ -87,8 +87,8 @@
 - [x] independent POSIX recovery passport store with immutable scoped publication, bounded reads and candidate discovery (Node; caller authenticates ciphertext);
 - [x] authenticated one-shot multi-target passport distribution with exact ciphertext verification (Node/PHP; storage adapter contract);
 - [x] durable authenticated encrypted data-chunk retry spool and one-step worker with leased claims and stale-token fencing (Node/PostgreSQL and PHP/PDO PostgreSQL/MySQL);
-- [x] opt-in queued generator and snapshot completion coordinator: pin full local encrypted capture, retry identical bytes and verify every remote data chunk before publishing each pinned manifest (Node/PostgreSQL);
-- [ ] PHP queued generator and snapshot completion coordinator; portable receiver deployment, SFTP and S3-compatible storage adapters; remote passport transport and catalog replication, passport retry; database/files/configuration capture; durable jobs, scheduling, retries, retention and monitoring; isolated restore and real recovery drills.
+- [x] opt-in queued generator and snapshot completion coordinator: pin full local encrypted capture, retry identical bytes and verify every remote data chunk before publishing each pinned manifest (Node/PostgreSQL and PHP/PDO PostgreSQL/MySQL);
+- [ ] portable receiver deployment, SFTP and S3-compatible storage adapters; remote passport transport and catalog replication, passport retry; database/files/configuration capture; durable jobs, scheduling, retries, retention and monitoring; isolated restore and real recovery drills.
 - Architecture: independent per-application backup producers; arbitrary configured storage destinations, multiple targets, no hardcoded Dell or central mandatory server. Only encrypted data may leave trusted source infrastructure; destination outages must not prevent normal application operation.
 
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
