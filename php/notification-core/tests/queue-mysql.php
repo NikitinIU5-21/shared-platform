@@ -22,6 +22,11 @@ require __DIR__.'/../../auth-core/src/ExportArchiveStore.php';
 require __DIR__.'/../../auth-core/src/ExportArchive.php';
 require __DIR__.'/../../auth-core/src/PdoExportArchiveStore.php';
 use SharedPlatform\Security\KeyProvider;
+require __DIR__.'/../../auth-core/src/StreamExportStore.php';
+require __DIR__.'/../../auth-core/src/StreamExport.php';
+require __DIR__.'/../../auth-core/src/PdoStreamExportStore.php';
+use SharedPlatform\Auth\StreamExport;
+use SharedPlatform\Auth\PdoStreamExportStore;
 use SharedPlatform\Auth\ExportArchive;
 use SharedPlatform\Auth\PdoExportArchiveStore;
 use SharedPlatform\Auth\RetentionRunner;
@@ -163,7 +168,25 @@ mysqlQueueCheck($archive->download($otherOwner,$ar1['archiveId'],'worker')===nul
 $s=$pdo->prepare('SELECT envelope FROM shared_export_archives WHERE application_id=? AND archive_id=?');$s->execute([$ca,$ar1['archiveId']]);mysqlQueueCheck(!str_contains($s->fetchColumn(),'Synthetic export secret'));
 $pdo->prepare('UPDATE shared_export_archives SET created_at=1,expires_at=61 WHERE application_id=? AND archive_id=?')->execute([$ca,$ar1['archiveId']]);
 mysqlQueueCheck($archive->download($owner,$ar1['archiveId'],'worker')===null&&$archive->prune('worker',1)===1);
+$s=$pdo->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?');$s->execute(['shared_stream_exports']);
+if(!(int)$s->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/012_stream_exports.sql'));
+$streamStore=new PdoStreamExportStore($pdo);
+$stream=new StreamExport($ca,$streamStore,$keyProvider,static fn($c)=>$c['context']==='worker',[
+    'app'=>static function($c):Generator{yield ['name'=>'large.bin','bytes'=>str_repeat('A',2*1048576)];},
+    'media'=>StreamExport::ownedMedia($streamStore,static function($actor,$objectId)use($owner,$ids){
+        mysqlQueueCheck($actor===$owner&&in_array($objectId,$ids,true));return ['objectId'=>$objectId,'mimeType'=>'image/png','bytes'=>'x'];
+    })
+]);
+$large=$stream->create($owner,'worker');mysqlQueueCheck($large['chunkCount']===3);
+$streamDownload=$stream->download($owner,$large['archiveId'],'worker');$streamBytes=0;
+foreach($streamDownload['body'] as $part)$streamBytes+=strlen($part);
+mysqlQueueCheck($streamBytes===$large['sizeBytes']&&$stream->download($otherOwner,$large['archiveId'],'worker')===null);
+$abandoned=str_repeat('f',64);$streamStore->begin(['applicationId'=>$ca,'subjectId'=>$owner,'archiveId'=>$abandoned,'ttlSeconds'=>60]);
+mysqlQueueCheck($stream->download($owner,$abandoned,'worker')===null);
+$pdo->prepare('UPDATE shared_stream_exports SET created_at=1,expires_at=61 WHERE application_id=? AND archive_id=?')->execute([$ca,$abandoned]);
+mysqlQueueCheck($stream->prune('worker',1)===1);
 $req=$lifecycle->beginDeletion($owner,'worker');
+mysqlQueueCheck($stream->download($owner,$large['archiveId'],'worker')===null);
 mysqlQueueCheck($archive->download($owner,$ar2['archiveId'],'worker')===null);
 $blocked=false;try{$archive->create($owner,'worker');}catch(RuntimeException $e){$blocked=str_contains($e->getMessage(),'account unavailable');}mysqlQueueCheck($blocked);$input=['subjectId'=>$owner,'requestId'=>$req['requestId'],'context'=>'worker','limit'=>1];
 mysqlQueueCheck($cleanup->runBatch($input)['reason']==='policy_or_barrier_pending');
@@ -183,6 +206,7 @@ mysqlQueueCheck($prefFor($ca)->get($otherOwner)['channel:email']&&$prefFor($cb)-
 mysqlQueueCheck(count($objects->bytes)===2&&isset($objects->bytes[$ca.':'.$otherId],$objects->bytes[$cb.':'.$ids[0]]));
 mysqlQueueCheck($lifecycle->finalizeDeletion($owner,$req['requestId'],'worker')['erased']);
 $s=$pdo->prepare('SELECT COUNT(*) FROM shared_export_archives WHERE application_id=? AND archive_id=?');$s->execute([$ca,$ar2['archiveId']]);mysqlQueueCheck((int)$s->fetchColumn()===0);
+$s=$pdo->prepare('SELECT COUNT(*) FROM shared_stream_export_chunks WHERE application_id=? AND archive_id=?');$s->execute([$ca,$large['archiveId']]);mysqlQueueCheck((int)$s->fetchColumn()===0);
 $terminal=$enq($oq,'old-terminal',$owner);
 $pdo->prepare("UPDATE shared_notification_jobs SET status='sent',sent_at_ms=1,updated_at_ms=1 WHERE application_id=? AND job_id=?")->execute([$cb,$terminal['jobId']]);
 $pdo->prepare("UPDATE shared_notification_jobs SET updated_at_ms=1 WHERE application_id=? AND status='queued'")->execute([$cb]);

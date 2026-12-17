@@ -31,7 +31,9 @@
     "./retention": "./retention.js",
     "./postgres-retention-store": "./postgres-retention-store.js",
     "./export-archive": "./export-archive.js",
-    "./postgres-export-store": "./postgres-export-store.js"
+    "./postgres-export-store": "./postgres-export-store.js",
+    "./stream-export": "./stream-export.js",
+    "./postgres-stream-export-store": "./postgres-stream-export-store.js"
   },
   "engines": {
     "node": ">=22"

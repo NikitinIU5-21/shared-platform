@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
+import {createStreamExport,createStreamingMediaProvider} from '../packages/auth-core/stream-export.js';
+import {createPostgresStreamExportStore} from '../packages/auth-core/postgres-stream-export-store.js';
 import {createExportArchive,createOwnedMediaExport,jsonExportEntry} from '../packages/auth-core/export-archive.js';
 import {createPostgresExportStore} from '../packages/auth-core/postgres-export-store.js';
 import {createKeyProvider} from '../packages/security-core/key-provider.js';
@@ -136,7 +138,22 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     assert.ok(!JSON.stringify(storedArchive).includes('Synthetic export secret'));
     await pool.query('UPDATE shared_export_archives SET created_at=1,expires_at=61 WHERE application_id=$1 AND archive_id=$2',[ca,ar1.archiveId]);
     assert.equal(await archive.download({...arInput,archiveId:ar1.archiveId}),null);assert.equal(await archive.prune({context:'worker',limit:1}),1);
+    if(!(await pool.query("SELECT to_regclass('public.shared_stream_exports') AS t")).rows[0].t)
+      await pool.query(await readFile(new URL('../database/postgresql/012_stream_exports.sql',import.meta.url),'utf8'));
+    const streamStore=createPostgresStreamExportStore(pool);
+    const stream=createStreamExport({applicationId:ca,store:streamStore,keyProvider,authorize:c=>c.context==='worker',
+      providers:{app:async function*(){yield {name:'large.bin',bytes:Buffer.alloc(2*1048576,65)};},media:createStreamingMediaProvider({store:streamStore,mediaService:{get:async({actorId,objectId})=>{assert.equal(actorId,owner);assert.ok(ids.includes(objectId));return {objectId,mimeType:'image/png',bytes:Buffer.from('x')};}}})}});
+    const large=await stream.create(arInput);assert.equal(large.chunkCount,3);
+    const streamDownload=await stream.download({...arInput,archiveId:large.archiveId});let streamBytes=0;
+    for await(const part of streamDownload.body)streamBytes+=part.length;
+    assert.equal(streamBytes,large.sizeBytes);
+    assert.equal(await stream.download({...arInput,subjectId:otherOwner,archiveId:large.archiveId}),null);
+    const abandoned='f'.repeat(64);await streamStore.begin({applicationId:ca,subjectId:owner,archiveId:abandoned,ttlSeconds:60});
+    assert.equal(await stream.download({...arInput,archiveId:abandoned}),null);
+    await pool.query('UPDATE shared_stream_exports SET created_at=1,expires_at=61 WHERE application_id=$1 AND archive_id=$2',[ca,abandoned]);
+    assert.equal(await stream.prune({context:'worker',limit:1}),1);
     const req=await lifecycle.beginDeletion({subjectId:owner,context:'worker'});
+    assert.equal(await stream.download({...arInput,archiveId:large.archiveId}),null);
     assert.equal(await archive.download({...arInput,archiveId:ar2.archiveId}),null);
     await assert.rejects(archive.create(arInput),/account unavailable/);
     const input={subjectId:owner,requestId:req.requestId,context:'worker',limit:1};
@@ -157,6 +174,7 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     assert.deepEqual([...bytes].sort(),[ca+':'+otherId,cb+':'+ids[0]].sort());
     assert.equal((await lifecycle.finalizeDeletion(input)).erased,true);
     assert.equal((await pool.query('SELECT 1 FROM shared_export_archives WHERE application_id=$1 AND archive_id=$2',[ca,ar2.archiveId])).rowCount,0);
+    assert.equal((await pool.query('SELECT 1 FROM shared_stream_export_chunks WHERE application_id=$1 AND archive_id=$2',[ca,large.archiveId])).rowCount,0);
     const terminal=await enq(oq,'old-terminal',owner);
     await pool.query("UPDATE shared_notification_jobs SET status='sent',sent_at_ms=1,updated_at_ms=1 WHERE application_id=$1 AND job_id=$2",[cb,terminal.jobId]);
     await pool.query("UPDATE shared_notification_jobs SET updated_at_ms=1 WHERE application_id=$1 AND status='queued'",[cb]);
