@@ -67,71 +67,9 @@ export function createPostgresBackupCatalog({pool,manifestCodec,authorize}={}){
         params.push(after);
         conditions.push('(a.created_at,a.backup_id)<(SELECT created_at,backup_id FROM shared_backup_catalog WHERE application_id=$1 AND environment=$2 AND backup_id=$3)');
       }
-      if(state!==null){params.push(state);conditions.push('a.state={const c=await gate(v,'backup_catalog_reserve'),all=targets(v.targets);
-      const r=await pool.query("INSERT INTO shared_backup_catalog(application_id,environment,backup_id,state,targets) VALUES($1,$2,$3,'reserved',$4) ON CONFLICT DO NOTHING",[...args(c),JSON.stringify(all)]);return r.rowCount===1;},
-    async pinManifest(v){
-      const c=await gate(v,'backup_catalog_pin'),old=await row(c);
-      if(!old||old.state!=='reserved')return false;
-      if(!Buffer.isBuffer(v.bytes)||v.bytes.length>MAX_BACKUP_CHUNK_BYTES)invalid();
-      const p=readPin({...v,bytes:v.bytes.toString('base64')},c,targets(JSON.parse(old.targets)),manifestCodec);
-      await gate(v,'backup_catalog_pin');
-      const pin=JSON.stringify({reference:p.reference,eligibleTargets:p.eligibleTargets,bytes:p.bytes.toString('base64')});
-      return (await pool.query("UPDATE shared_backup_catalog SET state='pinned',pin=$4,updated_at=CURRENT_TIMESTAMP WHERE "+where+" AND state='reserved'",[...args(c),pin])).rowCount===1;
-    },
-    async recordResult(v){
-      const c=await gate(v,'backup_catalog_record'),old=await row(c);
-      if(!old||old.state!=='pinned')return false;
-      const all=targets(JSON.parse(old.targets)),p=readPin(JSON.parse(old.pin),c,all,manifestCodec),r=result(v.result,p,all);
-      await gate(v,'backup_catalog_record');
-      return (await pool.query("UPDATE shared_backup_catalog SET state='recorded',result=$4,updated_at=CURRENT_TIMESTAMP WHERE "+where+" AND state='pinned'",[...args(c),JSON.stringify(r)])).rowCount===1;
-    },
-    async read(v){
-      const c=await gate(v,'backup_catalog_read'),old=await row(c);
-      if(!old)return null;
-      const all=targets(JSON.parse(old.targets));
-      if(old.state==='reserved'){await gate(v,'backup_catalog_read');return {state:'reserved',targets:all,pin:null,result:null};}
-      if(!['pinned','recorded'].includes(old.state))invalid();
-      const p=readPin(JSON.parse(old.pin),c,all,manifestCodec);
-      const r=old.state==='recorded'?result(JSON.parse(old.result),p,all):null;
-      await gate(v,'backup_catalog_read');
-      return {state:old.state,targets:all,pin:p,result:r};
-    }
-  });
-}
-+params.length);}
+      if(state!==null){params.push(state);conditions.push('a.state=$'+params.length);}
       params.push(limit+1);
-      const sql='SELECT a.backup_id,a.state,CASE WHEN octet_length(a.targets)<=4096 THEN a.targets END AS targets,CASE WHEN octet_length(a.result)<=16384 THEN a.result END AS result,floor(extract(epoch from a.created_at)*1000)::text AS created_ms,floor(extract(epoch from a.updated_at)*1000)::text AS updated_ms FROM shared_backup_catalog a WHERE '+conditions.join(' AND ')+' ORDER BY a.created_at DESC,a.backup_id DESC LIMIT {const c=await gate(v,'backup_catalog_reserve'),all=targets(v.targets);
-      const r=await pool.query("INSERT INTO shared_backup_catalog(application_id,environment,backup_id,state,targets) VALUES($1,$2,$3,'reserved',$4) ON CONFLICT DO NOTHING",[...args(c),JSON.stringify(all)]);return r.rowCount===1;},
-    async pinManifest(v){
-      const c=await gate(v,'backup_catalog_pin'),old=await row(c);
-      if(!old||old.state!=='reserved')return false;
-      if(!Buffer.isBuffer(v.bytes)||v.bytes.length>MAX_BACKUP_CHUNK_BYTES)invalid();
-      const p=readPin({...v,bytes:v.bytes.toString('base64')},c,targets(JSON.parse(old.targets)),manifestCodec);
-      await gate(v,'backup_catalog_pin');
-      const pin=JSON.stringify({reference:p.reference,eligibleTargets:p.eligibleTargets,bytes:p.bytes.toString('base64')});
-      return (await pool.query("UPDATE shared_backup_catalog SET state='pinned',pin=$4,updated_at=CURRENT_TIMESTAMP WHERE "+where+" AND state='reserved'",[...args(c),pin])).rowCount===1;
-    },
-    async recordResult(v){
-      const c=await gate(v,'backup_catalog_record'),old=await row(c);
-      if(!old||old.state!=='pinned')return false;
-      const all=targets(JSON.parse(old.targets)),p=readPin(JSON.parse(old.pin),c,all,manifestCodec),r=result(v.result,p,all);
-      await gate(v,'backup_catalog_record');
-      return (await pool.query("UPDATE shared_backup_catalog SET state='recorded',result=$4,updated_at=CURRENT_TIMESTAMP WHERE "+where+" AND state='pinned'",[...args(c),JSON.stringify(r)])).rowCount===1;
-    },
-    async read(v){
-      const c=await gate(v,'backup_catalog_read'),old=await row(c);
-      if(!old)return null;
-      const all=targets(JSON.parse(old.targets));
-      if(old.state==='reserved'){await gate(v,'backup_catalog_read');return {state:'reserved',targets:all,pin:null,result:null};}
-      if(!['pinned','recorded'].includes(old.state))invalid();
-      const p=readPin(JSON.parse(old.pin),c,all,manifestCodec);
-      const r=old.state==='recorded'?result(JSON.parse(old.result),p,all):null;
-      await gate(v,'backup_catalog_read');
-      return {state:old.state,targets:all,pin:p,result:r};
-    }
-  });
-}
-+params.length;
+      const sql='SELECT a.backup_id,a.state,CASE WHEN octet_length(a.targets)<=4096 THEN a.targets END AS targets,CASE WHEN octet_length(a.result)<=16384 THEN a.result END AS result,floor(extract(epoch from a.created_at)*1000)::text AS created_ms,floor(extract(epoch from a.updated_at)*1000)::text AS updated_ms FROM shared_backup_catalog a WHERE '+conditions.join(' AND ')+' ORDER BY a.created_at DESC,a.backup_id DESC LIMIT $'+params.length;
       const rows=(await pool.query(sql,params)).rows,more=rows.length>limit;
       const items=rows.slice(0,limit).map(listRow);
       await check();
