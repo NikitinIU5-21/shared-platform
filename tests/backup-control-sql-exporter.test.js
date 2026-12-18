@@ -141,3 +141,11 @@ test('exporter output opens with the real authenticated snapshot codec',async()=
  assert.equal(opened.catalog[0].backupId,backupId);
  assert.equal(opened.restoreVerified,false);
 });
+
+
+test('accepts schema version 41 with append-only recovery drill history',async()=>{
+ const f=fixture({overrides:{schemaRegistry:{readVersion:async()=>41}}});
+ const result=await f.exporter.export(f.input);
+ assert.equal(result.digest,sealedDigest);
+ assert.equal(f.calls[0].schemaVersion,41);
+});
