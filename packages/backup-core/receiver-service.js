@@ -4,7 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {createFilesystemBackupStorage} from './filesystem-store.js';
 import {startBackupReceiver} from './receiver.js';
 
-const printable=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^\\x21-\\x7e]/.test(v);
+const printable=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^\x21-\x7e]/.test(v);
 const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 
 export function loadReceiverServiceConfig(configPath){
@@ -44,7 +44,7 @@ async function main(){
   if(process.argv.length>3)throw Error('Usage: receiver-service.js [absolute-config-path]');
   const server=await startConfiguredBackupReceiver(configPath);
   const address=server.address();
-  process.stdout.write(`backup receiver listening on 127.0.0.1:${address.port}\\n`);
+  process.stdout.write(`backup receiver listening on 127.0.0.1:${address.port}\n`);
   let stopping=false;
   const stop=()=>{
     if(stopping)return;
@@ -58,5 +58,5 @@ async function main(){
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
-  main().catch(()=>{process.stderr.write('backup receiver startup failed; check protected service configuration and journal\\n');process.exitCode=1;});
+  main().catch(()=>{process.stderr.write('backup receiver startup failed; check protected service configuration and journal\n');process.exitCode=1;});
 }
