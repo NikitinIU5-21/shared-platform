@@ -35,3 +35,5 @@ A staged result has restoreVerified=false. Configure clean, disposable target da
 CI extends the existing real-engine restore test: one scheduled capture includes both engine dumps plus photo and configuration streams, delivers to two local targets, seals a recovery passport, simulates primary failure, stages from the mirror, restores into separate disposable databases and directories, and checks content. It also checks lock exclusion and retired-passport rejection. Unit tests cover corruption, missing chunks, invalid passports, wrong scope, stream mismatch, byte budgets and partial-output cleanup.
 
 See the [recovery runbook and durable drill evidence](backup-recovery-runbook.md) for recording current application acceptance and connecting it to retention.
+
+Use the [independent recovery catalog](backup-independent-catalog.md) to discover and authenticate passport candidates from local or S3 replicas without the original control database. This does not substitute for the retirement eligibility guard.
