@@ -169,3 +169,36 @@ test('AWS SDK passport namespace, conditional publication and recovery discovery
     assert.equal(recovered.restoreVerified,false);assert.equal(recovered.eligibility,'unknown');
   }finally{client.destroy();server.close();}
 });
+
+import {createS3RetirementStore} from '../packages/backup-core/s3-retirement-store.js';
+import {createBackupRetirementWitness} from '../packages/backup-core/retirement-witness.js';
+test('AWS SDK permanent retirement markers and strict missing-key handling', async()=>{
+  const objects=new Map();let ambiguous=false;
+  const server=createServer(async(req,res)=>{
+    const key=req.url.split('?')[0];
+    if(req.method==='PUT'){
+      const parts=[];for await(const chunk of req)parts.push(chunk);
+      if(req.headers['if-none-match']!=='*')return res.writeHead(400).end();
+      if(objects.has(key))return res.writeHead(412).end('<Error><Code>PreconditionFailed</Code></Error>');
+      objects.set(key,Buffer.concat(parts));return res.writeHead(200).end();
+    }
+    const body=objects.get(key);
+    if(!body)return res.writeHead(404).end('<Error><Code>'+(ambiguous?'NotFound':'NoSuchKey')+'</Code></Error>');
+    return res.writeHead(200,{'Content-Length':body.length}).end(body);
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const client=new S3Client({endpoint:'http://127.0.0.1:'+server.address().port,forcePathStyle:true,region:'us-east-1',credentials:{accessKeyId:'fixture',secretAccessKey:'fixture'},maxAttempts:1,requestChecksumCalculation:'WHEN_REQUIRED'});
+  try{
+    const stores={one:createS3RetirementStore({client,PutObjectCommand,GetObjectCommand,bucket:'replica-one',authorize:()=>true}),two:createS3RetirementStore({client,PutObjectCommand,GetObjectCommand,bucket:'replica-two',authorize:()=>true})};
+    const witness=createBackupRetirementWitness({stores,key:Buffer.alloc(32,7),authorize:()=>true});
+    const v={...scope,manifestId:'c'.repeat(64)};
+    assert.equal((await witness.inspect(v)).status,'absent');
+    ambiguous=true;assert.equal((await witness.inspect(v)).status,'unknown');ambiguous=false;
+    assert.equal((await witness.record(v)).allVerified,true);
+    assert.equal((await witness.record(v)).allVerified,true);
+    assert.equal(objects.size,2);
+    assert.equal((await witness.record({...v,manifestId:'d'.repeat(64)})).allVerified,false);
+    assert.equal((await witness.inspect(v)).status,'marked');
+    assert.equal((await witness.inspect({...v,environment:'other'})).status,'absent');
+  }finally{client.destroy();server.close();}
+});
