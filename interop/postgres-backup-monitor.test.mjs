@@ -49,10 +49,10 @@ test('monitor persists transitions and recovers after notification commit withou
     await sql("UPDATE shared_backup_capture_schedules SET lease_token=repeat('d',64),lease_until=now()+interval '1 minute',attempts=4"+where);
     assert.deepEqual((await observe()).issues,['capture_retries']);
     await sql("UPDATE shared_backup_capture_schedules SET next_run_at=now(),attempts=0,active_backup_id=NULL,lease_token=NULL,lease_until=NULL"+where);
-    await sql("INSERT INTO shared_backup_catalog(application_id,environment,backup_id,state,targets,updated_at) VALUES($1,$2,repeat('e',64),'reserved','[]',now()-interval '3 hours')");
+    await sql("INSERT INTO shared_backup_catalog(application_id,environment,backup_id,state,targets,pin,result,updated_at) VALUES($1,$2,repeat('e',64),'recorded','[\"disk\"]',jsonb_build_object('reference',jsonb_build_object('objectId',repeat('c',64),'size',35,'keyId','k'),'eligibleTargets',jsonb_build_array('disk'))::text,jsonb_build_object('reference',jsonb_build_object('objectId',repeat('c',64)),'chunkCount',0,'totalBytes',0,'results',jsonb_build_array(jsonb_build_object('target','disk','status','verified')),'completeTargets',jsonb_build_array('disk'),'allVerified',true)::text,now()-interval '3 hours')");
     await sql("INSERT INTO shared_backup_delivery_jobs(application_id,environment,backup_id,manifest_id,attempts) VALUES($1,$2,repeat('e',64),repeat('c',64),100)");
     await sql("INSERT INTO shared_backup_retry_spool(application_id,environment,backup_id,job_id,target,stream_id,chunk_index,object_id,key_id,size,ciphertext,attempts) VALUES($1,$2,repeat('e',64),repeat('f',64),'disk',repeat('a',64),0,repeat('b',64),'k',35,decode(repeat('00',35),'hex'),3)");
-    await sql("INSERT INTO shared_backup_retention(application_id,environment,backup_id,manifest_id,targets,started_at) VALUES($1,$2,repeat('e',64),repeat('c',64),'[]',now()-interval '2 hours')");
+    await sql("INSERT INTO shared_backup_retention(application_id,environment,backup_id,manifest_id,targets,started_at) VALUES($1,$2,repeat('e',64),repeat('c',64),'[\"disk\"]',now()-interval '2 hours')");
     assert.deepEqual((await observe()).issues,['delivery_late','chunk_retries','retention_late']);
     assert.equal((await observe()).changed,false);
     await sql("UPDATE shared_backup_catalog SET updated_at=now()"+where);
