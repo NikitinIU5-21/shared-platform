@@ -39,7 +39,7 @@ test('requires a matching immutable audit event for every hold transition',async
 test('rejects contradictory, duplicate or out-of-order hold audit transitions',async()=>{
  const release={eventId:h(14),eventType:'hold-released',occurredAt:1766001000000,actorRef:h(10),subjectId:h(8)};
  await assert.rejects(()=>setup({audit:[...snapshot.audit,release]}).plan(input),/conflicts with a release/);
- await assert.rejects(()=>setup({audit:[...snapshot.audit,{...release,eventId:h(15)}]}).plan(input),/duplicate immutable release/);
+ await assert.rejects(()=>setup({audit:[...snapshot.audit,release,{...release,eventId:h(15)}]}).plan(input),/duplicate immutable release/);
  const earlier={...release,occurredAt:1765999999999};
  await assert.rejects(()=>setup({holds:[{...snapshot.holds[0],active:false}],audit:[...snapshot.audit,earlier]}).plan(input),/valid immutable release/);
 });
