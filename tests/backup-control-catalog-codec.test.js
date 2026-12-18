@@ -48,7 +48,7 @@ test('rejects broken relationships, duplicate IDs, unsafe metadata and malformed
  assert.throws(()=>codec.seal({...f,deliveryJobs:[{...f.deliveryJobs[0],manifestId:'9'.repeat(64)}]}),/snapshot/);
  assert.throws(()=>codec.seal({...f,schedule:{...f.schedule,profileId:'not-a-hash'}}),/snapshot/);
  assert.throws(()=>codec.seal({...f,previousDigest:'not-a-hash'}),/snapshot/);
- assert.throws(()=>codec.seal({...f,holds:[{...f.holds[0],reasonCode:'bad\\nreason'}]}),/snapshot/);
+ assert.throws(()=>codec.seal({...f,holds:[{...f.holds[0],reasonCode:'bad\nreason'}]}),/snapshot/);
 });
 test('rejects ciphertext tampering and scope, snapshot or generation substitution',()=>{
  const sealed=codec.seal(fixture());
