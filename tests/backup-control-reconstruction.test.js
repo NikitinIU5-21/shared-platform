@@ -12,8 +12,8 @@ const snapshot={
  deliveryJobs:[{backupId:h(2)}],passportJobs:[{backupId:h(2)}],schedule:{revision:1,profileId:h(6),enabled:true,intervalSeconds:3600,nextRunAt:1766100000000},
  retention:[{backupId:h(2),startedAt:1766100000000,finishedAt:null}],
  drills:[{backupId:h(2),drillId:h(7),state:'passed'}],
- holds:[{backupId:h(2),holdId:h(8),reasonCode:'legal-hold',createdAt:1766000000000,active:true}],
- audit:[{eventId:h(9),eventType:'hold-created',occurredAt:1766000000000,actorRef:h(10),subjectId:h(8)}]
+ holds:[{backupId:h(2),holdId:h(8),reasonCode:'legal-hold',createdAt:1766000000000,active:true},{backupId:h(4),holdId:h(12),reasonCode:'legal-hold',createdAt:1766000000000,active:true}],
+ audit:[{eventId:h(9),eventType:'hold-created',occurredAt:1766000000000,actorRef:h(10),subjectId:h(8)},{eventId:h(13),eventType:'hold-created',occurredAt:1766000000000,actorRef:h(10),subjectId:h(12)}]
 };
 function setup(patch={}){
  const opened={...snapshot,...patch};
