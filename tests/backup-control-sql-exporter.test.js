@@ -39,6 +39,7 @@ function fixture({deliveryState='leased',catalogState='recorded',overrides={},mu
     authorize:async()=>true,
     withMaintenanceBarrier:async(_scope,run)=>run({assertHeld:async()=>true}),
     schemaRegistry:{readVersion:async()=>38},
+    targetRegistry:{readSnapshot:async()=>({revision:'test-v1',targets:['local','offsite']})},
     holdsReader:async()=>[],
     auditReader:async()=>[],
     maxRows:100, ...overrides
@@ -72,6 +73,7 @@ test('rejects unsupported schema before sealing',async()=>{
     authorize:async()=>true,
     withMaintenanceBarrier:async(_scope,run)=>run({assertHeld:async()=>true}),
     schemaRegistry:{readVersion:async()=>37},
+    targetRegistry:{readSnapshot:async()=>({revision:'test-v1',targets:['local','offsite']})},
     holdsReader:async()=>[],auditReader:async()=>[]
   });
   await assert.rejects(()=>f.exporter.export(f.input),/Unsupported.*schema/);
@@ -83,11 +85,28 @@ test('rejects row-limit saturation rather than emitting a truncated snapshot',as
     codec:{seal(){throw Error('must not seal');}},
     authorize:async()=>true,
     withMaintenanceBarrier:async(_scope,run)=>run({assertHeld:async()=>true}),
-    schemaRegistry:{readVersion:async()=>38},holdsReader:async()=>[],auditReader:async()=>[],maxRows:1
+    schemaRegistry:{readVersion:async()=>38},targetRegistry:{readSnapshot:async()=>({revision:'test-v1',targets:['local','offsite']})},holdsReader:async()=>[],auditReader:async()=>[],maxRows:1
   });
   await assert.rejects(()=>f.exporter.export(f.input),/row limit reached/);
 });
-test('requires complete supplemental hold and audit readers',()=>{
+test('rejects targets absent from the trusted registry and registry changes during capture',async()=>{
+ const denied=fixture({overrides:{targetRegistry:{readSnapshot:async()=>({revision:'v1',targets:['local']})}}});
+ await assert.rejects(()=>denied.exporter.export(denied.input),/Untrusted catalog target/);
+ assert.equal(denied.calls.length,0);
+ let reads=0;
+ const changed=fixture({overrides:{targetRegistry:{readSnapshot:async()=>({revision:++reads===1?'v1':'v2',targets:['local','offsite']})}}});
+ await assert.rejects(()=>changed.exporter.export(changed.input),/registry changed/);
+ assert.equal(changed.calls.length,0);
+});
+test('rejects SQL result payloads above the shared byte budget',async()=>{
+ const f=fixture({overrides:{
+  maxSqlBytes:1024,
+  auditReader:async()=>[{application_id:'sportdiary',environment:'test',event_id:'2'.repeat(64),event_type:'hold-created',occurred_at:now,actor_ref:null,oversized:'x'.repeat(2048)}]
+ }});
+ await assert.rejects(()=>f.exporter.export(f.input),/SQL byte budget exceeded/);
+ assert.equal(f.calls.length,0);
+});
+test('requires complete supplemental hold, audit and target registry readers',()=>{
   assert.throws(()=>createPostgresBackupControlExporter({}),/Invalid backup control SQL snapshot/);
 });
 

@@ -63,6 +63,7 @@ test('PostgreSQL control exporter captures a complete encrypted snapshot under a
     const exporter=createPostgresBackupControlExporter({
       pool,codec,authorize:async s=>s.applicationId===scope.applicationId&&s.environment===scope.environment,
       withMaintenanceBarrier:withBarrier,schemaRegistry:{readVersion:async()=>39},
+      targetRegistry:{readSnapshot:async()=>({revision:'synthetic-v1',targets:['local','offsite']})},
       holdsReader:readPostgresPreservationHolds,auditReader:readPostgresControlAudit
     });
     const sealed=await exporter.export({...scope,...ids});

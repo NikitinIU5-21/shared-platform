@@ -17,6 +17,7 @@ createPostgresBackupControlExporter({
   authorize,
   withMaintenanceBarrier,
   schemaRegistry,
+  targetRegistry: { readSnapshot({applicationId,environment,actor}) },
   holdsReader,
   auditReader
 })
@@ -32,7 +33,7 @@ exporter.export({
 })
 ```
 
-All dependencies are injected. `pool` supplies a dedicated PostgreSQL client for a read-only, repeatable-read transaction with a stable snapshot; `withMaintenanceBarrier` supplies a trusted, scope-specific barrier that excludes conflicting control-plane mutations for the complete export; `authorize` is checked before entry, after barrier acquisition, and before returning; `schemaRegistry` pins the exact supported schema version and migration set. A callback returning a boolean without actually holding the barrier for the callback lifetime is not a valid barrier implementation.
+All dependencies are injected. `targetRegistry.readSnapshot({applicationId, environment, actor})` must return `{revision, targets}` from trusted server-side configuration, not from caller input or backup rows. The revision and sorted target roster are re-read before sealing and must remain identical. Every catalog, passport and retention target must belong to this exact registry snapshot. `maxSqlBytes` (default 16 MiB, hard maximum 64 MiB) bounds the aggregate byte size of returned SQL rows and supplemental reader rows; the row-count cap remains independent. This is a result-payload budget, not a PostgreSQL disk-I/O quota. `pool` supplies a dedicated PostgreSQL client for a read-only, repeatable-read transaction with a stable snapshot; `withMaintenanceBarrier` supplies a trusted, scope-specific barrier that excludes conflicting control-plane mutations for the complete export; `authorize` is checked before entry, after barrier acquisition, and before returning; `schemaRegistry` pins the exact supported schema version and migration set. A callback returning a boolean without actually holding the barrier for the callback lifetime is not a valid barrier implementation.
 
 ## Required capture protocol
 
@@ -76,7 +77,8 @@ Actor references must be stable, non-secret, bounded identifiers or null. Do not
 - Every row belongs to the exact application/environment scope.
 - Every referenced backup exists in the exported catalog and is not merely reserved when a child record requires a pinned/recorded parent.
 - Every child manifest ID matches its parent catalog manifest ID.
-- Target lists are bounded, unique and drawn from the trusted configured target registry.
+- Target lists are bounded, unique and drawn from a trusted configured target registry whose revision is pinned and rechecked for the duration of export.
+- Aggregate returned SQL-row bytes and supplemental reader bytes have a hard budget; exceeding it aborts the export without truncation.
 - Passport verified-target checkpoints are a subset of the pinned target roster and preserve the source ordering contract required by the passport job store.
 - Retention, holds and retirement state are captured consistently before any future reconstruction can be considered.
 - Schedule state is captured as history, but the reconstruction layer always disables schedules.
@@ -155,6 +157,7 @@ import {createPostgresControlMaintenanceBarrier,readPostgresPreservationHolds,re
 const exporter = createPostgresBackupControlExporter({
   pool, codec, authorize, schemaRegistry,
   withMaintenanceBarrier: createPostgresControlMaintenanceBarrier({pool}),
+  targetRegistry,
   holdsReader: readPostgresPreservationHolds,
   auditReader: readPostgresControlAudit
 });
@@ -166,7 +169,7 @@ const exporter = createPostgresBackupControlExporter({
 - Catalog SQL projects only manifest reference/target/result metadata rather than pulling the encrypted manifest bytes. Exact row caps are accepted; a limit-plus-one result is rejected. An overall SQL byte budget and registry-based target validation remain open.
 - Passport verification checkpoints retain original roster order and must match its prefix. Snapshot v1 is still draft; this changes canonical encoding for previously unordered passport rosters. Earlier draft snapshots may be rejected. No snapshot produced here can be resumed directly without reconstruction and fresh verification.
 - Migration 039 defines metadata sources only. It does **not** make holds enforce retention or implement append-only audit writer authorization. Do not apply it to a live database yet.
-- Synthetic unit tests cover scope leakage, exact/overflow limits, missing sources, authorization revocation, maintenance lock failure/loss, and codec validation. Disposable PostgreSQL integration applies migrations 029, 031–039, verifies encrypted export/open and proves concurrent catalog writes are fenced. The test passed in GitHub Actions run #306 on head `ebf2c5b728c60477d852d09a48cf87aafcbc371a`; all five CI jobs passed. Node/PHP codec vectors, SQL-byte budget, trusted target registry, and retention/audit enforcement remain unverified.
+- Synthetic unit tests cover scope leakage, exact/overflow limits, missing sources, authorization revocation, maintenance lock failure/loss, and codec validation. Disposable PostgreSQL integration applies migrations 029, 031–039, verifies encrypted export/open and proves concurrent catalog writes are fenced. The test passed in GitHub Actions run #306 on head `ebf2c5b728c60477d852d09a48cf87aafcbc371a`; all five CI jobs passed. Node/PHP codec vectors and retention/audit enforcement remain unverified. Target-registry validation and aggregate SQL result-byte budget are implemented in the follow-up slice; CI evidence is pending.
 
 
 ## Iteration: real PostgreSQL integration test
