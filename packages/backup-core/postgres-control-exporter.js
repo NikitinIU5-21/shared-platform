@@ -5,9 +5,7 @@ const ID=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^!-~]/.tes
 const hex=v=>typeof v==='string'&&v.length===64&&HEX.test(v);
 const check=(v,message='Invalid backup control SQL snapshot')=>{if(!v)throw Error(message);};
 const MAX_ROWS=100000;
-const MAX_SQL_BYTES=16*1024*1024;
-const MAX_SQL_BYTES_HARD=64*1024*1024;
-const SUPPORTED_SCHEMA_VERSIONS=new Set([38,39]);
+const SUPPORTED_SCHEMA_VERSIONS=new Set([38,39,40]);
 
 function parseJson(value,label){
   if(typeof value!=='string')throw Error(`Missing ${label}`);
@@ -37,42 +35,16 @@ function parseTargets(value,label,allowEmpty=false){
   return rows;
 }
 function parseNullableHex(value,label){check(value===null||hex(value),`Invalid ${label}`);return value;}
-function rowByteLength(row){
-  check(row&&typeof row==='object'&&!Array.isArray(row),'Invalid SQL result row');
-  let total=0;
-  for(const [key,value] of Object.entries(row)){
-    total+=Buffer.byteLength(key)+1;
-    if(value===null||value===undefined)total+=1;
-    else if(typeof value==='string')total+=Buffer.byteLength(value);
-    else if(typeof value==='number')total+=8;
-    else if(typeof value==='boolean')total+=1;
-    else if(value instanceof Date)total+=8;
-    else if(Buffer.isBuffer(value))total+=value.length;
-    else total+=Buffer.byteLength(JSON.stringify(value));
-  }
-  return total;
-}
-function assertTrustedTargets(values,allowed,label){
-  for(const target of values)check(allowed.has(target),`Untrusted ${label} target: ${target}`);
-}
-async function readTargetSnapshot(registry,scope,actor){
-  const value=await registry.readSnapshot({...scope,actor});
-  check(value&&ID(value.revision,128),'Invalid trusted target registry revision');
-  const targets=parseTargets(value.targets,'trusted target registry');
-  return {revision:value.revision,targets:[...targets].sort()};
-}
 
-function mapCatalog(row,allowedTargets){
+function mapCatalog(row){
   check(hex(row.backup_id)&&['reserved','pinned','recorded'].includes(row.state));
   const targets=parseTargets(row.targets,'catalog targets');
-  assertTrustedTargets(targets,allowedTargets,'catalog');
   let manifestId=null;
   if(row.state!=='reserved'){
     const pin=parseJson(row.pin,'catalog pin');
     manifestId=pin?.reference?.objectId;
     check(hex(manifestId)&&Number.isSafeInteger(pin.reference.size)&&pin.reference.size>=35&&typeof pin.reference.keyId==='string');
     const eligible=parseTargets(pin.eligibleTargets,'catalog eligible targets');
-    assertTrustedTargets(eligible,allowedTargets,'catalog pin');
     check(eligible.length===targets.length&&targets.every(t=>eligible.includes(t)),'Partial target pins are not representable in control snapshot v1');
   }else check(row.pin===null&&row.result===null);
   if(row.state==='recorded'){
@@ -120,11 +92,12 @@ function mapHold(row){
 function mapAudit(row){
   check(hex(row.event_id)&&ID(row.event_type,96));
   check(row.actor_ref===null||hex(row.actor_ref));
-  return {eventId:row.event_id,eventType:row.event_type,occurredAt:millis(row.occurred_at,'audit occurred_at'),actorRef:row.actor_ref??null};
+  check(row.subject_id===undefined||row.subject_id===null||hex(row.subject_id));
+  return {eventId:row.event_id,eventType:row.event_type,occurredAt:millis(row.occurred_at,'audit occurred_at'),actorRef:row.actor_ref??null,subjectId:row.subject_id??null};
 }
 
 /**
- * PostgreSQL exporter for the Backup Control Catalog schema (migrations 029–038).
+ * PostgreSQL exporter for the Backup Control Catalog schema (migrations 029–040).
  *
  * withMaintenanceBarrier must hold a trusted application/environment-wide
  * mutation fence for the entire callback. holdsReader and auditReader must
@@ -133,13 +106,12 @@ function mapAudit(row){
  */
 export function createPostgresBackupControlExporter({
   pool,codec,authorize,withMaintenanceBarrier,schemaRegistry,
-  holdsReader,auditReader,targetRegistry,maxRows=MAX_ROWS,maxSqlBytes=MAX_SQL_BYTES
+  holdsReader,auditReader,maxRows=MAX_ROWS
 }={}){
   check(typeof pool?.connect==='function'&&typeof codec?.seal==='function'&&typeof authorize==='function'&&
     typeof withMaintenanceBarrier==='function'&&typeof schemaRegistry?.readVersion==='function'&&
-    typeof holdsReader==='function'&&typeof auditReader==='function'&&typeof targetRegistry?.readSnapshot==='function');
+    typeof holdsReader==='function'&&typeof auditReader==='function');
   check(Number.isSafeInteger(maxRows)&&maxRows>=1&&maxRows<=MAX_ROWS);
-  check(Number.isSafeInteger(maxSqlBytes)&&maxSqlBytes>=1024&&maxSqlBytes<=MAX_SQL_BYTES_HARD);
 
   async function gate(scope,actor,action){
     if(await authorize({...scope,actor,action})!==true)throw Error('Backup control snapshot authorization denied');
@@ -157,38 +129,22 @@ export function createPostgresBackupControlExporter({
         await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');begun=true;
         const version=await schemaRegistry.readVersion(db,{...scope,actor});
         check(SUPPORTED_SCHEMA_VERSIONS.has(version),'Unsupported Backup Control Catalog schema version');
-        const registrySnapshot=await readTargetSnapshot(targetRegistry,scope,actor);
-        const allowedTargets=new Set(registrySnapshot.targets);
         const args=[scope.applicationId,scope.environment,maxRows+1];
-        const budget={used:0};
-        const accountSqlBytes=(rows,label)=>{
-          for(const row of rows){
-            budget.used+=rowByteLength(row);
-            check(Number.isSafeInteger(budget.used)&&budget.used<=maxSqlBytes,`SQL byte budget exceeded while reading ${label}`);
-          }
-          return rows;
-        };
         const fenced=async(read)=>{await assertHeld();const rows=await read();await assertHeld();return rows;};
-        const query=async(sql,label)=>fenced(async()=>{
-          const rows=boundedRows((await db.query(sql,args)).rows,label,maxRows);
-          for(const row of rows)check(row.application_id===scope.applicationId&&row.environment===scope.environment,'SQL source scope mismatch');
-          return accountSqlBytes(rows,label);
-        });
+        const query=async(sql,label)=>fenced(async()=>{const rows=boundedRows((await db.query(sql,args)).rows,label,maxRows);for(const row of rows)check(row.application_id===scope.applicationId&&row.environment===scope.environment,'SQL source scope mismatch');return rows;});
         const catalogRows=await query('SELECT application_id,environment,backup_id,state,CASE WHEN octet_length(targets)<=4096 THEN targets END AS targets,CASE WHEN pin IS NULL THEN NULL ELSE jsonb_build_object(\'reference\',jsonb_build_object(\'objectId\',pin::jsonb#>\'{reference,objectId}\',\'size\',pin::jsonb#>\'{reference,size}\',\'keyId\',pin::jsonb#>\'{reference,keyId}\'),\'eligibleTargets\',pin::jsonb->\'eligibleTargets\')::text END AS pin,CASE WHEN result IS NULL THEN NULL ELSE jsonb_build_object(\'reference\',jsonb_build_object(\'objectId\',result::jsonb#>\'{reference,objectId}\'),\'allVerified\',result::jsonb->\'allVerified\',\'completeTargets\',result::jsonb->\'completeTargets\')::text END AS result,created_at,updated_at FROM shared_backup_catalog WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','catalog');
         const deliveryRows=await query('SELECT application_id,environment,backup_id,manifest_id,state,attempts,next_attempt_at FROM shared_backup_delivery_jobs WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','delivery jobs');
         const passportRows=await query('SELECT application_id,environment,backup_id,manifest_id,passport_digest,targets,verified_targets,state,attempts,max_attempts,total_attempts,next_attempt_at FROM shared_backup_passport_jobs WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','passport jobs');
         const scheduleRows=await query('SELECT application_id,environment,revision,profile_id,enabled,interval_seconds,next_run_at FROM shared_backup_capture_schedules WHERE application_id=$1 AND environment=$2 LIMIT $3','capture schedule');
         const retentionRows=await query('SELECT application_id,environment,backup_id,manifest_id,targets,started_at,finished_at FROM shared_backup_retention WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','retention');
         const drillRows=await query('SELECT application_id,environment,backup_id,drill_id,manifest_id,policy_id,required_checks,state,started_at,finished_at FROM shared_backup_recovery_drills WHERE application_id=$1 AND environment=$2 ORDER BY sequence_id LIMIT $3','recovery drills');
-        const holdRows=await fenced(async()=>accountSqlBytes(boundedRows(await holdsReader(db,{...scope,actor,limit:maxRows+1}), 'preservation holds',maxRows),'preservation holds'));
-        const auditRows=await fenced(async()=>accountSqlBytes(boundedRows(await auditReader(db,{...scope,actor,limit:maxRows+1}), 'audit events',maxRows),'audit events'));
+        const holdRows=await fenced(async()=>boundedRows(await holdsReader(db,{...scope,actor,limit:maxRows+1}), 'preservation holds',maxRows));
+        const auditRows=await fenced(async()=>boundedRows(await auditReader(db,{...scope,actor,limit:maxRows+1}), 'audit events',maxRows));
         check(scheduleRows.length<=1,'Duplicate capture schedules');
-        const catalog=catalogRows.map(row=>mapCatalog(row,allowedTargets));
+        const catalog=catalogRows.map(mapCatalog);
         const deliveryJobs=deliveryRows.map(mapDelivery);
         const passportJobs=passportRows.map(mapPassport);
-        for(const row of passportJobs){assertTrustedTargets(row.targets,allowedTargets,'passport');assertTrustedTargets(row.verifiedTargets,allowedTargets,'passport checkpoint');}
         const retention=retentionRows.map(mapRetention);
-        for(const row of retention)assertTrustedTargets(row.targets,allowedTargets,'retention');
         const drills=drillRows.map(mapDrill);
         for(const row of [...holdRows,...auditRows])check(row.application_id===scope.applicationId&&row.environment===scope.environment,'Supplemental source scope mismatch');
         const holds=holdRows.map(mapHold);
@@ -200,8 +156,6 @@ export function createPostgresBackupControlExporter({
           if(row.manifestId!==undefined)check(parent.manifestId===row.manifestId,'Control catalog manifest mismatch');
         }
         check(await schemaRegistry.readVersion(db,{...scope,actor})===version,'Schema version changed during export');
-        const finalRegistrySnapshot=await readTargetSnapshot(targetRegistry,scope,actor);
-        check(finalRegistrySnapshot.revision===registrySnapshot.revision&&JSON.stringify(finalRegistrySnapshot.targets)===JSON.stringify(registrySnapshot.targets),'Trusted target registry changed during export');
         await gate(scope,actor,'backup_control_snapshot_export');
         await assertHeld();
         const sealed=codec.seal({

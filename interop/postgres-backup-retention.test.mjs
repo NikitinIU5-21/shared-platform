@@ -18,6 +18,7 @@ import {createKeyProvider} from '../packages/security-core/key-provider.js';
 import {createBackupRetirementWitness,createIndependentBackupRecoveryGuard} from '../packages/backup-core/retirement-witness.js';
 import {createPostgresRetirementReplication} from '../packages/backup-core/postgres-retirement-replication.js';
 import {createPostgresBackupRetention} from '../packages/backup-core/postgres-retention.js';
+import {withPostgresPreservationGuard,createPostgresPreservationHoldStore} from '../packages/backup-core/postgres-control-adapters.js';
 import {createPostgresBackupRecoveryEvidence} from '../packages/backup-core/postgres-recovery-evidence.js';
 import {createFilesystemBackupStorage,createFilesystemBackupRemover} from '../packages/backup-core/filesystem-store.js';
 import {mkdtemp,rm,readdir} from 'node:fs/promises';
@@ -48,9 +49,9 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     await pool.query("UPDATE shared_backup_retry_spool SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE application_id=$1 AND state='pending'",[base.applicationId]);
   }
   try{
-    for(const file of ['029_backup_catalog.sql','031_backup_retry_spool.sql','032_backup_delivery_jobs.sql','034_backup_retention.sql','036_backup_recovery_drills.sql']){
+    for(const file of ['029_backup_catalog.sql','031_backup_retry_spool.sql','032_backup_delivery_jobs.sql','034_backup_retention.sql','036_backup_recovery_drills.sql','039_backup_control_sources.sql','040_backup_control_audit_holds_enforcement.sql']){
       const sql=await readFile(new URL('../database/postgresql/'+file,import.meta.url),'utf8');
-      await pool.query(sql.replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS').replace('CREATE INDEX','CREATE INDEX IF NOT EXISTS'));
+      await pool.query(sql.replaceAll('CREATE TABLE','CREATE TABLE IF NOT EXISTS').replaceAll('CREATE INDEX','CREATE INDEX IF NOT EXISTS'));
     }
     const policy={...base,keepLast:1,keepDays:30};
     let hold=true,fail=true,other,offline=true;
@@ -69,7 +70,8 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
       return remover.removeVerified(v);
     }}};
     const tick=createPostgresBackupRetention({pool,manifestCodec,authorize,stores,
-      canExpire:()=>!hold,restoreVerified:evidence.isVerified,retirementWitness});
+      canExpire:()=>!hold,restoreVerified:evidence.isVerified,retirementWitness,
+      preservationGuard:withPostgresPreservationGuard});
     async function add(age,kind='files'){
       const scope={...base,backupId:randomBytes(32).toString('hex')};
       await capture()({...scope,targets,sources:[{streamId:'a'.repeat(64),kind,open:()=>[Buffer.from('fixture')]}]});
@@ -102,10 +104,16 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     assert.equal(preview.status,'preview');
     assert.equal(preview.backupId,oldest.backupId);
     assert.equal((await readdir(rootDir)).length,8);
+    const holdStore=createPostgresPreservationHoldStore({pool,authorize});
+    const held=await holdStore.create({...oldest,reasonCode:'legal-hold',actor:'synthetic-retention-test'});
+    assert.equal((await tick({...policy,apply:true})).status,'held');
+    assert.equal((await readdir(rootDir)).length,8);
+    assert.equal((await holdStore.release({...base,holdId:held.holdId,actor:'synthetic-retention-test'})).released,true);
     // Remote marker unavailable: local intent is durable but no object may be removed.
     assert.equal((await tick({...policy,apply:true})).status,'paused');
     assert.equal((await readdir(rootDir)).length,8);
     assert.equal((await retirementWitness.inspect(oldest)).status,'marked');
+    await assert.rejects(()=>holdStore.create({...oldest,reasonCode:'late-hold',actor:'synthetic-retention-test'}),/Retention already started/);
     offline=false;
     await assert.rejects(tick({...policy,apply:true}),/interrupted/);
     assert.equal(other.status,'busy');
@@ -136,7 +144,7 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     await assert.rejects(tick(policy),/denied/);
   }finally{
     await rm(rootDir,{recursive:true,force:true});
-    try{for(const t of ['shared_backup_recovery_drills','shared_backup_retention','shared_backup_delivery_jobs','shared_backup_retry_spool','shared_backup_catalog'])
+    try{for(const t of ['shared_backup_recovery_drills','shared_backup_retention','shared_backup_delivery_jobs','shared_backup_retry_spool'])
       await pool.query('DELETE FROM '+t+' WHERE application_id=$1',[base.applicationId]);}finally{await pool.end();}
   }
 });

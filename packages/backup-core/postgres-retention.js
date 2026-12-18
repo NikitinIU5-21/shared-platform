@@ -14,10 +14,11 @@ WHERE c.application_id=$1 AND c.environment=$2 AND c.state='recorded'
   AND j.state='completed' AND r.finished_at IS NULL
 ORDER BY c.created_at DESC,c.backup_id DESC LIMIT 1001`;
 
-export function createPostgresBackupRetention({pool,manifestCodec,authorize,canExpire,restoreVerified,stores,retirementWitness}={}) {
+export function createPostgresBackupRetention({pool,manifestCodec,authorize,canExpire,restoreVerified,stores,retirementWitness,preservationGuard}={}) {
   check(typeof pool?.connect==='function' && typeof manifestCodec?.open==='function');
   check([authorize,canExpire,restoreVerified].every(f=>typeof f==='function'));
   check(retirementWitness===undefined||typeof retirementWitness?.record==='function');
+  check(typeof preservationGuard==='function','A transactional preservation guard is required for retention');
   const adapters=new Map(Object.entries(stores??{}));
   return async function tick({applicationId,environment,actor,keepLast,keepDays,apply=false}={}) {
     check(id(applicationId,256) && id(environment,128) && valid(keepLast,999) && valid(keepDays,36500) && typeof apply==='boolean');
@@ -76,40 +77,44 @@ export function createPostgresBackupRetention({pool,manifestCodec,authorize,canE
         objectsPerTarget:manifest.chunkCount+1};
       await gate(info);
       if(!apply) return {...summary,status:'preview'};
-      for(const target of targets) {
-        check(typeof adapters.get(target)?.removeVerified==='function');
-        await gate({...info,target});
-      }
-      if(!await allowed()) return {...summary,status:'paused'};
-      const params=[...args,info.backupId];
-      if(!resume) await db.query('INSERT INTO shared_backup_retention(application_id,environment,backup_id,manifest_id,targets) VALUES($1,$2,$3,$4,$5)',
-        [...params,info.manifestId,JSON.stringify(targets)]);
-      // With independent recovery enabled, all fixed witness replicas must confirm
-      // the permanent retirement marker before any physical deletion (also on retry).
-      if(retirementWitness && (await retirementWitness.record({...info}))?.allVerified!==true)
-        return {...summary,status:'paused'};
-      // Remove the published manifest first. Retry missing objects idempotently after a crash.
-      const objects=[reference,...manifest.streams.flatMap(s=>s.chunks)];
-      for(const target of targets) {
-        for(const {objectId,size} of objects) {
+      return await preservationGuard(db,info,async()=>{
+        for(const target of targets) {
+          check(typeof adapters.get(target)?.removeVerified==='function');
           await gate({...info,target});
-          if(!await allowed()) return {...summary,status:'paused'};
-          const result=await adapters.get(target).removeVerified({applicationId,environment,backupId:info.backupId,objectId,size});
-          check(result==='removed'||result==='absent');
         }
-      }
-      await gate(info);
-      if(!await allowed()) return {...summary,status:'paused'};
-      const done=await db.query(`WITH finished AS (
-        UPDATE shared_backup_retention SET finished_at=clock_timestamp()
-        WHERE application_id=$1 AND environment=$2 AND backup_id=$3 AND manifest_id=$4 AND finished_at IS NULL
-        RETURNING application_id,environment,backup_id
-      ), cleaned AS (
-        DELETE FROM shared_backup_retry_spool s USING finished f
-        WHERE s.application_id=f.application_id AND s.environment=f.environment AND s.backup_id=f.backup_id AND s.state='verified'
-      ) SELECT backup_id FROM finished`,[...params,info.manifestId]);
-      check(done.rowCount===1);
-      return {...summary,status:'expired'};
+        if(!await allowed()) return {paused:true};
+        const params=[...args,info.backupId];
+        if(!resume) await db.query('INSERT INTO shared_backup_retention(application_id,environment,backup_id,manifest_id,targets) VALUES($1,$2,$3,$4,$5)',
+          [...params,info.manifestId,JSON.stringify(targets)]);
+        return {params,objects:[reference,...manifest.streams.flatMap(s=>s.chunks)]};
+      },async prepared=>{
+        if(prepared.paused)return {...summary,status:'paused'};
+        const {params,objects}=prepared;
+        // A retirement witness must be durable before physical deletion; the retention intent
+        // is already committed, so a crash resumes instead of forgetting partial deletion.
+        if(retirementWitness && (await retirementWitness.record({...info}))?.allVerified!==true)
+          return {...summary,status:'paused'};
+        for(const target of targets) {
+          for(const {objectId,size} of objects) {
+            await gate({...info,target});
+            if(!await allowed()) return {...summary,status:'paused'};
+            const result=await adapters.get(target).removeVerified({applicationId,environment,backupId:info.backupId,objectId,size});
+            check(result==='removed'||result==='absent');
+          }
+        }
+        await gate(info);
+        if(!await allowed()) return {...summary,status:'paused'};
+        const done=await db.query(`WITH finished AS (
+          UPDATE shared_backup_retention SET finished_at=clock_timestamp()
+          WHERE application_id=$1 AND environment=$2 AND backup_id=$3 AND manifest_id=$4 AND finished_at IS NULL
+          RETURNING application_id,environment,backup_id
+        ), cleaned AS (
+          DELETE FROM shared_backup_retry_spool s USING finished f
+          WHERE s.application_id=f.application_id AND s.environment=f.environment AND s.backup_id=f.backup_id AND s.state='verified'
+        ) SELECT backup_id FROM finished`,[...params,info.manifestId]);
+        check(done.rowCount===1);
+        return {...summary,status:'expired'};
+      });
     } finally {
       // Destroy the session on unlock failure to avoid leaking a session-scoped lock.
       let discard=true;

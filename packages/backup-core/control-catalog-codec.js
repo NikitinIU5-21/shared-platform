@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 
-export const BACKUP_CONTROL_FORMAT_VERSION=1;
+export const BACKUP_CONTROL_FORMAT_VERSION=2;
 export const MAX_BACKUP_CONTROL_SNAPSHOT_BYTES=8*1024*1024;
 const HEX=/^[a-f0-9]{64}$/;
 const id=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^\x21-\x7e]/.test(v);
@@ -82,10 +82,11 @@ function normalize(input){
     return {backupId:r.backupId,holdId:r.holdId,reasonCode:r.reasonCode,createdAt:r.createdAt,active:r.active};
   });
   const audit=(input.audit??[]).map(r=>{
-    fields(r,['eventId', 'eventType', 'occurredAt', 'actorRef']);
+    fields(r,['eventId', 'eventType', 'occurredAt', 'actorRef', 'subjectId']);
     check(hex(r?.eventId)&&id(r.eventType,96)&&integer(r.occurredAt,1));
     check(r.actorRef===null||hex(r.actorRef));
-    return {eventId:r.eventId,eventType:r.eventType,occurredAt:r.occurredAt,actorRef:r.actorRef??null};
+    check(r.subjectId===undefined||r.subjectId===null||hex(r.subjectId));
+    return {eventId:r.eventId,eventType:r.eventType,occurredAt:r.occurredAt,actorRef:r.actorRef??null,subjectId:r.subjectId??null};
   });
   for(const rows of [catalog,deliveryJobs,passportJobs,retention,drills,holds,audit])check(rows.length<=100000);
   unique(catalog,r=>r.backupId);unique(deliveryJobs,r=>r.backupId);unique(passportJobs,r=>r.backupId);
@@ -119,7 +120,7 @@ function wire(s){
     s.retention.map(r=>[r.backupId,r.manifestId,r.targets,r.startedAt,r.finishedAt]),
     s.drills.map(r=>[r.backupId,r.drillId,r.manifestId,r.policyId,r.requiredChecks,r.state,r.startedAt,r.finishedAt]),
     s.holds.map(r=>[r.backupId,r.holdId,r.reasonCode,r.createdAt,r.active]),
-    s.audit.map(r=>[r.eventId,r.eventType,r.occurredAt,r.actorRef])];
+    s.audit.map(r=>[r.eventId,r.eventType,r.occurredAt,r.actorRef,r.subjectId])];
 }
 function fromWire(w){
   check(Array.isArray(w)&&w.length===16);
@@ -132,13 +133,13 @@ function fromWire(w){
     retention:rows(w[12],5).map(([backupId,manifestId,targets,startedAt,finishedAt])=>({backupId,manifestId,targets,startedAt,finishedAt})),
     drills:rows(w[13],8).map(([backupId,drillId,manifestId,policyId,requiredChecks,state,startedAt,finishedAt])=>({backupId,drillId,manifestId,policyId,requiredChecks,state,startedAt,finishedAt})),
     holds:rows(w[14],5).map(([backupId,holdId,reasonCode,createdAt,active])=>({backupId,holdId,reasonCode,createdAt,active})),
-    audit:rows(w[15],4).map(([eventId,eventType,occurredAt,actorRef])=>({eventId,eventType,occurredAt,actorRef}))});
+    audit:rows(w[15],5).map(([eventId,eventType,occurredAt,actorRef,subjectId])=>({eventId,eventType,occurredAt,actorRef,subjectId}))});
 }
 // Cipher adapter must use a dedicated control-recovery key purpose and authenticate
 // the supplied scope, snapshot ID and generation as associated data.
 export function createBackupControlSnapshotCodec({cipher}={}){
   check(typeof cipher?.encrypt==='function'&&typeof cipher?.decrypt==='function');
-  function context(s){return {applicationId:s.applicationId,environment:s.environment,snapshotId:s.snapshotId,generation:s.generation,purpose:'backup-control-catalog-v1'};}
+  function context(s){return {applicationId:s.applicationId,environment:s.environment,snapshotId:s.snapshotId,generation:s.generation,purpose:'backup-control-catalog-v2'};}
   return Object.freeze({
     seal(input={}){
       const snapshot=normalize(input),plain=Buffer.from(JSON.stringify(wire(snapshot)));
@@ -153,7 +154,7 @@ export function createBackupControlSnapshotCodec({cipher}={}){
       check(Buffer.isBuffer(input.bytes)&&input.bytes.length>=35&&input.bytes.length<=MAX_BACKUP_CONTROL_SNAPSHOT_BYTES+4096);
       check(hex(input.digest)&&digest(input.bytes)===input.digest);
       check(id(input.applicationId,256)&&id(input.environment,128)&&hex(input.snapshotId)&&integer(input.generation,1));
-      const plain=cipher.decrypt({applicationId:input.applicationId,environment:input.environment,snapshotId:input.snapshotId,generation:input.generation,purpose:'backup-control-catalog-v1',bytes:input.bytes});
+      const plain=cipher.decrypt({applicationId:input.applicationId,environment:input.environment,snapshotId:input.snapshotId,generation:input.generation,purpose:'backup-control-catalog-v2',bytes:input.bytes});
       try{
         check(Buffer.isBuffer(plain)&&plain.length<=MAX_BACKUP_CONTROL_SNAPSHOT_BYTES);
         let parsed;try{parsed=JSON.parse(plain.toString('utf8'));}catch{check(false);}

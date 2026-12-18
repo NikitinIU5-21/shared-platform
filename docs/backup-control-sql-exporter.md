@@ -43,7 +43,7 @@ All dependencies are injected. `targetRegistry.readSnapshot({applicationId, envi
 4. Open a read-only repeatable-read transaction and pin the supported schema/migration version.
 5. Read every required table using deterministic ordering and bounded page/row limits. Do not use an unbounded `SELECT *`.
 6. Validate row counts, field types, identifiers, timestamps, enum states, target rosters, foreign keys, manifest identity and cross-table invariants.
-7. Convert operational rows to the codec's canonical v1 input. Active leases are represented as pending; lease tokens, owners and transient worker state are never exported.
+7. Convert operational rows to the codec's canonical v2 input. Active leases are represented as pending; lease tokens, owners and transient worker state are never exported.
 8. Verify the source schema version did not change and all required collections were completely read. A row/page limit, missing table, unknown enum, unsupported schema, broken reference, or failed consistency check aborts the whole export.
 9. Re-authorize, verify the live fence, seal the complete payload with the dedicated control-recovery cipher, verify the ciphertext digest, commit the read-only transaction, re-authorize and recheck the fence. Release the barrier before returning.
 10. Return only the sealed ciphertext, digest, size and safe snapshot metadata. Never return plaintext row data to the caller.
@@ -123,7 +123,7 @@ The migration files were inspected directly under `database/postgresql`. The ori
 | Migration | Table | Export mapping |
 |---|---|---|
 | 029 | `shared_backup_catalog` | `backup_id`, `state`, JSON `targets`, `pin.reference.objectId` as `manifestId`, timestamps |
-| 031 | `shared_backup_retry_spool` | Deliberately excluded from the canonical v1 snapshot: it contains encrypted retry payload bytes, chunk/object details and active lease tokens. Retry work is reconstructed from immutable catalog/object evidence, not replayed verbatim. |
+| 031 | `shared_backup_retry_spool` | Deliberately excluded from the canonical v2 snapshot: it contains encrypted retry payload bytes, chunk/object details and active lease tokens. Retry work is reconstructed from immutable catalog/object evidence, not replayed verbatim. |
 | 032 | `shared_backup_delivery_jobs` | `backup_id`, `manifest_id`, `state`, `attempts`, `next_attempt_at`; `leased` is normalized to `pending`; lease token/expiry omitted |
 | 033 | `shared_backup_capture_schedules` | `revision`, `profile_id`, `enabled`, `interval_seconds`, `next_run_at`; active backup and lease state omitted |
 | 034 | `shared_backup_retention` | `backup_id`, `manifest_id`, `targets`, `started_at`, `finished_at` |
@@ -133,7 +133,7 @@ The migration files were inspected directly under `database/postgresql`. The ori
 | 039 | `shared_backup_preservation_holds`, `shared_backup_control_audit` | Explicit bounded metadata-only sources; holds do not yet enforce retention, and audit writer policy is not implemented. |
 | 038 | `shared_backup_completion_checkpoints` | Deliberately excluded from snapshot payload: checkpoint cursors are transient progress, not independent evidence. Recovery re-verifies immutable objects and creates fresh checkpoints. |
 
-The PostgreSQL exporter accepts schema versions 38 (host-supplied complete supplemental readers) and 39 (built-in readers). It issues explicit, scope-filtered, ordered queries with a hard row cap; a potentially truncated result aborts. It uses a read-only repeatable-read transaction while a trusted injected maintenance barrier is held.
+The PostgreSQL exporter accepts schema versions 38 (legacy host-supplied readers), 39 (migration 039 readers), and 40 (migration 040 subject-linked audit readers). It issues explicit, scope-filtered, ordered queries with a hard row cap; a potentially truncated result aborts. It uses a read-only repeatable-read transaction while a trusted injected maintenance barrier is held.
 
 ### Deliberate schema gaps and compatibility
 
@@ -166,12 +166,26 @@ const exporter = createPostgresBackupControlExporter({
 - Built-in readers target migration 039, use explicit columns, exact scope and limit-plus-one rejection. Missing tables and mismatched scope fail closed.
 - The supplied barrier uses a **separate connection**, transaction-level `SHARE MODE NOWAIT` table locks and live checks of all lock relations via `pg_locks`. It blocks SQL writes to the listed tables across **all scopes**, not just the requested scope. The pool must support two concurrent clients on the same database/schema with a trusted fixed search path. Do not silently substitute an advisory lock that existing writers ignore.
 - The barrier is deliberately conservative; it cannot fence external storage writes, external application side effects, unknown tables, or security-definer code that bypasses these assumptions. It must not be used as evidence of full host maintenance readiness.
-- Catalog SQL projects only manifest reference/target/result metadata rather than pulling the encrypted manifest bytes. Exact row caps are accepted; a limit-plus-one result is rejected. An overall SQL byte budget and registry-based target validation remain open.
-- Passport verification checkpoints retain original roster order and must match its prefix. Snapshot v1 is still draft; this changes canonical encoding for previously unordered passport rosters. Earlier draft snapshots may be rejected. No snapshot produced here can be resumed directly without reconstruction and fresh verification.
-- Migration 039 defines metadata sources only. It does **not** make holds enforce retention or implement append-only audit writer authorization. Do not apply it to a live database yet.
-- Synthetic unit tests cover scope leakage, exact/overflow limits, missing sources, authorization revocation, maintenance lock failure/loss, and codec validation. Disposable PostgreSQL integration applies migrations 029, 031–039, verifies encrypted export/open and proves concurrent catalog writes are fenced. The test passed in GitHub Actions run #306 on head `ebf2c5b728c60477d852d09a48cf87aafcbc371a`; all five CI jobs passed. Node/PHP codec vectors and retention/audit enforcement remain unverified. Target-registry validation and aggregate SQL result-byte budget are implemented in the follow-up slice; CI evidence is pending.
+- Catalog SQL projects only manifest reference/target/result metadata rather than pulling the encrypted manifest bytes. Exact row caps are accepted; a limit-plus-one result is rejected. The exporter pins a trusted target-registry revision and enforces a 16 MiB default / 64 MiB hard aggregate returned-row byte budget.
+- Passport verification checkpoints retain original roster order and must match its prefix. Snapshot v2 is the current draft; it preserves ordered passport checkpoints and subject-linked audit references. Earlier draft v1 snapshots are not wire-compatible and must be rejected, not silently migrated. No snapshot produced here can be resumed directly without reconstruction and fresh verification.
+- Migration 039 defines metadata sources only. Migration 040 adds append-only audit triggers, subject-linked hold events, audited hold transitions, and database-side guards that serialize hold creation against retention start. The runtime store and retention guard are still experimental and must pass disposable PostgreSQL tests before any live use.
+- Synthetic unit tests cover scope leakage, exact/overflow limits, missing sources, authorization revocation, maintenance lock failure/loss, and codec validation. Disposable PostgreSQL integration applies migrations 029, 031–039, verifies encrypted export/open and proves concurrent catalog writes are fenced. The test passed in GitHub Actions run #306 on head `ebf2c5b728c60477d852d09a48cf87aafcbc371a`; all five CI jobs passed. Node/PHP codec vectors and retention/audit end-to-end qualification remain open. Target-registry validation and aggregate SQL result-byte budget passed CI run #308.
 
 
 ## Iteration: real PostgreSQL integration test
 
 `interop/postgres-backup-control-exporter.test.mjs` runs in the existing disposable PostgreSQL CI job. It applies migrations 029, 031–039 with synthetic-only rows, exports and opens a complete encrypted control snapshot, verifies the Audit and Preservation Holds readers, and proves a concurrent catalog writer is rejected while the SHARE maintenance fence is held. The test uses an ephemeral in-memory AES-GCM key and unique synthetic application scope; it does not publish ciphertext or mutate chain heads. The database-integration job passed on PR head `ebf2c5b728c60477d852d09a48cf87aafcbc371a` in GitHub Actions run #306. This qualifies the adapter against a disposable PostgreSQL database and synthetic rows only; it does not qualify production use.
+
+
+## Iteration: immutable audit and preservation-hold enforcement
+
+Migration 040 adds:
+- append-only audit enforcement (UPDATE / DELETE / TRUNCATE rejected);
+- subject-linked audit events for hold lifecycle;
+- hold insert only after a matching `hold-created` event;
+- release only as an audited `active=true → false` transition; no reactivation or deletion;
+- parent-catalog row locking shared by hold creation and retention-start triggers, closing the hold-vs-retention race.
+
+Runtime adapters expose `appendPostgresControlAudit`, `createPostgresPreservationHoldStore`, and `withPostgresPreservationGuard`. Retention requires the guard and holds the catalog parent lock through physical object deletion. The guard returns `status: held` without starting deletion when an active hold exists.
+
+The audit stores metadata only (event type, subject reference, actor reference, timestamp); no free-form reason text, secrets, or personal data. This remains an experimental PostgreSQL implementation, not a production legal-hold system.

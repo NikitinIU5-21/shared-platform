@@ -51,3 +51,7 @@ npm test
 ### Backup Control Catalog — статус разработки
 
 В [PR #122](https://github.com/NikitinIU5-21/shared-platform/pull/122) — экспериментальный PostgreSQL exporter, snapshot codec, SQL maintenance barrier и источники Audit / Preservation Holds (предлагаемая миграция 039). Проверены 20/20 targeted synthetic unit-тестов и disposable PostgreSQL integration/concurrency test; GitHub Actions run #306 прошёл полностью на Node 22/24, включая новый Exporter test. Реализованы revision-pinned trusted target registry и aggregate SQL result-byte budget; их CI-проверка ожидается. Enforcement политик удержания/аудита и Node/PHP parity остаются открытыми. Не развёртывать на production, Dell или REG.RU. См. [контракт экспортёра](docs/backup-control-sql-exporter.md) и [кодек](docs/backup-control-catalog-codec.md).
+
+
+### Backup Control Audit & Preservation Holds
+В отдельной ветке `feat/backup-control-audit-holds-enforcement` реализуется migration 040: append-only audit, audited hold lifecycle и блокировка retention при активном hold. Добавлены Node adapters и обязательный retention guard; PR #123, ожидается CI и disposable PostgreSQL qualification. Не применять на production.
