@@ -9,7 +9,7 @@ const sealedBytes=Buffer.alloc(64,7),sealedDigest=createHash('sha256').update(se
 const now=new Date('2026-12-18T12:00:00.000Z');
 function fixture({deliveryState='leased',catalogState='recorded',overrides={},mutate=()=>{}}={}){
   const pin=catalogState==='reserved'?null:{reference:{objectId:manifestId,size:64,keyId:'backup-key-1'},eligibleTargets:['local','offsite'],bytes:'c2VhbGVk'};
-  const result=catalogState==='recorded'?{reference:pin.reference,allVerified:true,completeTargets:['local','offsite']} : null;
+  const result=catalogState==='recorded'?{reference:pin.reference,chunkCount:1,totalBytes:32,results:[{target:'local',status:'verified'},{target:'offsite',status:'verified'}],allVerified:true,completeTargets:['local','offsite']} : null;
   const rows={
     'shared_backup_catalog':[{backup_id:backupId,state:catalogState,targets:'["local","offsite"]',pin:pin===null?null:JSON.stringify(pin),result:result===null?null:JSON.stringify(result),created_at:now,updated_at:now}],
     'shared_backup_delivery_jobs':[{backup_id:backupId,manifest_id:manifestId,state:deliveryState,attempts:2,next_attempt_at:now}],
