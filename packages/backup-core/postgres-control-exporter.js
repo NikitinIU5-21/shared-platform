@@ -42,13 +42,13 @@ function mapCatalog(row){
     const pin=parseJson(row.pin,'catalog pin');
     manifestId=pin?.reference?.objectId;
     check(hex(manifestId)&&Number.isSafeInteger(pin.reference.size)&&pin.reference.size>=35&&typeof pin.reference.keyId==='string');
-    parseTargets(pin.eligibleTargets,'catalog eligible targets');
-    check(pin.eligibleTargets.every(t=>targets.includes(t)));
+    const eligible=parseTargets(pin.eligibleTargets,'catalog eligible targets');
+    check(eligible.length===targets.length&&targets.every(t=>eligible.includes(t)),'Partial target pins are not representable in control snapshot v1');
   }else check(row.pin===null&&row.result===null);
   if(row.state==='recorded'){
     const result=parseJson(row.result,'catalog result');
-    check(result?.reference?.objectId===manifestId&&result.allVerified=== (result.completeTargets?.length===targets.length));
-  }else check(row.result===null);
+    check(result?.reference?.objectId===manifestId&&result.allVerified===true&&Array.isArray(result.completeTargets)&&result.completeTargets.length===targets.length&&targets.every(t=>result.completeTargets.includes(t)),'Recorded catalog result is not fully verified');
+  }else check(row.result===null,'Unexpected catalog result before recorded state');
   return {backupId:row.backup_id,state:row.state,manifestId,targets,createdAt:millis(row.created_at,'catalog created_at'),updatedAt:millis(row.updated_at,'catalog updated_at')};
 }
 function mapDelivery(row){
