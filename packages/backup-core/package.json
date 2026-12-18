@@ -22,7 +22,8 @@
     "./postgres-delivery-jobs": "./postgres-delivery-jobs.js",
     "./delivery-runner": "./delivery-runner.js",
     "./postgres-capture-schedules": "./postgres-capture-schedules.js",
-    "./capture-schedule-runner": "./capture-schedule-runner.js"
+    "./capture-schedule-runner": "./capture-schedule-runner.js",
+    "./remote-stores": "./remote-stores.js"
   },
   "engines": {
     "node": ">=22"
