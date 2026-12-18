@@ -21,6 +21,33 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm test
+  remote-backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Exercise local OpenSSH and AWS SDK transports
+        run: |
+          npm install --ignore-scripts --no-save --no-audit --no-fund ssh2@1.17.0 @aws-sdk/client-s3@3.930.0
+          if ! test -x /usr/sbin/sshd; then sudo apt-get update && sudo apt-get install -y openssh-server; fi
+          export TEST_SFTP_ROOT=$(mktemp -d /tmp/backup-XXXXXXXX)
+          export USER=$(id -un)
+          ssh-keygen -q -t ed25519 -N '' -f identity
+          ssh-keygen -q -t ed25519 -N '' -f host
+          sudo mkdir -p /run/sshd
+          sudo install -m 644 -o root identity.pub /run/sshd/backup-test.pub
+          sudo /usr/sbin/sshd -E "$RUNNER_TEMP/sshd.log" -f /dev/null -p 22222 -h "$PWD/host" \
+            -o UsePAM=yes -o ListenAddress=127.0.0.1 -o "AuthorizedKeysFile=/run/sshd/backup-test.pub" \
+            -o "AllowUsers=$USER" -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+            -o "Subsystem=sftp internal-sftp" -o ForceCommand=internal-sftp -o DisableForwarding=yes \
+            -o "PidFile=$RUNNER_TEMP/backup-sshd.pid"
+          trap 'sudo kill "$(cat "$RUNNER_TEMP/backup-sshd.pid")"' EXIT
+          node --test interop/backup-remote-stores.test.mjs || { sudo cat "$RUNNER_TEMP/sshd.log"; exit 1; }
   php-interop:
     runs-on: ubuntu-latest
     timeout-minutes: 10
