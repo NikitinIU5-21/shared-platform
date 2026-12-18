@@ -38,7 +38,7 @@ test('round-trips an authenticated, canonical control snapshot and strips live l
  assert.equal(opened.schedule.enabled,true);assert.equal(opened.drills[0].state,'passed');
  assert.equal(opened.audit[0].subjectId,'5'.repeat(64));
  assert.equal(opened.restoreVerified,false);assert.equal(opened.eligibility,'unknown');
- assert.equal(contexts[0].purpose,'backup-control-catalog-v1');
+ assert.equal(contexts[0].purpose,'backup-control-catalog-v2');
 });
 test('canonical ordering produces identical plaintext for differently ordered input rows',()=>{
  const a=fixture(),b=fixture();b.catalog.reverse();b.audit.reverse();b.catalog[0].targets.reverse();

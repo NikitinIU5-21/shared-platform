@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 
-export const BACKUP_CONTROL_FORMAT_VERSION=1;
+export const BACKUP_CONTROL_FORMAT_VERSION=2;
 export const MAX_BACKUP_CONTROL_SNAPSHOT_BYTES=8*1024*1024;
 const HEX=/^[a-f0-9]{64}$/;
 const id=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^\x21-\x7e]/.test(v);
@@ -139,7 +139,7 @@ function fromWire(w){
 // the supplied scope, snapshot ID and generation as associated data.
 export function createBackupControlSnapshotCodec({cipher}={}){
   check(typeof cipher?.encrypt==='function'&&typeof cipher?.decrypt==='function');
-  function context(s){return {applicationId:s.applicationId,environment:s.environment,snapshotId:s.snapshotId,generation:s.generation,purpose:'backup-control-catalog-v1'};}
+  function context(s){return {applicationId:s.applicationId,environment:s.environment,snapshotId:s.snapshotId,generation:s.generation,purpose:'backup-control-catalog-v2'};}
   return Object.freeze({
     seal(input={}){
       const snapshot=normalize(input),plain=Buffer.from(JSON.stringify(wire(snapshot)));
@@ -154,7 +154,7 @@ export function createBackupControlSnapshotCodec({cipher}={}){
       check(Buffer.isBuffer(input.bytes)&&input.bytes.length>=35&&input.bytes.length<=MAX_BACKUP_CONTROL_SNAPSHOT_BYTES+4096);
       check(hex(input.digest)&&digest(input.bytes)===input.digest);
       check(id(input.applicationId,256)&&id(input.environment,128)&&hex(input.snapshotId)&&integer(input.generation,1));
-      const plain=cipher.decrypt({applicationId:input.applicationId,environment:input.environment,snapshotId:input.snapshotId,generation:input.generation,purpose:'backup-control-catalog-v1',bytes:input.bytes});
+      const plain=cipher.decrypt({applicationId:input.applicationId,environment:input.environment,snapshotId:input.snapshotId,generation:input.generation,purpose:'backup-control-catalog-v2',bytes:input.bytes});
       try{
         check(Buffer.isBuffer(plain)&&plain.length<=MAX_BACKUP_CONTROL_SNAPSHOT_BYTES);
         let parsed;try{parsed=JSON.parse(plain.toString('utf8'));}catch{check(false);}
