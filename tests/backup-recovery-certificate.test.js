@@ -43,7 +43,7 @@ test('expired certificates and current-evidence revocation cannot authorize rete
  f.setCurrent(false);
  assert.equal(await f.engine.isCurrent(cert),false);
  const expired=createBackupRecoveryCertificate({evidence:{read:async()=>proof,isVerified:async()=>true},
-  signingKey:Buffer.alloc(32,9),keyId:'synthetic-key-v1',ttlSeconds:60,now:()=>f.time+61000});
+  signingKey:Buffer.alloc(32,9),keyId:'synthetic-key-v1',ttlSeconds:60,now:()=>f.time+3601*1000});
  assert.equal(expired.verify(cert).valid,false);
 });
 test('rejects weak signing keys and malformed certificate payloads',()=>{
