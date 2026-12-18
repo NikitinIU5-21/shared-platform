@@ -93,7 +93,8 @@
 - [x] PHP/PDO capture schedule store and runner, PostgreSQL/MySQL integration tests;
 - [x] [Node SFTP and S3-compatible storage adapters](backup-remote-stores.md) with scoped object keys, conditional creation and bounded verified reads.
 - [x] [Node PostgreSQL and MySQL dump sources](backup-database-dumps.md) and scheduled encrypted fixture restore tests.
-- [ ] portable receiver deployment and live backend qualification; remote passport transport and catalog replication, passport retry; files/configuration capture; capture scheduler deployment, bounded completion checkpoints, retries/dead-letter, retention and monitoring; isolated restore and real recovery drills.
+- [x] [Linux Node file, photo and selected configuration archive sources](backup-file-archives.md) with encrypted fixture extraction tests.
+- [ ] portable receiver deployment and live backend qualification; remote passport transport and catalog replication, passport retry; capture scheduler deployment, bounded completion checkpoints, retries/dead-letter, retention and monitoring; isolated restore and real recovery drills.
 - Architecture: independent per-application backup producers; arbitrary configured storage destinations, multiple targets, no hardcoded Dell or central mandatory server. Only encrypted data may leave trusted source infrastructure; destination outages must not prevent normal application operation.
 
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.

@@ -24,7 +24,8 @@
     "./postgres-capture-schedules": "./postgres-capture-schedules.js",
     "./capture-schedule-runner": "./capture-schedule-runner.js",
     "./remote-stores": "./remote-stores.js",
-    "./database-dump-source": "./database-dump-source.js"
+    "./database-dump-source": "./database-dump-source.js",
+    "./file-archive-source": "./file-archive-source.js"
   },
   "engines": {
     "node": ">=22"
