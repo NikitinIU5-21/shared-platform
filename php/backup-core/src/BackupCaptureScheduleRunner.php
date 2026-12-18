@@ -17,7 +17,7 @@ final class BackupCaptureScheduleRunner
         if($job['applicationId']!==$base['applicationId']||$job['environment']!==$base['environment']||!self::hex($job['profileId'])||!self::hex($job['backupId'])||!self::hex($job['leaseToken']))throw new \RuntimeException('Invalid claimed backup capture schedule');
         $backupId=$job['backupId'];$leaseToken=$job['leaseToken'];
         $scoped=function()use($base,&$backupId){return $base+compact('backupId');};
-        $lease=fn()=>$scoped()+compact('actor','leaseToken');
+        $lease=fn()=>$scoped()+['actor'=>$actor,'leaseToken'=>$leaseToken];
         $result=function(string $status)use(&$backupId){return compact('backupId','status')+['restoreVerified'=>false];};
         $guard=function()use($gate,$scoped,$lease):bool{$gate($scoped());return $this->schedules->active($lease());};
         $settle=function(bool $queued)use($guard,$result,$lease,$retryDelaySeconds){
