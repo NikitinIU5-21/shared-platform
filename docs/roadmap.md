@@ -95,7 +95,8 @@
 - [x] [Node PostgreSQL and MySQL dump sources](backup-database-dumps.md) and scheduled encrypted fixture restore tests.
 - [x] [Linux Node file, photo and selected configuration archive sources](backup-file-archives.md) with encrypted fixture extraction tests.
 - [x] [Node/PostgreSQL retention](backup-retention.md) with preview, recovery and hold gates, resumable POSIX removal and verified spool cleanup.
-- [ ] portable receiver deployment and live backend qualification; remote passport transport and catalog replication, passport retry; capture scheduler deployment, bounded completion checkpoints, retries/dead-letter, remote retention, recovery filtering and monitoring; isolated restore and real recovery drills.
+- [x] [Node retention adapters](backup-retention.md) for exclusive SFTP and unversioned conditional S3 targets.
+- [ ] portable receiver deployment and live backend qualification; remote passport transport and catalog replication, passport retry; capture scheduler deployment, bounded completion checkpoints, retries/dead-letter, recovery filtering and monitoring; isolated restore and real recovery drills.
 - Architecture: independent per-application backup producers; arbitrary configured storage destinations, multiple targets, no hardcoded Dell or central mandatory server. Only encrypted data may leave trusted source infrastructure; destination outages must not prevent normal application operation.
 
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
