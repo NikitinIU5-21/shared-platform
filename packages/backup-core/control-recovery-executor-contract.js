@@ -30,7 +30,7 @@ function validateApproval(approval,{planDigest,sourceDigest,targetEnvironment,no
   check(Number.isSafeInteger(approval.approvedAt)&&Number.isSafeInteger(approval.expiresAt));
   check(approval.approvedAt<=now&&approval.expiresAt>now&&approval.expiresAt>approval.approvedAt);
 }
-function operationsFor(plan){
+function deepFreeze(value){\n  if(value&&typeof value==='object'&&!Object.isFrozen(value)){for(const child of Object.values(value))deepFreeze(child);Object.freeze(value);}\n  return value;\n}\nfunction operationsFor(plan){
   const operations=[];
   operations.push({kind:'verify-source-lineage',snapshotId:plan.source.snapshotId,generation:plan.source.generation,digest:plan.source.digest});
   for(const row of plan.restore.catalog){
@@ -57,7 +57,7 @@ export function createBackupControlRecoveryExecutionContract({authorize,verifyAp
       validatePlan(plan);
       check(Number.isSafeInteger(now)&&now>0);
       check(id(target?.applicationId,256)&&target.applicationId===plan.scope.applicationId);
-      check(id(target?.environment,128)&&target.environment!==plan.scope.environment);
+      check(id(target?.environment,128)&&target.environment!==plan.scope.environment);\n      check(!['prod','production','live'].includes(target.environment.toLowerCase())&&target.production!==true,'Production recovery targets are forbidden by this contract');
       check(id(target?.databaseRef,256)&&target?.isolation==='isolated','Recovery target must be an explicitly isolated database');
       const planDigest=digest(plan);
       const binding={planDigest,sourceDigest:plan.source.digest,targetEnvironment:target.environment,now};
@@ -67,7 +67,7 @@ export function createBackupControlRecoveryExecutionContract({authorize,verifyAp
       if(await verifyApproval({approval,planDigest,sourceDigest:plan.source.digest,target,actor,now})!==true)
         throw Error('Backup control recovery approval signature is invalid');
       const operations=operationsFor(plan);
-      const request={
+      const payload={
         contractVersion:BACKUP_CONTROL_RECOVERY_EXECUTOR_CONTRACT_VERSION,
         status:'prepared',
         executionSupported:false,
@@ -94,7 +94,7 @@ export function createBackupControlRecoveryExecutionContract({authorize,verifyAp
           productionPromotionAllowed:false
         }
       };
-      return Object.freeze(request);
+      return deepFreeze({...payload,manifestDigest:digest(payload)});
     }
   });
 }
@@ -103,6 +103,10 @@ export function createBackupControlRecoveryExecutionContract({authorize,verifyAp
 export function assertBackupControlRecoveryExecutionRequest(request){
   check(request&&request.contractVersion===BACKUP_CONTROL_RECOVERY_EXECUTOR_CONTRACT_VERSION&&request.status==='prepared');
   check(request.executionSupported===false&&request.requiresSeparateExecutorImplementation===true);
+  const allowedKeys=['contractVersion','status','executionSupported','requiresSeparateExecutorImplementation','source','target','approval','planDigest','operations','quarantine','safety','manifestDigest'];
+  check(Object.keys(request).every(key=>allowedKeys.includes(key))&&allowedKeys.every(key=>Object.hasOwn(request,key)));
+  const {manifestDigest,...payload}=request;
+  check(hex(manifestDigest)&&digest(payload)===manifestDigest,'Recovery execution manifest was modified after approval');
   check(request.source?.applicationId===request.target?.applicationId&&request.source.environment!==request.target.environment);
   check(request.target?.isolation==='isolated'&&id(request.target.databaseRef,256));
   check(hex(request.planDigest)&&hex(request.source?.digest)&&hex(request.source?.snapshotId));

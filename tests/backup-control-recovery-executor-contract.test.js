@@ -76,3 +76,16 @@ test('fails closed if the execution envelope is weakened',()=>{
  destructiveOperationsAllowed:false,workersMayStart:false,freshRecoveryDrillRequired:true,productionPromotionAllowed:false}};
  assert.throws(()=>assertBackupControlRecoveryExecutionRequest(unsafe),/Invalid/);
 });
+
+test('rejects production targets and detects post-approval manifest mutation',async()=>{
+ const crypto=await import('node:crypto');
+ const canonical=value=>Array.isArray(value)?'['+value.map(canonical).join(',')+']':value&&typeof value==='object'?
+  '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}':JSON.stringify(value);
+ const planDigest=crypto.createHash('sha256').update(canonical(plan)).digest('hex');
+ const signed={...approval,planDigest};
+ const service=contract();
+ await assert.rejects(()=>service.prepare({plan,approval:signed,actor:'operator',target:{...target,environment:'production'},now:2000}),/Production recovery targets/);
+ const request=await service.prepare({plan,approval:signed,actor:'operator',target,now:2000});
+ request.operations.push({kind:'resume-delivery'});
+ assert.throws(()=>assertBackupControlRecoveryExecutionRequest(request),/modified after approval/);
+});
