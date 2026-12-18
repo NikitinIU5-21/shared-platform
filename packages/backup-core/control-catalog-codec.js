@@ -18,6 +18,7 @@ const unique=(rows,key)=>{const seen=new Set();for(const row of rows){const valu
 const sort=(rows,key)=>rows.sort((a,b)=>key(a).localeCompare(key(b)));
 function normalize(input){
   check(input&&typeof input==='object'&&!Array.isArray(input));
+  check(input.formatVersion===undefined||input.formatVersion===BACKUP_CONTROL_FORMAT_VERSION);
   check(id(input.applicationId,256)&&id(input.environment,128)&&hex(input.snapshotId));
   check(integer(input.generation,1,Number.MAX_SAFE_INTEGER));
   check(input.previousDigest===null||hex(input.previousDigest));
