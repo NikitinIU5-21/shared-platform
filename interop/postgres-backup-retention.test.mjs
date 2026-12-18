@@ -51,7 +51,7 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
   try{
     for(const file of ['029_backup_catalog.sql','031_backup_retry_spool.sql','032_backup_delivery_jobs.sql','034_backup_retention.sql','036_backup_recovery_drills.sql','039_backup_control_sources.sql','040_backup_control_audit_holds_enforcement.sql']){
       const sql=await readFile(new URL('../database/postgresql/'+file,import.meta.url),'utf8');
-      await pool.query(sql.replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS').replace('CREATE INDEX','CREATE INDEX IF NOT EXISTS'));
+      await pool.query(sql.replaceAll('CREATE TABLE','CREATE TABLE IF NOT EXISTS').replaceAll('CREATE INDEX','CREATE INDEX IF NOT EXISTS'));
     }
     const policy={...base,keepLast:1,keepDays:30};
     let hold=true,fail=true,other,offline=true;
