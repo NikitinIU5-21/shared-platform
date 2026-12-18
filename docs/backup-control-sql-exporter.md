@@ -167,3 +167,8 @@ const exporter = createPostgresBackupControlExporter({
 - Passport verification checkpoints retain original roster order and must match its prefix. Snapshot v1 is still draft; this changes canonical encoding for previously unordered passport rosters. Earlier draft snapshots may be rejected. No snapshot produced here can be resumed directly without reconstruction and fresh verification.
 - Migration 039 defines metadata sources only. It does **not** make holds enforce retention or implement append-only audit writer authorization. Do not apply it to a live database yet.
 - Synthetic unit tests cover scope leakage, exact/overflow limits, missing sources, authorization revocation, maintenance lock failure/loss, and codec validation. Live PostgreSQL, Node/PHP vectors, migrations and full repository CI are unverified in this iteration.
+
+
+## Iteration: real PostgreSQL integration test
+
+`interop/postgres-backup-control-exporter.test.mjs` runs in the existing disposable PostgreSQL CI job. It applies migrations 029, 031–039 with synthetic-only rows, exports and opens a complete encrypted control snapshot, verifies the Audit and Preservation Holds readers, and proves a concurrent catalog writer is rejected while the SHARE maintenance fence is held. The test uses an ephemeral in-memory AES-GCM key and unique synthetic application scope; it does not publish ciphertext or mutate chain heads. The database-integration job must pass on the PR head before this slice can be considered PostgreSQL-integration-tested.
