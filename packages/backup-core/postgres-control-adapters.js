@@ -25,7 +25,7 @@ export const readPostgresPreservationHolds=reader(
   'SELECT application_id,environment,backup_id,hold_id,reason_code,created_at,active FROM shared_backup_preservation_holds WHERE application_id=$1 AND environment=$2 ORDER BY hold_id LIMIT $3'
 );
 export const readPostgresControlAudit=reader(
-  'SELECT application_id,environment,event_id,event_type,occurred_at,actor_ref FROM shared_backup_control_audit WHERE application_id=$1 AND environment=$2 ORDER BY event_id LIMIT $3'
+  'SELECT application_id,environment,event_id,event_type,occurred_at,actor_ref,subject_id FROM shared_backup_control_audit WHERE application_id=$1 AND environment=$2 ORDER BY event_id LIMIT $3'
 );
 
 function validAudit(v){

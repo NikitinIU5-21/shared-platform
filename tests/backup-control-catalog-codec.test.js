@@ -29,13 +29,14 @@ const fixture=()=>({applicationId:'sportdiary',environment:'test',snapshotId,gen
  retention:[{backupId,manifestId,targets:['local'],startedAt:1766100000000,finishedAt:null}],
  drills:[{backupId,drillId:'f'.repeat(64),manifestId,policyId:'1'.repeat(64),requiredChecks:['isolated-import','application-smoke'],state:'passed',startedAt:1766000000000,finishedAt:1766001000000}],
  holds:[{backupId,holdId:'2'.repeat(64),reasonCode:'legal-hold',createdAt:1766000000000,active:true}],
- audit:[{eventId:'3'.repeat(64),eventType:'snapshot-created',occurredAt:1766100000000,actorRef:'4'.repeat(64)}]});
+ audit:[{eventId:'3'.repeat(64),eventType:'snapshot-created',occurredAt:1766100000000,actorRef:'4'.repeat(64),subjectId:'5'.repeat(64)}]});
 test('round-trips an authenticated, canonical control snapshot and strips live lease state',()=>{
  const sealed=codec.seal(fixture());
  assert.equal(sealed.snapshot.deliveryJobs[0].state,'pending');
  const opened=codec.open({applicationId:'sportdiary',environment:'test',snapshotId,generation:1,bytes:sealed.bytes,digest:sealed.digest});
  assert.equal(opened.catalog.length,1);assert.equal(opened.deliveryJobs[0].state,'pending');
  assert.equal(opened.schedule.enabled,true);assert.equal(opened.drills[0].state,'passed');
+ assert.equal(opened.audit[0].subjectId,'5'.repeat(64));
  assert.equal(opened.restoreVerified,false);assert.equal(opened.eligibility,'unknown');
  assert.equal(contexts[0].purpose,'backup-control-catalog-v1');
 });

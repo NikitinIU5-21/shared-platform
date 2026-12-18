@@ -66,7 +66,7 @@ test('PostgreSQL control exporter captures a complete encrypted snapshot under a
 
     const exporter=createPostgresBackupControlExporter({
       pool,codec,authorize:async s=>s.applicationId===scope.applicationId&&s.environment===scope.environment,
-      withMaintenanceBarrier:withBarrier,schemaRegistry:{readVersion:async()=>39},
+      withMaintenanceBarrier:withBarrier,schemaRegistry:{readVersion:async()=>40},
       targetRegistry:{readSnapshot:async()=>({revision:'synthetic-v1',targets:['local','offsite']})},
       holdsReader:readPostgresPreservationHolds,auditReader:readPostgresControlAudit
     });
@@ -82,6 +82,7 @@ test('PostgreSQL control exporter captures a complete encrypted snapshot under a
     assert.equal(opened.holds[0].active,true);
     assert.equal(opened.audit[0].eventType,'hold-created');
     assert.equal(opened.audit[0].actorRef,'3'.repeat(64));
+    assert.equal(opened.audit[0].subjectId,'1'.repeat(64));
     assert.equal(opened.holds[0].active,false);
     assert.equal(opened.holds[1].active,true);
     await assert.rejects(pool.query('UPDATE shared_backup_control_audit SET event_type=$4 WHERE application_id=$1 AND environment=$2 AND event_id=$3',[scope.applicationId,scope.environment,'2'.repeat(64),'tampered']),/append-only/i);

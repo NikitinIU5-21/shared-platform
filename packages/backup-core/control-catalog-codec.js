@@ -82,10 +82,11 @@ function normalize(input){
     return {backupId:r.backupId,holdId:r.holdId,reasonCode:r.reasonCode,createdAt:r.createdAt,active:r.active};
   });
   const audit=(input.audit??[]).map(r=>{
-    fields(r,['eventId', 'eventType', 'occurredAt', 'actorRef']);
+    fields(r,['eventId', 'eventType', 'occurredAt', 'actorRef', 'subjectId']);
     check(hex(r?.eventId)&&id(r.eventType,96)&&integer(r.occurredAt,1));
     check(r.actorRef===null||hex(r.actorRef));
-    return {eventId:r.eventId,eventType:r.eventType,occurredAt:r.occurredAt,actorRef:r.actorRef??null};
+    check(r.subjectId===undefined||r.subjectId===null||hex(r.subjectId));
+    return {eventId:r.eventId,eventType:r.eventType,occurredAt:r.occurredAt,actorRef:r.actorRef??null,subjectId:r.subjectId??null};
   });
   for(const rows of [catalog,deliveryJobs,passportJobs,retention,drills,holds,audit])check(rows.length<=100000);
   unique(catalog,r=>r.backupId);unique(deliveryJobs,r=>r.backupId);unique(passportJobs,r=>r.backupId);
@@ -119,7 +120,7 @@ function wire(s){
     s.retention.map(r=>[r.backupId,r.manifestId,r.targets,r.startedAt,r.finishedAt]),
     s.drills.map(r=>[r.backupId,r.drillId,r.manifestId,r.policyId,r.requiredChecks,r.state,r.startedAt,r.finishedAt]),
     s.holds.map(r=>[r.backupId,r.holdId,r.reasonCode,r.createdAt,r.active]),
-    s.audit.map(r=>[r.eventId,r.eventType,r.occurredAt,r.actorRef])];
+    s.audit.map(r=>[r.eventId,r.eventType,r.occurredAt,r.actorRef,r.subjectId])];
 }
 function fromWire(w){
   check(Array.isArray(w)&&w.length===16);
@@ -132,7 +133,7 @@ function fromWire(w){
     retention:rows(w[12],5).map(([backupId,manifestId,targets,startedAt,finishedAt])=>({backupId,manifestId,targets,startedAt,finishedAt})),
     drills:rows(w[13],8).map(([backupId,drillId,manifestId,policyId,requiredChecks,state,startedAt,finishedAt])=>({backupId,drillId,manifestId,policyId,requiredChecks,state,startedAt,finishedAt})),
     holds:rows(w[14],5).map(([backupId,holdId,reasonCode,createdAt,active])=>({backupId,holdId,reasonCode,createdAt,active})),
-    audit:rows(w[15],4).map(([eventId,eventType,occurredAt,actorRef])=>({eventId,eventType,occurredAt,actorRef}))});
+    audit:rows(w[15],5).map(([eventId,eventType,occurredAt,actorRef,subjectId])=>({eventId,eventType,occurredAt,actorRef,subjectId}))});
 }
 // Cipher adapter must use a dedicated control-recovery key purpose and authenticate
 // the supplied scope, snapshot ID and generation as associated data.
