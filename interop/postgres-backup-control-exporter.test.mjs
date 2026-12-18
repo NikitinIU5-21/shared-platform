@@ -42,7 +42,7 @@ test('PostgreSQL control exporter captures a complete encrypted snapshot under a
       await pool.query(sql.replaceAll('CREATE TABLE','CREATE TABLE IF NOT EXISTS').replaceAll('CREATE INDEX','CREATE INDEX IF NOT EXISTS'));
     }
     const pin={reference:{objectId:manifestId,size:64,keyId:'synthetic-backup-key'},eligibleTargets:['local','offsite'],bytes:'c3ludGhldGlj'};
-    const result={reference:pin.reference,allVerified:true,completeTargets:['local','offsite']};
+    const result={reference:pin.reference,chunkCount:1,totalBytes:64,results:[{target:'local',status:'verified'},{target:'offsite',status:'verified'}],allVerified:true,completeTargets:['local','offsite']};
     await pool.query('INSERT INTO shared_backup_catalog(application_id,environment,backup_id,state,targets,pin,result,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8)',
       [scope.applicationId,scope.environment,backupId,'recorded',JSON.stringify(['local','offsite']),JSON.stringify(pin),JSON.stringify(result),now]);
     await pool.query('INSERT INTO shared_backup_delivery_jobs(application_id,environment,backup_id,manifest_id,state,attempts,next_attempt_at) VALUES($1,$2,$3,$4,$5,$6,$7)',

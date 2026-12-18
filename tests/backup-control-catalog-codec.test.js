@@ -22,7 +22,7 @@ const cipher={
 const codec=createBackupControlSnapshotCodec({cipher});
 const backupId='a'.repeat(64),manifestId='b'.repeat(64),snapshotId='c'.repeat(64);
 const fixture=()=>({applicationId:'sportdiary',environment:'test',snapshotId,generation:1,previousDigest:null,createdAt:1766100000000,schemaVersion:38,
- catalog:[{backupId,state:'recorded',manifestId,targets:['offsite','local'],createdAt:1766090000000,updatedAt:1766091000000}],
+ catalog:[{backupId,state:'recorded',manifestId,targets:['offsite','local'],createdAt:1766090000000,updatedAt:1766091000000,pin:{reference:{objectId:manifestId,size:128,keyId:'backup-key-v1'},eligibleTargets:['offsite','local']},result:{chunkCount:1,totalBytes:64,results:[{target:'offsite',status:'verified'},{target:'local',status:'verified'}],completeTargets:['offsite','local'],allVerified:true}}],
  deliveryJobs:[{backupId,manifestId,state:'leased',attempts:2,totalAttempts:3,nextAttemptAt:1766100000000}],
  passportJobs:[{backupId,manifestId,passportDigest:'d'.repeat(64),targets:['local','offsite'],verifiedTargets:['local'],state:'pending',attempts:1,totalAttempts:1,nextAttemptAt:1766100000000}],
  schedule:{revision:2,profileId:'e'.repeat(64),enabled:true,intervalSeconds:3600,nextRunAt:1766100000000},
@@ -34,14 +34,14 @@ test('round-trips an authenticated, canonical control snapshot and strips live l
  const sealed=codec.seal(fixture());
  assert.equal(sealed.snapshot.deliveryJobs[0].state,'pending');
  const opened=codec.open({applicationId:'sportdiary',environment:'test',snapshotId,generation:1,bytes:sealed.bytes,digest:sealed.digest});
- assert.equal(opened.catalog.length,1);assert.equal(opened.deliveryJobs[0].state,'pending');
+ assert.equal(opened.catalog.length,1);assert.equal(opened.catalog[0].pin.reference.keyId,'backup-key-v1');assert.equal(opened.catalog[0].result.allVerified,true);assert.equal(opened.deliveryJobs[0].state,'pending');
  assert.equal(opened.schedule.enabled,true);assert.equal(opened.drills[0].state,'passed');
  assert.equal(opened.audit[0].subjectId,'5'.repeat(64));
  assert.equal(opened.restoreVerified,false);assert.equal(opened.eligibility,'unknown');
  assert.equal(contexts[0].purpose,'backup-control-catalog-v2');
 });
 test('canonical ordering produces identical plaintext for differently ordered input rows',()=>{
- const a=fixture(),b=fixture();b.catalog.reverse();b.audit.reverse();b.catalog[0].targets.reverse();
+ const a=fixture(),b=fixture();b.catalog.reverse();b.audit.reverse();b.catalog[0].targets.reverse();b.catalog[0].pin.eligibleTargets.reverse();b.catalog[0].result.completeTargets.reverse();
  assert.deepEqual(codec.seal(a).snapshot,codec.seal(b).snapshot);
 });
 test('rejects broken relationships, duplicate IDs, unsafe metadata and malformed chain references',()=>{

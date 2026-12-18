@@ -30,12 +30,32 @@ function normalize(input){
   for(const name of collections)check(Array.isArray(input[name])&&input[name].length<=100000);
   check(Object.hasOwn(input,'schedule'));
   const catalog=(input.catalog??[]).map(r=>{
-    fields(r,['backupId', 'state', 'manifestId', 'targets', 'createdAt', 'updatedAt']);
+    fields(r,['backupId', 'state', 'manifestId', 'pin', 'result', 'targets', 'createdAt', 'updatedAt']);
     check(hex(r?.backupId)&&['reserved','pinned','recorded'].includes(r.state));
     check(r.manifestId===null||hex(r.manifestId));
     check(integer(r.createdAt,1)&&integer(r.updatedAt,r.createdAt));
-    check((r.state==='reserved'&&r.manifestId===null)||(r.state!=='reserved'&&hex(r.manifestId)));
-    return {backupId:r.backupId,state:r.state,manifestId:r.manifestId,targets:targets(r.targets),createdAt:r.createdAt,updatedAt:r.updatedAt};
+    const catalogTargets=targets(r.targets);let pin=null,result=null;
+    if(r.state==='reserved')check(r.manifestId===null&&r.pin===null&&r.result===null);
+    else {
+      fields(r.pin,['reference','eligibleTargets']);fields(r.pin.reference,['objectId','size','keyId']);
+      check(hex(r.pin.reference.objectId)&&r.pin.reference.objectId===r.manifestId&&integer(r.pin.reference.size,35)&&id(r.pin.reference.keyId,128));
+      const eligibleTargets=targets(r.pin.eligibleTargets);
+      check(eligibleTargets.length===catalogTargets.length&&catalogTargets.every(t=>eligibleTargets.includes(t)));
+      pin={reference:{objectId:r.pin.reference.objectId,size:r.pin.reference.size,keyId:r.pin.reference.keyId},eligibleTargets};
+      if(r.state==='pinned')check(r.result===null);
+      if(r.state==='recorded'){
+        fields(r.result,['chunkCount','totalBytes','results','completeTargets','allVerified']);
+        check(integer(r.result.chunkCount)&&integer(r.result.totalBytes)&&r.result.allVerified===true);
+        check(Array.isArray(r.result.results)&&r.result.results.length===catalogTargets.length);
+        const resultByTarget=new Map(r.result.results.map(item=>{fields(item,['target','status']);check(typeof item.target==='string'&&item.status==='verified');return [item.target,item.status];}));
+        check(resultByTarget.size===catalogTargets.length&&catalogTargets.every(t=>resultByTarget.get(t)==='verified'));
+        const results=catalogTargets.map(target=>({target,status:'verified'}));
+        const completeTargets=targets(r.result.completeTargets);
+        check(completeTargets.length===catalogTargets.length&&catalogTargets.every(t=>completeTargets.includes(t)));
+        result={chunkCount:r.result.chunkCount,totalBytes:r.result.totalBytes,results,completeTargets,allVerified:true};
+      }else check(r.result===null);
+    }
+    return {backupId:r.backupId,state:r.state,manifestId:r.manifestId,pin,result,targets:catalogTargets,createdAt:r.createdAt,updatedAt:r.updatedAt};
   });
   const deliveryJobs=(input.deliveryJobs??[]).map(r=>{
     fields(r,['backupId', 'manifestId', 'state', 'attempts', 'totalAttempts', 'nextAttemptAt']);
@@ -113,7 +133,7 @@ function normalize(input){
 }
 function wire(s){
   return [s.formatVersion,s.schemaVersion,s.applicationId,s.environment,s.snapshotId,s.generation,s.previousDigest,s.createdAt,
-    s.catalog.map(r=>[r.backupId,r.state,r.manifestId,r.targets,r.createdAt,r.updatedAt]),
+    s.catalog.map(r=>[r.backupId,r.state,r.manifestId,r.targets,r.createdAt,r.updatedAt,r.pin,r.result]),
     s.deliveryJobs.map(r=>[r.backupId,r.manifestId,r.state,r.attempts,r.totalAttempts,r.nextAttemptAt]),
     s.passportJobs.map(r=>[r.backupId,r.manifestId,r.passportDigest,r.targets,r.verifiedTargets,r.state,r.attempts,r.totalAttempts,r.nextAttemptAt]),
     s.schedule===null?null:[s.schedule.revision,s.schedule.profileId,s.schedule.enabled,s.schedule.intervalSeconds,s.schedule.nextRunAt],
@@ -126,7 +146,7 @@ function fromWire(w){
   check(Array.isArray(w)&&w.length===16);
   const rows=(v,n)=>{check(Array.isArray(v)&&v.length<=100000);return v.map(r=>{check(Array.isArray(r)&&r.length===n);return r;});};
   return normalize({formatVersion:w[0],schemaVersion:w[1],applicationId:w[2],environment:w[3],snapshotId:w[4],generation:w[5],previousDigest:w[6],createdAt:w[7],
-    catalog:rows(w[8],6).map(([backupId,state,manifestId,targets,createdAt,updatedAt])=>({backupId,state,manifestId,targets,createdAt,updatedAt})),
+    catalog:rows(w[8],8).map(([backupId,state,manifestId,targets,createdAt,updatedAt,pin,result])=>({backupId,state,manifestId,targets,createdAt,updatedAt,pin,result})),
     deliveryJobs:rows(w[9],6).map(([backupId,manifestId,state,attempts,totalAttempts,nextAttemptAt])=>({backupId,manifestId,state,attempts,totalAttempts,nextAttemptAt})),
     passportJobs:rows(w[10],9).map(([backupId,manifestId,passportDigest,targets,verifiedTargets,state,attempts,totalAttempts,nextAttemptAt])=>({backupId,manifestId,passportDigest,targets,verifiedTargets,state,attempts,totalAttempts,nextAttemptAt})),
     schedule:w[11]===null?null:(check(Array.isArray(w[11])&&w[11].length===5),{revision:w[11][0],profileId:w[11][1],enabled:w[11][2],intervalSeconds:w[11][3],nextRunAt:w[11][4]}),

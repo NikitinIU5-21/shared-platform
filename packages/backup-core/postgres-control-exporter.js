@@ -39,19 +39,22 @@ function parseNullableHex(value,label){check(value===null||hex(value),`Invalid $
 function mapCatalog(row){
   check(hex(row.backup_id)&&['reserved','pinned','recorded'].includes(row.state));
   const targets=parseTargets(row.targets,'catalog targets');
-  let manifestId=null;
+  let manifestId=null,pin=null,result=null;
   if(row.state!=='reserved'){
-    const pin=parseJson(row.pin,'catalog pin');
-    manifestId=pin?.reference?.objectId;
-    check(hex(manifestId)&&Number.isSafeInteger(pin.reference.size)&&pin.reference.size>=35&&typeof pin.reference.keyId==='string');
-    const eligible=parseTargets(pin.eligibleTargets,'catalog eligible targets');
-    check(eligible.length===targets.length&&targets.every(t=>eligible.includes(t)),'Partial target pins are not representable in control snapshot v1');
+    const rawPin=parseJson(row.pin,'catalog pin');manifestId=rawPin?.reference?.objectId;
+    check(hex(manifestId)&&Number.isSafeInteger(rawPin.reference.size)&&rawPin.reference.size>=35&&typeof rawPin.reference.keyId==='string');
+    const eligibleTargets=parseTargets(rawPin.eligibleTargets,'catalog eligible targets');
+    check(eligibleTargets.length===targets.length&&targets.every(t=>eligibleTargets.includes(t)),'Partial target pins are not representable in control snapshot v2');
+    pin={reference:{objectId:manifestId,size:rawPin.reference.size,keyId:rawPin.reference.keyId},eligibleTargets};
   }else check(row.pin===null&&row.result===null);
   if(row.state==='recorded'){
-    const result=parseJson(row.result,'catalog result');
-    check(result?.reference?.objectId===manifestId&&result.allVerified===true&&Array.isArray(result.completeTargets)&&result.completeTargets.length===targets.length&&targets.every(t=>result.completeTargets.includes(t)),'Recorded catalog result is not fully verified');
+    const rawResult=parseJson(row.result,'catalog result');
+    check(rawResult?.reference?.objectId===manifestId&&rawResult.allVerified===true&&Array.isArray(rawResult.completeTargets)&&rawResult.completeTargets.length===targets.length&&targets.every(t=>rawResult.completeTargets.includes(t)),'Recorded catalog result is not fully verified');
+    check(Number.isSafeInteger(rawResult.chunkCount)&&rawResult.chunkCount>=0&&Number.isSafeInteger(rawResult.totalBytes)&&rawResult.totalBytes>=0);
+    check(Array.isArray(rawResult.results)&&rawResult.results.length===targets.length&&rawResult.results.every((r,i)=>r.target===targets[i]&&r.status==='verified'),'Recorded catalog result has incomplete target evidence');
+    result={chunkCount:rawResult.chunkCount,totalBytes:rawResult.totalBytes,results:rawResult.results.map(r=>({target:r.target,status:r.status})),completeTargets:[...rawResult.completeTargets],allVerified:true};
   }else check(row.result===null,'Unexpected catalog result before recorded state');
-  return {backupId:row.backup_id,state:row.state,manifestId,targets,createdAt:millis(row.created_at,'catalog created_at'),updatedAt:millis(row.updated_at,'catalog updated_at')};
+  return {backupId:row.backup_id,state:row.state,manifestId,pin,result,targets,createdAt:millis(row.created_at,'catalog created_at'),updatedAt:millis(row.updated_at,'catalog updated_at')};
 }
 function mapDelivery(row){
   check(hex(row.backup_id)&&hex(row.manifest_id)&&['pending','leased','completed'].includes(row.state));
@@ -132,7 +135,7 @@ export function createPostgresBackupControlExporter({
         const args=[scope.applicationId,scope.environment,maxRows+1];
         const fenced=async(read)=>{await assertHeld();const rows=await read();await assertHeld();return rows;};
         const query=async(sql,label)=>fenced(async()=>{const rows=boundedRows((await db.query(sql,args)).rows,label,maxRows);for(const row of rows)check(row.application_id===scope.applicationId&&row.environment===scope.environment,'SQL source scope mismatch');return rows;});
-        const catalogRows=await query('SELECT application_id,environment,backup_id,state,CASE WHEN octet_length(targets)<=4096 THEN targets END AS targets,CASE WHEN pin IS NULL THEN NULL ELSE jsonb_build_object(\'reference\',jsonb_build_object(\'objectId\',pin::jsonb#>\'{reference,objectId}\',\'size\',pin::jsonb#>\'{reference,size}\',\'keyId\',pin::jsonb#>\'{reference,keyId}\'),\'eligibleTargets\',pin::jsonb->\'eligibleTargets\')::text END AS pin,CASE WHEN result IS NULL THEN NULL ELSE jsonb_build_object(\'reference\',jsonb_build_object(\'objectId\',result::jsonb#>\'{reference,objectId}\'),\'allVerified\',result::jsonb->\'allVerified\',\'completeTargets\',result::jsonb->\'completeTargets\')::text END AS result,created_at,updated_at FROM shared_backup_catalog WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','catalog');
+        const catalogRows=await query('SELECT application_id,environment,backup_id,state,CASE WHEN octet_length(targets)<=4096 THEN targets END AS targets,CASE WHEN pin IS NULL THEN NULL ELSE jsonb_build_object(\'reference\',jsonb_build_object(\'objectId\',pin::jsonb#>\'{reference,objectId}\',\'size\',pin::jsonb#>\'{reference,size}\',\'keyId\',pin::jsonb#>\'{reference,keyId}\'),\'eligibleTargets\',pin::jsonb->\'eligibleTargets\')::text END AS pin,CASE WHEN result IS NULL THEN NULL ELSE jsonb_build_object(\'reference\',jsonb_build_object(\'objectId\',result::jsonb#>\'{reference,objectId}\'),\'allVerified\',result::jsonb->\'allVerified\',\'completeTargets\',result::jsonb->\'completeTargets\',\'chunkCount\',result::jsonb->\'chunkCount\',\'totalBytes\',result::jsonb->\'totalBytes\',\'results\',result::jsonb->\'results\')::text END AS result,created_at,updated_at FROM shared_backup_catalog WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','catalog');
         const deliveryRows=await query('SELECT application_id,environment,backup_id,manifest_id,state,attempts,next_attempt_at FROM shared_backup_delivery_jobs WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','delivery jobs');
         const passportRows=await query('SELECT application_id,environment,backup_id,manifest_id,passport_digest,targets,verified_targets,state,attempts,max_attempts,total_attempts,next_attempt_at FROM shared_backup_passport_jobs WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','passport jobs');
         const scheduleRows=await query('SELECT application_id,environment,revision,profile_id,enabled,interval_seconds,next_run_at FROM shared_backup_capture_schedules WHERE application_id=$1 AND environment=$2 LIMIT $3','capture schedule');
