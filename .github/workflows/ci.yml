@@ -281,6 +281,7 @@ jobs:
           done
           node --test interop/backup-database-dumps.test.mjs
           node --test interop/postgres-backup-retention.test.mjs
+          node --test interop/postgres-backup-passport-jobs.test.mjs
           node --test interop/postgres-backup-monitor.test.mjs
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
