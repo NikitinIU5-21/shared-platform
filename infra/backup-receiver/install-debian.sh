@@ -27,6 +27,10 @@ command -v node >/dev/null 2>&1 || fail "Install Node.js 22+ before running this
 node -e 'if(Number(process.versions.node.split(".")[0])<22)process.exit(1)' || fail "Node.js 22 or later is required"
 [[ "${PINNED_COMMIT}" =~ ^[a-f0-9]{40}$ ]] || fail "Invalid pinned release commit"
 
+if [[ -e "${INSTALL_DIR}" ]]; then
+  fail "${INSTALL_DIR} already exists; refusing to overwrite an existing installation"
+fi
+
 if getent passwd "${SERVICE_USER}" >/dev/null; then
   id -gn "${SERVICE_USER}" | grep -qx "${SERVICE_GROUP}" || fail "Existing service user has an unexpected primary group"
 else
@@ -34,11 +38,20 @@ else
   useradd --system --gid "${SERVICE_GROUP}" --home-dir "${DATA_DIR}" --shell /usr/sbin/nologin "${SERVICE_USER}"
 fi
 
-install -d -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" -m 0700 "${DATA_DIR}"
-install -d -o root -g "${SERVICE_GROUP}" -m 0750 "${CONFIG_DIR}"
-
-if [[ -e "${INSTALL_DIR}" ]]; then
-  fail "${INSTALL_DIR} already exists; refusing to overwrite an existing installation"
+if [[ -e "${DATA_DIR}" ]]; then
+  [[ -d "${DATA_DIR}" && ! -L "${DATA_DIR}" ]] || fail "Backup data path is not a real directory"
+  expected_owner="$(id -u "${SERVICE_USER}"):$(getent group "${SERVICE_GROUP}" | cut -d: -f3)"
+  actual_owner="$(stat -c "%u:%g" "${DATA_DIR}")"
+  actual_mode="$(stat -c "%a" "${DATA_DIR}")"
+  [[ "${actual_owner}" == "${expected_owner}" && "${actual_mode}" == "700" ]] || fail "Existing backup data directory has unexpected owner or permissions"
+else
+  install -d -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" -m 0700 "${DATA_DIR}"
+fi
+if [[ -e "${CONFIG_DIR}" ]]; then
+  [[ -d "${CONFIG_DIR}" && ! -L "${CONFIG_DIR}" ]] || fail "Config path is not a real directory"
+  [[ "$(stat -c "%u:%g:%a" "${CONFIG_DIR}")" == "0:$(getent group "${SERVICE_GROUP}" | cut -d: -f3):750" ]] || fail "Existing config directory has unexpected owner or permissions"
+else
+  install -d -o root -g "${SERVICE_GROUP}" -m 0750 "${CONFIG_DIR}"
 fi
 
 tmp="$(mktemp -d /var/tmp/shared-platform-backup.XXXXXX)"
