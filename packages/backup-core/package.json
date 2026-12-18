@@ -38,7 +38,8 @@
     "./postgres-retirement-replication": "./postgres-retirement-replication.js",
     "./postgres-passport-jobs": "./postgres-passport-jobs.js",
     "./passport-delivery-runner": "./passport-delivery-runner.js",
-    "./postgres-completion-coordinator": "./postgres-completion-coordinator.js"
+    "./postgres-completion-coordinator": "./postgres-completion-coordinator.js",
+    "./receiver-service": "./receiver-service.js"
   },
   "engines": {
     "node": ">=22"

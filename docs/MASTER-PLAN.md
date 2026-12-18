@@ -89,10 +89,10 @@ Shared Platform — общая библиотека серверных комп�
 
 ### 3.5 Backup Core — блок 19
 
-**Есть в коде (экспериментально):** portable immutable chunk storage; filesystem/receiver/client; SBK1 AES-GCM chunks; authenticated manifest; producer и per-app catalog; recovery passport codec/store/distribution; durable retry spool and workers; queued snapshot coordinator; delivery jobs; fixed-delay capture schedules (Node/PHP); SFTP/S3-compatible adapters; PostgreSQL/MySQL dump sources; Linux file/photo/config archives; retention; health alerts; passport-backed restore; recovery evidence/runbook; independent S3 passport catalog; retirement witnesses; passport delivery queue; bounded completion checkpoints.
+**Есть в коде (экспериментально):** portable immutable chunk storage; filesystem/receiver/client; Linux receiver service entrypoint with strict protected config loader and restricted systemd unit template; SBK1 AES-GCM chunks; authenticated manifest; producer и per-app catalog; recovery passport codec/store/distribution; durable retry spool and workers; queued snapshot coordinator; delivery jobs; fixed-delay capture schedules (Node/PHP); SFTP/S3-compatible adapters; PostgreSQL/MySQL dump sources; Linux file/photo/config archives; retention; health alerts; passport-backed restore; recovery evidence/runbook; independent S3 passport catalog; retirement witnesses; passport delivery queue; bounded completion checkpoints.
 
 **Открыто по roadmap:**
-- portable receiver deployment и live backend qualification;
+- установка receiver service на отдельный Linux host и live backend qualification; authenticated TLS/tunnel, proxy limits, quotas и host-side monitoring;
 - mutable control-catalog replication и production witness coverage/fence;
 - capture scheduler deployment;
 - data delivery retry/dead-letter operations;
@@ -107,7 +107,7 @@ Shared Platform — общая библиотека серверных комп�
 - успешный CI/backup job не равен успешному восстановлению приложения;
 - retention/deletion остаётся закрытым, пока нет актуальных evidence, holds, независимого recovery и утверждённой per-app policy.
 
-**Критерий завершения:** для каждой среды есть независимые копии данных и recovery passport, восстановлен control catalog, отработали outage/alert scenarios, выполнено полное восстановление БД и файлов в изолированную среду, application acceptance checks пройдены, RPO/RTO зафиксированы ответственным оператором.
+**Критерий завершения:** для каждой среды есть независимые копии данных и recovery passport, восстановлен control catalog, отработали outage/alert scenarios, выполнено полное восстановление БД и файлов в изолированную среду, application acceptance checks пройдены, RPO/RTO зафиксированы ответственным оператором. Наличие systemd unit и service entrypoint само по себе не означает, что receiver развёрнут или квалифицирован.
 
 ### 3.6 Dell GitHub Runner
 
@@ -210,6 +210,7 @@ Production запрещён, пока для конкретного прилож
 - [Media Core](media-core.md)
 - [Notification Core](notification-core.md)
 - [Backup recovery runbook](backup-recovery-runbook.md)
+- [Backup receiver deployment](backup-receiver-deployment.md)
 - [Backup restore](backup-restore.md)
 - [Key dependency review](key-dependency-review.md)
 - [Dell GitHub Runner](../infra/dell-github-runner/README.md)
