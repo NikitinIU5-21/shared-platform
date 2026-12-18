@@ -75,7 +75,7 @@
 
 0.4 Media (experimental primitives and storage adapters implemented): private filesystem object stores (Node/PHP), PostgreSQL metadata store (Node), PDO MySQL/PostgreSQL metadata store (PHP), owner ACL hook, content sniffing, mandatory decode/re-encode and metadata-strip processor contract, encrypted upload/read/delete; S3 adapter, real codec, scheduler integration and backup/restore drills remain.
 
-0.45 Backup (block 19, experimental):
+0.45 Backup (block 19, experimental; current focus: implementation-only, no live deployment):
 - [x] portable scoped immutable chunk storage contract and independent multi-target routing with read-back digest verification (Node/PHP);
 - [x] private immutable POSIX filesystem backup adapter (Node; bounded verified reads and no-replace durable publication);
 - [x] loopback HTTP Backup Receiver with scoped hashed credentials, separate read/write grants and bounded verified immutable transfers (Node; deployment pending);
