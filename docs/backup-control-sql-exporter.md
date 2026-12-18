@@ -1,6 +1,6 @@
 # Backup Control Catalog SQL Exporter
 
-Status: implementation contract — exporter runtime is not yet implemented.
+Status: experimental PostgreSQL runtime and metadata-source adapters; synthetic unit tests only. Not production-qualified.
 
 This document freezes the boundary between the live SQL control plane and the encrypted canonical snapshot codec. It is intentionally storage-adapter neutral: the library must not assume Dell, REG.RU, a hostname, a single database server or a central control service.
 
@@ -11,12 +11,14 @@ The exporter produces one complete, bounded, read-only, point-in-time control-ca
 Proposed public API:
 
 ```js
-createBackupControlSqlExporter({
-  database,
+createPostgresBackupControlExporter({
+  pool,
   codec,
   authorize,
   withMaintenanceBarrier,
-  schemaRegistry
+  schemaRegistry,
+  holdsReader,
+  auditReader
 })
 
 exporter.export({
@@ -25,11 +27,12 @@ exporter.export({
   snapshotId,
   generation,
   previousDigest,
+  createdAt,
   actor
 })
 ```
 
-All dependencies are injected. `database` supplies a read-only, repeatable-read transaction with a stable snapshot; `withMaintenanceBarrier` supplies a trusted, scope-specific barrier that excludes conflicting control-plane mutations for the complete export; `authorize` is checked before entry, after barrier acquisition, and before returning; `schemaRegistry` pins the exact supported schema version and migration set. A callback returning a boolean without actually holding the barrier for the callback lifetime is not a valid barrier implementation.
+All dependencies are injected. `pool` supplies a dedicated PostgreSQL client for a read-only, repeatable-read transaction with a stable snapshot; `withMaintenanceBarrier` supplies a trusted, scope-specific barrier that excludes conflicting control-plane mutations for the complete export; `authorize` is checked before entry, after barrier acquisition, and before returning; `schemaRegistry` pins the exact supported schema version and migration set. A callback returning a boolean without actually holding the barrier for the callback lifetime is not a valid barrier implementation.
 
 ## Required capture protocol
 
@@ -41,7 +44,7 @@ All dependencies are injected. `database` supplies a read-only, repeatable-read 
 6. Validate row counts, field types, identifiers, timestamps, enum states, target rosters, foreign keys, manifest identity and cross-table invariants.
 7. Convert operational rows to the codec's canonical v1 input. Active leases are represented as pending; lease tokens, owners and transient worker state are never exported.
 8. Verify the source schema version did not change and all required collections were completely read. A row/page limit, missing table, unknown enum, unsupported schema, broken reference, or failed consistency check aborts the whole export.
-9. Commit/close the read-only transaction, release the barrier, re-authorize, then seal the complete payload with the dedicated control-recovery cipher.
+9. Re-authorize, verify the live fence, seal the complete payload with the dedicated control-recovery cipher, verify the ciphertext digest, commit the read-only transaction, re-authorize and recheck the fence. Release the barrier before returning.
 10. Return only the sealed ciphertext, digest, size and safe snapshot metadata. Never return plaintext row data to the caller.
 
 If the barrier is lost, the transaction snapshot is invalidated, a query fails, or authorization changes at any stage, abort. Do not seal, publish or return a partial snapshot. The previous complete generation remains authoritative.
@@ -113,7 +116,7 @@ The exporter is not complete until the source mapping, runtime code, tests and C
 
 ## Verified PostgreSQL migration mapping (2026-12-19)
 
-The migration files were inspected directly under `database/postgresql`. The current supported Backup Control Catalog schema is migration 038:
+The migration files were inspected directly under `database/postgresql`. The original supported Backup Control Catalog schema was migration 038; this PR proposes supplemental migration 039:
 
 | Migration | Table | Export mapping |
 |---|---|---|
@@ -125,9 +128,10 @@ The migration files were inspected directly under `database/postgresql`. The cur
 | 035 | `shared_backup_health`, `shared_backup_alerts` | Operational health and alert delivery history are not canonical recovery state; intentionally excluded |
 | 036 | `shared_backup_recovery_drills` | `backup_id`, `drill_id`, `manifest_id`, `policy_id`, `required_checks`, `state`, start/finish times; results are not promoted to current proof |
 | 037 | `shared_backup_passport_jobs` | `backup_id`, `manifest_id`, `passport_digest`, `targets`, `verified_targets`, `state`, attempt counters and retry time; `leased` normalized to `pending`; passport bytes and lease credentials omitted |
+| 039 | `shared_backup_preservation_holds`, `shared_backup_control_audit` | Explicit bounded metadata-only sources; holds do not yet enforce retention, and audit writer policy is not implemented. |
 | 038 | `shared_backup_completion_checkpoints` | Deliberately excluded from snapshot payload: checkpoint cursors are transient progress, not independent evidence. Recovery re-verifies immutable objects and creates fresh checkpoints. |
 
-The PostgreSQL exporter is pinned to schema version 38. It issues explicit, scope-filtered, ordered queries with a hard row cap; a potentially truncated result aborts. It uses a read-only repeatable-read transaction while a trusted injected maintenance barrier is held.
+The PostgreSQL exporter accepts schema versions 38 (host-supplied complete supplemental readers) and 39 (built-in readers). It issues explicit, scope-filtered, ordered queries with a hard row cap; a potentially truncated result aborts. It uses a read-only repeatable-read transaction while a trusted injected maintenance barrier is held.
 
 ### Deliberate schema gaps and compatibility
 
@@ -137,4 +141,29 @@ The PostgreSQL exporter is pinned to schema version 38. It issues explicit, scop
 - Migration 031 retry spool rows are not copied because their payload includes operational ciphertext and lease metadata. The independent snapshot stores enough immutable object and job identity to reconcile delivery safely.
 - Health/alerts and completion cursors are intentionally omitted. They can be rebuilt or re-evaluated and must not be mistaken for independent restore evidence.
 
-The runtime implementation and tests are the first PostgreSQL implementation slice, not production qualification. The injected barrier, schema registry, hold source and audit source must each receive real adapter implementations and concurrency/failure integration tests before this exporter can be used by a host.
+The runtime implementation and tests are the first PostgreSQL implementation slice, not production qualification. The built-in adapters below are implemented; an exact trusted schema registry, disposable PostgreSQL concurrency/failure tests, and host writer/retention integration remain required before use.
+
+
+## Iteration: adapters and hardening (2026-12-19)
+
+```js
+import {createPostgresBackupControlExporter}
+  from '@nikitiniu5-21/backup-core/postgres-control-exporter';
+import {createPostgresControlMaintenanceBarrier,readPostgresPreservationHolds,readPostgresControlAudit}
+  from '@nikitiniu5-21/backup-core/postgres-control-adapters';
+
+const exporter = createPostgresBackupControlExporter({
+  pool, codec, authorize, schemaRegistry,
+  withMaintenanceBarrier: createPostgresControlMaintenanceBarrier({pool}),
+  holdsReader: readPostgresPreservationHolds,
+  auditReader: readPostgresControlAudit
+});
+```
+
+- Built-in readers target migration 039, use explicit columns, exact scope and limit-plus-one rejection. Missing tables and mismatched scope fail closed.
+- The supplied barrier uses a **separate connection**, transaction-level `SHARE MODE NOWAIT` table locks and live checks of all lock relations via `pg_locks`. It blocks SQL writes to the listed tables across **all scopes**, not just the requested scope. The pool must support two concurrent clients on the same database/schema with a trusted fixed search path. Do not silently substitute an advisory lock that existing writers ignore.
+- The barrier is deliberately conservative; it cannot fence external storage writes, external application side effects, unknown tables, or security-definer code that bypasses these assumptions. It must not be used as evidence of full host maintenance readiness.
+- Catalog SQL projects only manifest reference/target/result metadata rather than pulling the encrypted manifest bytes. Exact row caps are accepted; a limit-plus-one result is rejected. An overall SQL byte budget and registry-based target validation remain open.
+- Passport verification checkpoints retain original roster order and must match its prefix. Snapshot v1 is still draft; this changes canonical encoding for previously unordered passport rosters. Earlier draft snapshots may be rejected. No snapshot produced here can be resumed directly without reconstruction and fresh verification.
+- Migration 039 defines metadata sources only. It does **not** make holds enforce retention or implement append-only audit writer authorization. Do not apply it to a live database yet.
+- Synthetic unit tests cover scope leakage, exact/overflow limits, missing sources, authorization revocation, maintenance lock failure/loss, and codec validation. Live PostgreSQL, Node/PHP vectors, migrations and full repository CI are unverified in this iteration.

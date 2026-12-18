@@ -46,3 +46,8 @@ npm test
 ## Перед production
 
 Нужны: пакетная ротация записей в приложениях, backup/restore drills, подключение framework-specific middleware и durable rate-limit/audit stores в каждом приложении, экспорт/удаление данных и сроки хранения. Request-security primitives and storage contracts are available; see docs/request-security.md. Контракт key provider и ротация одного envelope реализованы в Security Core; это не заменяет secret manager или резервное восстановление. Приложения владеют бизнес-логикой, БД, ключами, провайдерскими credentials и UI.
+
+
+### Backup Control Catalog — статус разработки
+
+В [PR #122](https://github.com/NikitinIU5-21/shared-platform/pull/122) — экспериментальный PostgreSQL exporter, snapshot codec, SQL maintenance barrier и источники Audit / Preservation Holds (предлагаемая миграция 039). Проверены синтетические unit-тесты; реальная PostgreSQL concurrency/integration-проверка, CI, интеграция политик удержания/аудита и Node/PHP parity остаются открытыми. Не развёртывать на production, Dell или REG.RU. См. [контракт экспортёра](docs/backup-control-sql-exporter.md) и [кодек](docs/backup-control-catalog-codec.md).
