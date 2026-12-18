@@ -1,0 +1,32 @@
+[Unit]
+Description=Shared Platform private backup receiver
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=backup-receiver
+Group=backup-receiver
+WorkingDirectory=/opt/shared-platform
+Environment=NODE_ENV=production
+Environment=BACKUP_RECEIVER_CONFIG=/etc/shared-platform/backup-receiver.json
+ExecStart=/usr/bin/node /opt/shared-platform/packages/backup-core/receiver-service.js
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/shared-platform-backups
+# The receiver intentionally binds only to loopback. A separately managed,
+# authenticated TLS proxy/tunnel is required for remote clients.
+
+[Install]
+WantedBy=multi-user.target
