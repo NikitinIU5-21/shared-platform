@@ -168,10 +168,24 @@ const exporter = createPostgresBackupControlExporter({
 - The barrier is deliberately conservative; it cannot fence external storage writes, external application side effects, unknown tables, or security-definer code that bypasses these assumptions. It must not be used as evidence of full host maintenance readiness.
 - Catalog SQL projects only manifest reference/target/result metadata rather than pulling the encrypted manifest bytes. Exact row caps are accepted; a limit-plus-one result is rejected. An overall SQL byte budget and registry-based target validation remain open.
 - Passport verification checkpoints retain original roster order and must match its prefix. Snapshot v1 is still draft; this changes canonical encoding for previously unordered passport rosters. Earlier draft snapshots may be rejected. No snapshot produced here can be resumed directly without reconstruction and fresh verification.
-- Migration 039 defines metadata sources only. It does **not** make holds enforce retention or implement append-only audit writer authorization. Do not apply it to a live database yet.
+- Migration 039 defines metadata sources only. Migration 040 adds append-only audit triggers, subject-linked hold events, audited hold transitions, and database-side guards that serialize hold creation against retention start. The runtime store and retention guard are still experimental and must pass disposable PostgreSQL tests before any live use.
 - Synthetic unit tests cover scope leakage, exact/overflow limits, missing sources, authorization revocation, maintenance lock failure/loss, and codec validation. Disposable PostgreSQL integration applies migrations 029, 031–039, verifies encrypted export/open and proves concurrent catalog writes are fenced. The test passed in GitHub Actions run #306 on head `ebf2c5b728c60477d852d09a48cf87aafcbc371a`; all five CI jobs passed. Node/PHP codec vectors and retention/audit enforcement remain unverified. Target-registry validation and aggregate SQL result-byte budget are implemented in the follow-up slice; CI evidence is pending.
 
 
 ## Iteration: real PostgreSQL integration test
 
 `interop/postgres-backup-control-exporter.test.mjs` runs in the existing disposable PostgreSQL CI job. It applies migrations 029, 031–039 with synthetic-only rows, exports and opens a complete encrypted control snapshot, verifies the Audit and Preservation Holds readers, and proves a concurrent catalog writer is rejected while the SHARE maintenance fence is held. The test uses an ephemeral in-memory AES-GCM key and unique synthetic application scope; it does not publish ciphertext or mutate chain heads. The database-integration job passed on PR head `ebf2c5b728c60477d852d09a48cf87aafcbc371a` in GitHub Actions run #306. This qualifies the adapter against a disposable PostgreSQL database and synthetic rows only; it does not qualify production use.
+
+
+## Iteration: immutable audit and preservation-hold enforcement
+
+Migration 040 adds:
+- append-only audit enforcement (UPDATE / DELETE / TRUNCATE rejected);
+- subject-linked audit events for hold lifecycle;
+- hold insert only after a matching `hold-created` event;
+- release only as an audited `active=true → false` transition; no reactivation or deletion;
+- parent-catalog row locking shared by hold creation and retention-start triggers, closing the hold-vs-retention race.
+
+Runtime adapters expose `appendPostgresControlAudit`, `createPostgresPreservationHoldStore`, and `withPostgresPreservationGuard`. Retention requires the guard and holds the catalog parent lock through physical object deletion. The guard returns `status: held` without starting deletion when an active hold exists.
+
+The audit stores metadata only (event type, subject reference, actor reference, timestamp); no free-form reason text, secrets, or personal data. This remains an experimental PostgreSQL implementation, not a production legal-hold system.
