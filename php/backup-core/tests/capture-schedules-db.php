@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-foreach(['BackupChunkCodec','BackupManifestCodec','PdoBackupCatalog','PdoBackupRetrySpool','QueuedBackupProducer','PdoBackupDeliveryJobs','PdoBackupCaptureSchedules','BackupCaptureScheduleRunner'] as $name)require __DIR__.'/../src/'.$name.'.php';
+foreach(['BackupStorage','BackupStorageRouter','BackupChunkCodec','BackupManifestCodec','PdoBackupCatalog','PdoBackupRetrySpool','QueuedBackupProducer','PdoBackupDeliveryJobs','PdoBackupCaptureSchedules','BackupCaptureScheduleRunner'] as $name)require __DIR__.'/../src/'.$name.'.php';
 require __DIR__.'/../../security-core/src/KeyProvider.php';
 use SharedPlatform\Security\KeyProvider;
 use SharedPlatform\Backup\{BackupChunkCodec,BackupManifestCodec,PdoBackupCatalog,PdoBackupRetrySpool,QueuedBackupProducer,PdoBackupDeliveryJobs,PdoBackupCaptureSchedules,BackupCaptureScheduleRunner};
