@@ -97,7 +97,8 @@
 - [x] [Node/PostgreSQL retention](backup-retention.md) with preview, recovery and hold gates, resumable POSIX removal and verified spool cleanup.
 - [x] [Node retention adapters](backup-retention.md) for exclusive SFTP and unversioned conditional S3 targets.
 - [x] [Node/PostgreSQL backup health and operator alerts](backup-monitor.md) with transactional outbox and Notification Core replay protection.
-- [ ] portable receiver deployment and live backend qualification; remote passport transport and catalog replication, passport retry; capture scheduler deployment, bounded completion checkpoints, retries/dead-letter, recovery filtering and external monitor deployment; isolated restore and real recovery drills.
+- [x] [Node/POSIX passport-backed snapshot staging and guarded recovery](backup-restore.md) with authenticated failover and isolated database/files fixture import checks.
+- [ ] portable receiver deployment and live backend qualification; remote passport transport and catalog replication, passport retry; capture scheduler deployment, bounded completion checkpoints, retries/dead-letter, catalog recovery-list filtering and external monitor deployment; application-specific recovery evidence, cutover and real recovery drills.
 - Architecture: independent per-application backup producers; arbitrary configured storage destinations, multiple targets, no hardcoded Dell or central mandatory server. Only encrypted data may leave trusted source infrastructure; destination outages must not prevent normal application operation.
 
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
