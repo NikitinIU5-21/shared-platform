@@ -2,8 +2,8 @@
 
 > Единый рабочий реестр состояния проекта. Обновлять этот документ при каждом содержательном изменении архитектуры, реализации, интеграции или эксплуатационной готовности.
 >
-> **Срез:** 2026-12-18  
-> **Ветка:** `main` на момент подготовки — `614e5dbe9483624f610cd28cc54d9abf57452bf1`  
+> **Срез:** 2026-12-19  
+> **Ветка:** `main` на момент подготовки — `ddfdb1c772e507e1b9b554e9d7b549f54e7794e6`  
 > **Текущий статус продукта:** экспериментальная библиотека; production use запрещён до выполнения критериев допуска ниже.
 
 ## 1. Назначение и архитектурные принципы
@@ -89,10 +89,10 @@ Shared Platform — общая библиотека серверных комп�
 
 ### 3.5 Backup Core — блок 19
 
-**Есть в коде (экспериментально):** portable immutable chunk storage; filesystem/receiver/client; Linux receiver service entrypoint with strict protected config loader and restricted systemd unit template; SBK1 AES-GCM chunks; authenticated manifest; producer и per-app catalog; recovery passport codec/store/distribution; durable retry spool and workers; queued snapshot coordinator; delivery jobs; fixed-delay capture schedules (Node/PHP); SFTP/S3-compatible adapters; PostgreSQL/MySQL dump sources; Linux file/photo/config archives; retention; health alerts; passport-backed restore; recovery evidence/runbook; independent S3 passport catalog; retirement witnesses; passport delivery queue; bounded completion checkpoints.
+**Есть в коде (экспериментально):** portable immutable chunk storage; filesystem/receiver/client; Linux receiver service entrypoint with strict protected config loader and restricted systemd unit template; pinned Debian bootstrap installer (Node 22+ preflight, exact commit verification, no-overwrite checks, protected config template; does not enable/start service); SBK1 AES-GCM chunks; authenticated manifest; producer и per-app catalog; recovery passport codec/store/distribution; durable retry spool and workers; queued snapshot coordinator; delivery jobs; fixed-delay capture schedules (Node/PHP); SFTP/S3-compatible adapters; PostgreSQL/MySQL dump sources; Linux file/photo/config archives; retention; health alerts; passport-backed restore; recovery evidence/runbook; independent S3 passport catalog; retirement witnesses; passport delivery queue; bounded completion checkpoints.
 
 **Открыто по roadmap:**
-- установка receiver service на отдельный Linux host и live backend qualification; authenticated TLS/tunnel, proxy limits, quotas и host-side monitoring;
+- установка receiver service на отдельный Linux host через pinned bootstrap и live backend qualification; authenticated TLS/tunnel, proxy limits, quotas и host-side monitoring;
 - mutable control-catalog replication и production witness coverage/fence;
 - capture scheduler deployment;
 - data delivery retry/dead-letter operations;
@@ -216,4 +216,4 @@ Production запрещён, пока для конкретного прилож
 - [Dell GitHub Runner](../infra/dell-github-runner/README.md)
 
 ---
-**Последняя сверка:** 2026-12-18. Следующая сверка должна выполняться после изменения main и перед каждым новым этапом интеграции.
+**Последняя сверка:** 2026-12-19. PR #118 (`ddfdb1c`) merged; CI: Node 22/24, PHP interoperability, remote-backup и database-integration — success. PR #119 добавляет pinned Debian bootstrap; до его merge/CI это изменение считается pending. Live host deployment не выполнялся.
