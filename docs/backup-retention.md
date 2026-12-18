@@ -41,3 +41,5 @@ These flags are explicit host assertions. Verify a disposable prefix before enab
 - CI uses local OpenSSH and an AWS SDK v3 HTTP fixture. Qualify actual remote targets before deployment.
 
 Use [durable recovery drill evidence](backup-recovery-runbook.md) for the restoreVerified callback. The worker rechecks current evidence and holds before each object removal and final settlement. Evidence must remain valid throughout the operation.
+
+For independent disaster recovery, enable the opt-in retirementWitness parameter only after completing the [independent retirement witness rollout and historical backfill](backup-retirement-witness.md). No physical object removal starts until every configured witness replica confirms the permanent marker. The legacy SQL-only mode does not provide independent eligibility evidence.
