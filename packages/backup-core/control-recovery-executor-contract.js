@@ -25,10 +25,10 @@ function validatePlan(plan){
 }
 function validateApproval(approval,{planDigest,sourceDigest,targetEnvironment,now}){
   check(hex(approval?.approvalId)&&hex(approval?.operatorRef)&&hex(approval?.planDigest)&&hex(approval?.sourceDigest));
-  check(approval.planDigest===planDigest&&approval.sourceDigest===sourceDigest);
-  check(approval.targetEnvironment===targetEnvironment&&id(approval.targetEnvironment,128));
-  check(Number.isSafeInteger(approval.approvedAt)&&Number.isSafeInteger(approval.expiresAt));
-  check(approval.approvedAt<=now&&approval.expiresAt>now&&approval.expiresAt>approval.approvedAt);
+  check(approval.planDigest===planDigest&&approval.sourceDigest===sourceDigest,'Recovery approval digest does not match the plan and source snapshot');
+  check(approval.targetEnvironment===targetEnvironment&&id(approval.targetEnvironment,128),'Recovery approval target environment mismatch');
+  check(Number.isSafeInteger(approval.approvedAt)&&Number.isSafeInteger(approval.expiresAt),'Invalid recovery approval validity window');
+  check(approval.approvedAt<=now&&approval.expiresAt>now&&approval.expiresAt>approval.approvedAt,'Recovery approval is expired or not yet valid');
 }
 function deepFreeze(value){
   if(value&&typeof value==='object'&&!Object.isFrozen(value)){
@@ -64,7 +64,7 @@ export function createBackupControlRecoveryExecutionContract({authorize,verifyAp
       validatePlan(plan);
       check(Number.isSafeInteger(now)&&now>0);
       check(id(target?.applicationId,256)&&target.applicationId===plan.scope.applicationId);
-      check(id(target?.environment,128)&&target.environment!==plan.scope.environment);
+      check(id(target?.environment,128)&&target.environment!==plan.scope.environment,'Recovery target must be isolated from the source environment');
       check(!['prod','production','live'].includes(target.environment.toLowerCase())&&target.production!==true,'Production recovery targets are forbidden by this contract');
       check(id(target?.databaseRef,256)&&target?.isolation==='isolated','Recovery target must be an explicitly isolated database');
       const planDigest=digest(plan);
