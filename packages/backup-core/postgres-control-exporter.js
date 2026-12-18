@@ -1,11 +1,11 @@
 import {createHash} from 'node:crypto';
 
 const HEX=/^[a-f0-9]{64}$/;
-const ID=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^\\x21-\\x7e]/.test(v);
-const hex=v=>typeof v==='string'&&HEX.test(v);
+const ID=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^!-~]/.test(v);
+const hex=v=>typeof v==='string'&&v.length===64&&HEX.test(v);
 const check=(v,message='Invalid backup control SQL snapshot')=>{if(!v)throw Error(message);};
 const MAX_ROWS=100000;
-const SUPPORTED_SCHEMA_VERSION=38;
+const SUPPORTED_SCHEMA_VERSIONS=new Set([38,39]);
 
 function parseJson(value,label){
   if(typeof value!=='string')throw Error(`Missing ${label}`);
@@ -16,20 +16,22 @@ function millis(value,label){
   const result=value.getTime();check(Number.isSafeInteger(result)&&result>0,`Invalid ${label}`);return result;
 }
 function scoped(input){
+  check(input && Object.keys(input).every(k=>['applicationId','environment','snapshotId','generation','previousDigest','createdAt','actor'].includes(k)));
   check(ID(input?.applicationId,256)&&ID(input?.environment,128)&&hex(input?.snapshotId));
   check(Number.isSafeInteger(input.generation)&&input.generation>=1);
-  check(input.previousDigest===null||hex(input.previousDigest));
+  check(input.generation===1?input.previousDigest===null:hex(input.previousDigest));
   check(Number.isSafeInteger(input.createdAt)&&input.createdAt>0);
   return {applicationId:input.applicationId,environment:input.environment};
 }
 function boundedRows(rows,label,limit){
-  check(Array.isArray(rows)&&rows.length<=limit,`Invalid ${label} rows`);
+  check(Array.isArray(rows),`Invalid ${label} rows`);
+  check(rows.length<=limit,`${label} row limit reached`);
   return rows;
 }
 function parseTargets(value,label,allowEmpty=false){
   const rows=typeof value==='string'?parseJson(value,label):value;
   check(Array.isArray(rows)&&(allowEmpty?rows.length>=0:rows.length>=1)&&rows.length<=32,`Invalid ${label}`);
-  check(rows.every(x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(x))&&new Set(rows).size===rows.length,`Invalid ${label}`);
+  check(rows.every(x=>typeof x==='string'&&!/[^a-z0-9_-]/.test(x)&&/^[a-z][a-z0-9_-]{0,63}$/.test(x))&&new Set(rows).size===rows.length,`Invalid ${label}`);
   return rows;
 }
 function parseNullableHex(value,label){check(value===null||hex(value),`Invalid ${label}`);return value;}
@@ -61,8 +63,9 @@ function mapPassport(row){
   check(['pending','leased','completed','blocked'].includes(row.state));
   check(Number.isSafeInteger(row.attempts)&&row.attempts>=0&&Number.isSafeInteger(row.total_attempts)&&row.total_attempts>=0);
   const targets=parseTargets(row.targets,'passport targets');
-  const verified=parseTargets(row.verified_targets??[],'passport verified targets',true);
-  check(verified.every(t=>targets.includes(t)));
+  const verified=parseTargets(row.verified_targets,'passport verified targets',true);
+  check(verified.every((t,i)=>t===targets[i])&&(row.state==='completed')===(verified.length===targets.length),'Invalid passport verification prefix');
+  check(Number.isSafeInteger(row.max_attempts)&&row.max_attempts>=1&&row.max_attempts<=100&&row.attempts<=row.max_attempts&&row.total_attempts>=row.attempts);
   return {backupId:row.backup_id,manifestId:row.manifest_id,passportDigest:row.passport_digest,targets,verifiedTargets:verified,state:row.state==='leased'?'pending':row.state,attempts:row.attempts,totalAttempts:row.total_attempts,nextAttemptAt:millis(row.next_attempt_at,'passport next_attempt_at')};
 }
 function mapRetention(row){
@@ -116,31 +119,33 @@ export function createPostgresBackupControlExporter({
     const scope=scoped(input),actor=input.actor;
     await gate(scope,actor,'backup_control_snapshot_export');
     return withMaintenanceBarrier({...scope,actor,action:'backup_control_snapshot_export'},async barrier=>{
-      check(barrier&&barrier.held===true,'Maintenance barrier not held');
+      check(typeof barrier?.assertHeld==='function','Maintenance barrier not held');
+      const assertHeld=async()=>check(await barrier.assertHeld()===true,'Maintenance barrier lost');
+      await assertHeld();
       await gate(scope,actor,'backup_control_snapshot_export');
       const db=await pool.connect();let begun=false,discard=true;
       try{
         await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');begun=true;
         const version=await schemaRegistry.readVersion(db,{...scope,actor});
-        check(version===SUPPORTED_SCHEMA_VERSION,'Unsupported Backup Control Catalog schema version');
+        check(SUPPORTED_SCHEMA_VERSIONS.has(version),'Unsupported Backup Control Catalog schema version');
         const args=[scope.applicationId,scope.environment,maxRows+1];
-        const query=async(sql,label)=>boundedRows((await db.query(sql,args)).rows,label,maxRows);
-        const [catalogRows,deliveryRows,passportRows,scheduleRows,retentionRows,drillRows,holdRows,auditRows]=await Promise.all([
-          query('SELECT backup_id,state,targets,pin,result,created_at,updated_at FROM shared_backup_catalog WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','catalog'),
-          query('SELECT backup_id,manifest_id,state,attempts,next_attempt_at FROM shared_backup_delivery_jobs WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','delivery jobs'),
-          query('SELECT backup_id,manifest_id,passport_digest,targets,verified_targets,state,attempts,total_attempts,next_attempt_at FROM shared_backup_passport_jobs WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','passport jobs'),
-          query('SELECT revision,profile_id,enabled,interval_seconds,next_run_at FROM shared_backup_capture_schedules WHERE application_id=$1 AND environment=$2 LIMIT $3','capture schedule'),
-          query('SELECT backup_id,manifest_id,targets,started_at,finished_at FROM shared_backup_retention WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','retention'),
-          query('SELECT backup_id,drill_id,manifest_id,policy_id,required_checks,state,started_at,finished_at FROM shared_backup_recovery_drills WHERE application_id=$1 AND environment=$2 ORDER BY sequence_id LIMIT $3','recovery drills'),
-          boundedRows(await holdsReader(db,{...scope,actor,limit:maxRows+1}), 'preservation holds',maxRows),
-          boundedRows(await auditReader(db,{...scope,actor,limit:maxRows+1}), 'audit events',maxRows)
-        ]);
+        const fenced=async(read)=>{await assertHeld();const rows=await read();await assertHeld();return rows;};
+        const query=async(sql,label)=>fenced(async()=>{const rows=boundedRows((await db.query(sql,args)).rows,label,maxRows);for(const row of rows)check(row.application_id===scope.applicationId&&row.environment===scope.environment,'SQL source scope mismatch');return rows;});
+        const catalogRows=await query('SELECT application_id,environment,backup_id,state,CASE WHEN octet_length(targets)<=4096 THEN targets END AS targets,CASE WHEN pin IS NULL THEN NULL ELSE jsonb_build_object(\'reference\',jsonb_build_object(\'objectId\',pin::jsonb#>\'{reference,objectId}\',\'size\',pin::jsonb#>\'{reference,size}\',\'keyId\',pin::jsonb#>\'{reference,keyId}\'),\'eligibleTargets\',pin::jsonb->\'eligibleTargets\')::text END AS pin,CASE WHEN result IS NULL THEN NULL ELSE jsonb_build_object(\'reference\',jsonb_build_object(\'objectId\',result::jsonb#>\'{reference,objectId}\'),\'allVerified\',result::jsonb->\'allVerified\',\'completeTargets\',result::jsonb->\'completeTargets\')::text END AS result,created_at,updated_at FROM shared_backup_catalog WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','catalog');
+        const deliveryRows=await query('SELECT application_id,environment,backup_id,manifest_id,state,attempts,next_attempt_at FROM shared_backup_delivery_jobs WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','delivery jobs');
+        const passportRows=await query('SELECT application_id,environment,backup_id,manifest_id,passport_digest,targets,verified_targets,state,attempts,max_attempts,total_attempts,next_attempt_at FROM shared_backup_passport_jobs WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','passport jobs');
+        const scheduleRows=await query('SELECT application_id,environment,revision,profile_id,enabled,interval_seconds,next_run_at FROM shared_backup_capture_schedules WHERE application_id=$1 AND environment=$2 LIMIT $3','capture schedule');
+        const retentionRows=await query('SELECT application_id,environment,backup_id,manifest_id,targets,started_at,finished_at FROM shared_backup_retention WHERE application_id=$1 AND environment=$2 ORDER BY backup_id LIMIT $3','retention');
+        const drillRows=await query('SELECT application_id,environment,backup_id,drill_id,manifest_id,policy_id,required_checks,state,started_at,finished_at FROM shared_backup_recovery_drills WHERE application_id=$1 AND environment=$2 ORDER BY sequence_id LIMIT $3','recovery drills');
+        const holdRows=await fenced(async()=>boundedRows(await holdsReader(db,{...scope,actor,limit:maxRows+1}), 'preservation holds',maxRows));
+        const auditRows=await fenced(async()=>boundedRows(await auditReader(db,{...scope,actor,limit:maxRows+1}), 'audit events',maxRows));
         check(scheduleRows.length<=1,'Duplicate capture schedules');
         const catalog=catalogRows.map(mapCatalog);
         const deliveryJobs=deliveryRows.map(mapDelivery);
         const passportJobs=passportRows.map(mapPassport);
         const retention=retentionRows.map(mapRetention);
         const drills=drillRows.map(mapDrill);
+        for(const row of [...holdRows,...auditRows])check(row.application_id===scope.applicationId&&row.environment===scope.environment,'Supplemental source scope mismatch');
         const holds=holdRows.map(mapHold);
         const audit=auditRows.map(mapAudit);
         const catalogById=new Map(catalog.map(row=>[row.backupId,row]));
@@ -151,16 +156,18 @@ export function createPostgresBackupControlExporter({
         }
         check(await schemaRegistry.readVersion(db,{...scope,actor})===version,'Schema version changed during export');
         await gate(scope,actor,'backup_control_snapshot_export');
+        await assertHeld();
         const sealed=codec.seal({
           ...scope,snapshotId:input.snapshotId,generation:input.generation,
           previousDigest:input.previousDigest,createdAt:input.createdAt,schemaVersion:version,
           catalog,deliveryJobs,passportJobs,schedule:mapSchedule(scheduleRows[0]??null),
           retention,drills,holds,audit
         });
-        check(Buffer.isBuffer(sealed?.bytes)&&hex(sealed.digest)&&sealed.size===sealed.bytes.length);
+        check(Buffer.isBuffer(sealed?.bytes)&&hex(sealed.digest)&&sealed.size===sealed.bytes.length&&createHash('sha256').update(sealed.bytes).digest('hex')===sealed.digest);
+        await assertHeld();
         await db.query('COMMIT');begun=false;discard=false;
         await gate(scope,actor,'backup_control_snapshot_export');
-        check(barrier.held===true,'Maintenance barrier lost');
+        await assertHeld();
         return {bytes:Buffer.from(sealed.bytes),digest:sealed.digest,size:sealed.size,snapshotId:input.snapshotId,generation:input.generation,schemaVersion:version};
       }finally{
         try{if(begun){await db.query('ROLLBACK');discard=false;}}finally{db.release(discard);}
@@ -169,3 +176,4 @@ export function createPostgresBackupControlExporter({
   }
   return Object.freeze({export:exportSnapshot});
 }
+

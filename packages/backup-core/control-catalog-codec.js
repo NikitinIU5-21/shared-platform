@@ -4,27 +4,33 @@ export const BACKUP_CONTROL_FORMAT_VERSION=1;
 export const MAX_BACKUP_CONTROL_SNAPSHOT_BYTES=8*1024*1024;
 const HEX=/^[a-f0-9]{64}$/;
 const id=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^\x21-\x7e]/.test(v);
-const hex=v=>typeof v==='string'&&HEX.test(v);
+const hex=v=>typeof v==='string'&&v.length===64&&HEX.test(v);
 const integer=(v,min=0,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 const check=v=>{if(!v)throw Error('Invalid backup control snapshot');};
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
-const targets=v=>{
-  check(Array.isArray(v)&&v.length<=32);
+const targets=(v,{ordered=false,allowEmpty=false}={})=>{
+  check(Array.isArray(v)&&v.length<=32&&(allowEmpty||v.length>0));
   const out=[...v];
-  check(out.every(x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(x))&&new Set(out).size===out.length);
-  return out.sort();
+  check(out.every(x=>typeof x==='string'&&!/[^a-z0-9_-]/.test(x)&&/^[a-z][a-z0-9_-]{0,63}$/.test(x))&&new Set(out).size===out.length);
+  return ordered?out:out.sort();
 };
 const unique=(rows,key)=>{const seen=new Set();for(const row of rows){const value=key(row);check(!seen.has(value));seen.add(value);}};
-const sort=(rows,key)=>rows.sort((a,b)=>key(a).localeCompare(key(b)));
+const sort=(rows,key)=>rows.sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0);
+const fields=(v,allowed)=>check(v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>allowed.includes(k)));
 function normalize(input){
   check(input&&typeof input==='object'&&!Array.isArray(input));
+  fields(input,['formatVersion','schemaVersion','applicationId','environment','snapshotId','generation','previousDigest','createdAt','catalog','deliveryJobs','passportJobs','schedule','retention','drills','holds','audit']);
   check(input.formatVersion===undefined||input.formatVersion===BACKUP_CONTROL_FORMAT_VERSION);
   check(id(input.applicationId,256)&&id(input.environment,128)&&hex(input.snapshotId));
   check(integer(input.generation,1,Number.MAX_SAFE_INTEGER));
-  check(input.previousDigest===null||hex(input.previousDigest));
+  check(input.generation===1?input.previousDigest===null:hex(input.previousDigest));
   check(integer(input.createdAt,1));
   check(integer(input.schemaVersion,1,65535));
+  const collections=['catalog','deliveryJobs','passportJobs','retention','drills','holds','audit'];
+  for(const name of collections)check(Array.isArray(input[name])&&input[name].length<=100000);
+  check(Object.hasOwn(input,'schedule'));
   const catalog=(input.catalog??[]).map(r=>{
+    fields(r,['backupId', 'state', 'manifestId', 'targets', 'createdAt', 'updatedAt']);
     check(hex(r?.backupId)&&['reserved','pinned','recorded'].includes(r.state));
     check(r.manifestId===null||hex(r.manifestId));
     check(integer(r.createdAt,1)&&integer(r.updatedAt,r.createdAt));
@@ -32,44 +38,51 @@ function normalize(input){
     return {backupId:r.backupId,state:r.state,manifestId:r.manifestId,targets:targets(r.targets),createdAt:r.createdAt,updatedAt:r.updatedAt};
   });
   const deliveryJobs=(input.deliveryJobs??[]).map(r=>{
+    fields(r,['backupId', 'manifestId', 'state', 'attempts', 'totalAttempts', 'nextAttemptAt']);
     check(hex(r?.backupId)&&hex(r.manifestId)&&['pending','leased','completed','blocked'].includes(r.state));
-    check(integer(r.attempts)&&integer(r.totalAttempts??r.attempts)&&integer(r.nextAttemptAt,1));
+    check(integer(r.attempts)&&integer(r.totalAttempts??r.attempts,r.attempts)&&integer(r.nextAttemptAt,1));
     return {backupId:r.backupId,manifestId:r.manifestId,state:r.state==='leased'?'pending':r.state,attempts:r.attempts,totalAttempts:r.totalAttempts??r.attempts,nextAttemptAt:r.nextAttemptAt};
   });
   const passportJobs=(input.passportJobs??[]).map(r=>{
+    fields(r,['backupId', 'manifestId', 'passportDigest', 'targets', 'verifiedTargets', 'state', 'attempts', 'totalAttempts', 'nextAttemptAt']);
     check(hex(r?.backupId)&&hex(r.manifestId)&&hex(r.passportDigest));
     check(['pending','leased','completed','blocked'].includes(r.state));
-    check(integer(r.attempts)&&integer(r.totalAttempts??r.attempts)&&integer(r.nextAttemptAt,1));
-    const replicaTargets=targets(r.targets),verifiedTargets=targets(r.verifiedTargets??[]);
-    check(verifiedTargets.every(t=>replicaTargets.includes(t)));
+    check(integer(r.attempts)&&integer(r.totalAttempts??r.attempts,r.attempts)&&integer(r.nextAttemptAt,1));
+    const replicaTargets=targets(r.targets,{ordered:true}),verifiedTargets=targets(r.verifiedTargets,{ordered:true,allowEmpty:true});
+    check(verifiedTargets.every((t,i)=>t===replicaTargets[i])&&(r.state==='completed')===(verifiedTargets.length===replicaTargets.length));
     return {backupId:r.backupId,manifestId:r.manifestId,passportDigest:r.passportDigest,targets:replicaTargets,verifiedTargets,state:r.state==='leased'?'pending':r.state,attempts:r.attempts,totalAttempts:r.totalAttempts??r.attempts,nextAttemptAt:r.nextAttemptAt};
   });
   const schedule=input.schedule??null;
   let normalizedSchedule=null;
   if(schedule!==null){
+    fields(schedule,['revision','profileId','enabled','intervalSeconds','nextRunAt']);
     check(integer(schedule.revision,1)&&hex(schedule.profileId)&&typeof schedule.enabled==='boolean');
     check(integer(schedule.intervalSeconds,300,2592000)&&integer(schedule.nextRunAt,1));
     normalizedSchedule={revision:schedule.revision,profileId:schedule.profileId,enabled:schedule.enabled,intervalSeconds:schedule.intervalSeconds,nextRunAt:schedule.nextRunAt};
   }
   const retention=(input.retention??[]).map(r=>{
+    fields(r,['backupId', 'manifestId', 'targets', 'startedAt', 'finishedAt']);
     check(hex(r?.backupId)&&hex(r.manifestId)&&integer(r.startedAt,1));
     check(r.finishedAt===null||integer(r.finishedAt,r.startedAt));
     return {backupId:r.backupId,manifestId:r.manifestId,targets:targets(r.targets),startedAt:r.startedAt,finishedAt:r.finishedAt};
   });
   const drills=(input.drills??[]).map(r=>{
+    fields(r,['backupId', 'drillId', 'manifestId', 'policyId', 'requiredChecks', 'state', 'startedAt', 'finishedAt']);
     check(hex(r?.backupId)&&hex(r.drillId)&&hex(r.manifestId)&&hex(r.policyId));
     check(['running','passed','failed'].includes(r.state)&&Array.isArray(r.requiredChecks)&&r.requiredChecks.length<=64);
     const requiredChecks=[...r.requiredChecks];
     check(requiredChecks.every(x=>id(x,96))&&new Set(requiredChecks).size===requiredChecks.length);
-    check(integer(r.startedAt,1)&&(r.finishedAt===null||integer(r.finishedAt,r.startedAt)));
+    check(integer(r.startedAt,1)&&(r.finishedAt===null||integer(r.finishedAt,r.startedAt))&&(r.state==='running')===(r.finishedAt===null));
     // Drill outcomes are historical only. They are never promoted to fresh proof.
     return {backupId:r.backupId,drillId:r.drillId,manifestId:r.manifestId,policyId:r.policyId,requiredChecks:requiredChecks.sort(),state:r.state,startedAt:r.startedAt,finishedAt:r.finishedAt};
   });
   const holds=(input.holds??[]).map(r=>{
+    fields(r,['backupId', 'holdId', 'reasonCode', 'createdAt', 'active']);
     check(hex(r?.backupId)&&hex(r.holdId)&&id(r.reasonCode,96)&&integer(r.createdAt,1)&&typeof r.active==='boolean');
     return {backupId:r.backupId,holdId:r.holdId,reasonCode:r.reasonCode,createdAt:r.createdAt,active:r.active};
   });
   const audit=(input.audit??[]).map(r=>{
+    fields(r,['eventId', 'eventType', 'occurredAt', 'actorRef']);
     check(hex(r?.eventId)&&id(r.eventType,96)&&integer(r.occurredAt,1));
     check(r.actorRef===null||hex(r.actorRef));
     return {eventId:r.eventId,eventType:r.eventType,occurredAt:r.occurredAt,actorRef:r.actorRef??null};
@@ -110,7 +123,7 @@ function wire(s){
 }
 function fromWire(w){
   check(Array.isArray(w)&&w.length===16);
-  const rows=(v,n)=>{check(Array.isArray(v));return v.map(r=>{check(Array.isArray(r)&&r.length===n);return r;});};
+  const rows=(v,n)=>{check(Array.isArray(v)&&v.length<=100000);return v.map(r=>{check(Array.isArray(r)&&r.length===n);return r;});};
   return normalize({formatVersion:w[0],schemaVersion:w[1],applicationId:w[2],environment:w[3],snapshotId:w[4],generation:w[5],previousDigest:w[6],createdAt:w[7],
     catalog:rows(w[8],6).map(([backupId,state,manifestId,targets,createdAt,updatedAt])=>({backupId,state,manifestId,targets,createdAt,updatedAt})),
     deliveryJobs:rows(w[9],6).map(([backupId,manifestId,state,attempts,totalAttempts,nextAttemptAt])=>({backupId,manifestId,state,attempts,totalAttempts,nextAttemptAt})),
@@ -152,3 +165,4 @@ export function createBackupControlSnapshotCodec({cipher}={}){
     }
   });
 }
+

@@ -66,3 +66,17 @@ test('rejects truncated, oversized and non-canonical payloads',()=>{
  const f=fixture();f.catalog=Array(100001).fill(f.catalog[0]);
  assert.throws(()=>codec.seal(f),/snapshot/);
 });
+
+test('retains ordered passport roster, rejects non-prefix and inconsistent completion',()=>{
+ const f=fixture(),job=f.passportJobs[0];
+ f.passportJobs=[{...job,targets:['offsite','local'],verifiedTargets:['offsite']}];
+ const sealed=codec.seal(f);
+ assert.deepEqual(codec.open({...f,bytes:sealed.bytes,digest:sealed.digest}).passportJobs[0].targets,['offsite','local']);
+ for(const patch of [{verifiedTargets:['local']},{state:'completed'},{verifiedTargets:['offsite','local']},{targets:[]}])
+   assert.throws(()=>codec.seal({...f,passportJobs:[{...f.passportJobs[0],...patch}]}),/snapshot/);
+});
+test('rejects missing collections, unknown fields, invalid chain and identifiers',()=>{
+ const f=fixture();
+ for(const patch of [{holds:undefined},{generation:2},{previousDigest:'a'.repeat(64)},{snapshotId:snapshotId+'\n'},{catalog:[{...f.catalog[0],secret:'ignored'}]},{unexpected:true}])
+   assert.throws(()=>codec.seal({...f,...patch}),/snapshot/);
+});
