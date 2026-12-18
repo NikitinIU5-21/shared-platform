@@ -34,14 +34,21 @@ function storage(read, create) {
 }
 
 // Inject a configured AWS SDK v3 client and command constructors from the host.
-export function createS3BackupStorage({client,PutObjectCommand,GetObjectCommand,bucket,prefix='backups',timeoutMs=30000}={}) {
-  check(typeof client?.send === 'function' && typeof PutObjectCommand === 'function' && typeof GetObjectCommand === 'function');
+export function createS3BackupStorage(options) { return s3(options,false); }
+export function createS3BackupRemover(options) { return s3(options,true); }
+
+function s3({client,PutObjectCommand,GetObjectCommand,DeleteObjectCommand,bucket,prefix='backups',timeoutMs=30000,
+  unversionedConditionalDelete=false}={},removal) {
+  check(typeof client?.send === 'function' && typeof (removal ? DeleteObjectCommand : PutObjectCommand) === 'function' && typeof GetObjectCommand === 'function');
   check(typeof bucket === 'string' && /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket) && !bucket.includes('..'));
   check(typeof prefix === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(prefix));
   check(Number.isInteger(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= 120000);
   const object = key => ({Bucket:bucket,Key:prefix+'/'+key});
+  const getObject = key => client.send(new GetObjectCommand(object(key)),{abortSignal:AbortSignal.timeout(timeoutMs)});
   async function read(key,size) {
-    const {Body,ContentLength} = await client.send(new GetObjectCommand(object(key)),{abortSignal:AbortSignal.timeout(timeoutMs)});
+    return consume(await getObject(key),size);
+  }
+  async function consume({Body,ContentLength},size) {
     try {
       check(ContentLength === size && typeof Body?.[Symbol.asyncIterator] === 'function');
       const result = Buffer.alloc(size);
@@ -65,13 +72,46 @@ export function createS3BackupStorage({client,PutObjectCommand,GetObjectCommand,
       throw error;
     }
   }
+  if (removal) {
+    check(unversionedConditionalDelete === true);
+    async function lookup(key) {
+      try { return await getObject(key); }
+      catch (err) {
+        if (err?.name === 'NoSuchKey' && err.$metadata?.httpStatusCode === 404) return null;
+        throw err;
+      }
+    }
+    return Object.freeze({async removeVerified(input) {
+      const v = {...input}, key = location(v);
+      const response = await lookup(key);
+      if (!response) return 'absent';
+      const bytes = await consume(response,v.size);
+      const tag = response.ETag;
+      check(digest(bytes) === v.objectId && response.VersionId === undefined);
+      check(typeof tag === 'string' && /^"[a-zA-Z0-9._-]{1,256}"$/.test(tag));
+      const command = new DeleteObjectCommand({...object(key),IfMatch:tag});
+      // Reject SDK versions that drop the conditional header during serialization.
+      command.middlewareStack.add(next=>async args=>{
+        check(args.request.headers['if-match'] === tag);
+        return next(args);
+      },{step:'finalizeRequest',priority:'high',name:'requireRetentionIfMatch'});
+      await client.send(command,{abortSignal:AbortSignal.timeout(timeoutMs)});
+      const after = await lookup(key);
+      after?.Body?.destroy?.();
+      check(after === null);
+      return 'removed';
+    }});
+  }
   return storage(read,create);
 }
 
 // Host owns the authenticated ssh2 SFTP channel, its deadlines and reconnects.
-export function createSftpBackupStorage({sftp,rootDir}={}) {
+export function createSftpBackupStorage(options) { return ssh(options,false); }
+export function createSftpBackupRemover(options) { return ssh(options,true); }
+
+function ssh({sftp,rootDir,exclusiveAccess=false}={},removal) {
   check(typeof rootDir === 'string' && rootDir.length <= 512 && /^(?:\/[a-zA-Z0-9_-]+)+$/.test(rootDir));
-  check(['open','close','read','write','lstat','unlink','ext_openssh_hardlink'].every(k => typeof sftp?.[k] === 'function'));
+  check(['open','close','read','lstat','unlink',...(removal?['realpath']:['write','ext_openssh_hardlink'])].every(k => typeof sftp?.[k] === 'function'));
   const call = (method,...args) => new Promise((resolve,reject) => {
     sftp[method](...args,(err,value) => err ? reject(err) : resolve(value));
   });
@@ -110,6 +150,36 @@ export function createSftpBackupStorage({sftp,rootDir}={}) {
         throw error;
       }
     } finally { await call('unlink',temp); }
+  }
+  if (removal) {
+    // SFTP unlink is path-based. Host must serialize all writers with maintenance.
+    check(exclusiveAccess === true);
+    async function root() {
+      check(await call('realpath',rootDir) === rootDir);
+      check((await call('lstat',rootDir)).isDirectory());
+    }
+    async function lookup(path) {
+      try { return await call('lstat',path); }
+      catch (err) {
+        if (err?.code !== 2) throw err;
+        await root();
+        return null;
+      }
+    }
+    return Object.freeze({async removeVerified(input) {
+      const v = {...input}, key = location(v), path = rootDir+'/'+key;
+      await root();
+      const before = await lookup(path);
+      if (!before) return 'absent';
+      check(before.isFile() && before.size === v.size);
+      check(digest(await read(key,v.size)) === v.objectId);
+      await root();
+      const after = await call('lstat',path);
+      check(after.isFile() && ['size','mtime','mode','uid','gid'].every(k=>before[k]===after[k]));
+      await call('unlink',path);
+      check(await lookup(path) === null);
+      return 'removed';
+    }});
   }
   return storage(read,create);
 }
