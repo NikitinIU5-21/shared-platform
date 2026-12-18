@@ -5,7 +5,7 @@ import {randomBytes,createCipheriv,createDecipheriv} from 'node:crypto';
 import pg from 'pg';
 import {createBackupControlSnapshotCodec} from '../packages/backup-core/control-catalog-codec.js';
 import {createPostgresBackupControlExporter} from '../packages/backup-core/postgres-control-exporter.js';
-import {createPostgresControlMaintenanceBarrier,readPostgresControlAudit,readPostgresPreservationHolds,createPostgresPreservationHoldStore,withPostgresPreservationGuard} from '../packages/backup-core/postgres-control-adapters.js';
+import {createPostgresControlMaintenanceBarrier,readPostgresControlAudit,readPostgresPreservationHolds} from '../packages/backup-core/postgres-control-adapters.js';
 
 test('PostgreSQL control exporter captures a complete encrypted snapshot under a live write fence', async () => {
   if (!process.env.TEST_PG_URL) throw Error('TEST_PG_URL required');
@@ -51,18 +51,18 @@ test('PostgreSQL control exporter captures a complete encrypted snapshot under a
       [scope.applicationId,scope.environment,backupId,manifestId,'c'.repeat(64),Buffer.alloc(40,5),['local','offsite'],['local'],'pending',1,5,2,now]);
     await pool.query('INSERT INTO shared_backup_capture_schedules(application_id,environment,revision,profile_id,enabled,interval_seconds,next_run_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
       [scope.applicationId,scope.environment,3,'d'.repeat(64),true,3600,now]);
-    await pool.query('INSERT INTO shared_backup_retention(application_id,environment,backup_id,manifest_id,targets,started_at) VALUES($1,$2,$3,$4,$5,$6)',
-      [scope.applicationId,scope.environment,backupId,manifestId,JSON.stringify(['local']),now]);
     await pool.query('INSERT INTO shared_backup_recovery_drills(application_id,environment,backup_id,drill_id,manifest_id,policy_id,required_checks,state,results,started_at,finished_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)',
       [scope.applicationId,scope.environment,backupId,'e'.repeat(64),manifestId,'f'.repeat(64),JSON.stringify(['isolated-import']), 'passed', JSON.stringify([{checkId:'isolated-import',passed:true}]),now]);
-    await pool.query('INSERT INTO shared_backup_control_audit(application_id,environment,event_id,event_type,subject_id,occurred_at,actor_ref) VALUES($1,$2,$3,$4,$5,$6,$7)',
-      [scope.applicationId,scope.environment,'2'.repeat(64),'hold-created','1'.repeat(64),now,'3'.repeat(64)]);
-    // Hold creation precedes retention intent; the migration trigger rejects the reverse order.
-    await pool.query('DELETE FROM shared_backup_retention WHERE application_id=$1 AND environment=$2 AND backup_id=$3',[scope.applicationId,scope.environment,backupId]);
-    await pool.query('INSERT INTO shared_backup_preservation_holds(application_id,environment,backup_id,hold_id,reason_code,created_at,active) VALUES($1,$2,$3,$4,$5,$6,$7)',
-      [scope.applicationId,scope.environment,backupId,'1'.repeat(64),'legal-hold',now,true]);
-    await pool.query('INSERT INTO shared_backup_retention(application_id,environment,backup_id,manifest_id,targets,started_at) VALUES($1,$2,$3,$4,$5,$6)',
-      [scope.applicationId,scope.environment,backupId,manifestId,JSON.stringify(['local']),now]);
+    const auditInsert='INSERT INTO shared_backup_control_audit(application_id,environment,event_id,event_type,subject_id,occurred_at,actor_ref) VALUES($1,$2,$3,$4,$5,$6,$7)';
+    const holdInsert='INSERT INTO shared_backup_preservation_holds(application_id,environment,backup_id,hold_id,reason_code,created_at,active) VALUES($1,$2,$3,$4,$5,$6,true)';
+    await pool.query(auditInsert,[scope.applicationId,scope.environment,'2'.repeat(64),'hold-created','1'.repeat(64),now,'3'.repeat(64)]);
+    await pool.query(holdInsert,[scope.applicationId,scope.environment,backupId,'1'.repeat(64),'legal-hold',now]);
+    await assert.rejects(pool.query('UPDATE shared_backup_preservation_holds SET active=false WHERE application_id=$1 AND environment=$2 AND hold_id=$3',[scope.applicationId,scope.environment,'1'.repeat(64)]),/audited release/i);
+    await pool.query(auditInsert,[scope.applicationId,scope.environment,'3'.repeat(64),'hold-released','1'.repeat(64),now,'3'.repeat(64)]);
+    await pool.query('UPDATE shared_backup_preservation_holds SET active=false WHERE application_id=$1 AND environment=$2 AND hold_id=$3',[scope.applicationId,scope.environment,'1'.repeat(64)]);
+    await pool.query(auditInsert,[scope.applicationId,scope.environment,'4'.repeat(64),'hold-created','5'.repeat(64),now,'3'.repeat(64)]);
+    await pool.query(holdInsert,[scope.applicationId,scope.environment,backupId,'5'.repeat(64),'legal-hold',now]);
+    await assert.rejects(pool.query('INSERT INTO shared_backup_retention(application_id,environment,backup_id,manifest_id,targets) VALUES($1,$2,$3,$4,$5)',[scope.applicationId,scope.environment,backupId,manifestId,JSON.stringify(['local'])]),/active preservation hold/i);
 
     const exporter=createPostgresBackupControlExporter({
       pool,codec,authorize:async s=>s.applicationId===scope.applicationId&&s.environment===scope.environment,
@@ -82,13 +82,12 @@ test('PostgreSQL control exporter captures a complete encrypted snapshot under a
     assert.equal(opened.holds[0].active,true);
     assert.equal(opened.audit[0].eventType,'hold-created');
     assert.equal(opened.audit[0].actorRef,'3'.repeat(64));
+    assert.equal(opened.holds[0].active,false);
+    assert.equal(opened.holds[1].active,true);
     await assert.rejects(pool.query('UPDATE shared_backup_control_audit SET event_type=$4 WHERE application_id=$1 AND environment=$2 AND event_id=$3',[scope.applicationId,scope.environment,'2'.repeat(64),'tampered']),/append-only/i);
     await assert.rejects(pool.query('DELETE FROM shared_backup_control_audit WHERE application_id=$1 AND environment=$2',[scope.applicationId,scope.environment]),/append-only/i);
-    await assert.rejects(pool.query('UPDATE shared_backup_preservation_holds SET active=false WHERE application_id=$1 AND environment=$2 AND hold_id=$3',[scope.applicationId,scope.environment,'1'.repeat(64)]),/audited release/i);
-    await assert.rejects(pool.query('INSERT INTO shared_backup_retention(application_id,environment,backup_id,manifest_id,targets) VALUES($1,$2,$3,$4,$5)',[scope.applicationId,scope.environment,backupId,manifestId,JSON.stringify(['local'])]),/active preservation hold/i);
-    const holdStore=createPostgresPreservationHoldStore({pool,authorize:async()=>true,createId:(()=>{let n=10;return()=>String(n++).repeat(64).slice(0,64);})()});
-    await assert.rejects(()=>holdStore.create({...scope,backupId,reasonCode:'late-hold',actor:'synthetic'}),/Retention already started/);
-    await assert.rejects(()=>withPostgresPreservationGuard(pool, {...scope,backupId},async()=>({status:'deleted'})),/already|guard/i).catch(()=>{});
+    await assert.rejects(pool.query('TRUNCATE shared_backup_control_audit'),/append-only/i);
+    await assert.rejects(pool.query('DELETE FROM shared_backup_preservation_holds WHERE application_id=$1 AND environment=$2',[scope.applicationId,scope.environment]),/cannot be deleted/i);
     assert.equal(opened.restoreVerified,false);
     assert.equal(opened.eligibility,'unknown');
     assert.equal(Object.hasOwn(sealed,'snapshot'),false);

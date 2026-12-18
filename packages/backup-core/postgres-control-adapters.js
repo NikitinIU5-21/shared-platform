@@ -33,7 +33,7 @@ function validAudit(v){
     throw Error('Invalid backup control audit event');
 }
 export async function appendPostgresControlAudit(db,event){
-  validAudit(event);
+  args(event);validAudit(event);
   const {rowCount}=await db.query(
     'INSERT INTO shared_backup_control_audit(application_id,environment,event_id,event_type,subject_id,actor_ref) VALUES($1,$2,$3,$4,$5,$6)',
     [event.applicationId,event.environment,event.eventId,event.eventType,event.subjectId??null,event.actorRef??null]
@@ -97,11 +97,12 @@ export function createPostgresPreservationHoldStore({pool,authorize,createId=()=
     },
     async list(input={}){
       const scope={applicationId:input.applicationId,environment:input.environment};
-      args(scope);await gate(scope,input.actor,'backup_preservation_hold_list');
+      args(scope);const limit=input.limit??100;if(!Number.isSafeInteger(limit)||limit<1||limit>1000)throw Error('Invalid preservation hold list limit');
+      await gate(scope,input.actor,'backup_preservation_hold_list');
       const db=await pool.connect();
       try{
-        const {rows}=await db.query('SELECT backup_id,hold_id,reason_code,created_at,active FROM shared_backup_preservation_holds WHERE application_id=$1 AND environment=$2 ORDER BY created_at,hold_id LIMIT $3',[scope.applicationId,scope.environment,Math.min(input.limit??100,1001)]);
-        if(rows.length>1000)throw Error('Preservation hold list row limit reached');
+        const {rows}=await db.query('SELECT backup_id,hold_id,reason_code,created_at,active FROM shared_backup_preservation_holds WHERE application_id=$1 AND environment=$2 ORDER BY created_at,hold_id LIMIT $3',[scope.applicationId,scope.environment,limit+1]);
+        if(rows.length>limit)throw Error('Preservation hold list row limit reached');
         await gate(scope,input.actor,'backup_preservation_hold_list');
         return rows.map(r=>({backupId:r.backup_id,holdId:r.hold_id,reasonCode:r.reason_code,createdAt:r.created_at,active:r.active}));
       }finally{db.release();}

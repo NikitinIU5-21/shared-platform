@@ -54,4 +54,4 @@ npm test
 
 
 ### Backup Control Audit & Preservation Holds
-В отдельной ветке `feat/backup-control-audit-holds-enforcement` реализуется migration 040: append-only audit, audited hold lifecycle и блокировка retention при активном hold. Добавлены Node adapters и обязательный retention guard; ожидается CI и disposable PostgreSQL qualification. Не применять на production.
+В отдельной ветке `feat/backup-control-audit-holds-enforcement` реализуется migration 040: append-only audit, audited hold lifecycle и блокировка retention при активном hold. Добавлены Node adapters и обязательный retention guard; PR #123, ожидается CI и disposable PostgreSQL qualification. Не применять на production.
