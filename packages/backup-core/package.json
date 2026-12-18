@@ -30,7 +30,9 @@
     "./postgres-monitor": "./postgres-monitor.js",
     "./restore": "./restore.js",
     "./postgres-recovery-guard": "./postgres-recovery-guard.js",
-    "./postgres-recovery-evidence": "./postgres-recovery-evidence.js"
+    "./postgres-recovery-evidence": "./postgres-recovery-evidence.js",
+    "./s3-passport-store": "./s3-passport-store.js",
+    "./recovery-catalog": "./recovery-catalog.js"
   },
   "engines": {
     "node": ">=22"

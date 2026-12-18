@@ -59,3 +59,5 @@ The append-only attempt history (with one terminal update per completed attempt)
 - [ ] Emergency cutover, rollback and plaintext cleanup procedures personally exercised by the responsible operator.
 
 Shared-platform tests cover synthetic capture, alternate-target recovery, import of both SQL engine fixtures, file/configuration contents, evidence freshness and retention checks. They do not execute the above production acceptance checklist. Track each application's rollout separately.
+
+If the original SQL catalog is unavailable, the [independent recovery catalog](backup-independent-catalog.md) can discover and authenticate historical passport candidates from surviving local/S3 replicas. Record missing replicas or conflicts; independently establish retirement eligibility and the exclusive maintenance barrier before import.

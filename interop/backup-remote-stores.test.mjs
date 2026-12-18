@@ -5,7 +5,7 @@ import {createServer} from 'node:http';
 import {readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import ssh2 from 'ssh2';
-import {S3Client,DeleteObjectCommand,GetObjectCommand,PutObjectCommand} from '@aws-sdk/client-s3';
+import {S3Client,DeleteObjectCommand,GetObjectCommand,PutObjectCommand,ListObjectsV2Command} from '@aws-sdk/client-s3';
 import {createSftpBackupRemover,createS3BackupRemover,createSftpBackupStorage,createS3BackupStorage} from '../packages/backup-core/remote-stores.js';
 import {createBackupStorageRouter} from '../packages/backup-core/index.js';
 
@@ -106,4 +106,66 @@ test('AWS SDK v3 conditional requests against loopback S3 fixture',async () => {
     assert.equal(deletes,2);
     assert.equal(objects.size,0);
   } finally { client.destroy(); server.close(); }
+});
+
+import {createS3PassportStore} from '../packages/backup-core/s3-passport-store.js';
+import {createBackupChunkCodec} from '../packages/backup-core/encrypted-chunks.js';
+import {createBackupManifestCodec} from '../packages/backup-core/manifest.js';
+import {createBackupRecoveryPassport} from '../packages/backup-core/recovery-passport.js';
+import {createIndependentRecoveryCatalog} from '../packages/backup-core/recovery-catalog.js';
+import {createKeyProvider} from '../packages/security-core/key-provider.js';
+
+test('AWS SDK passport namespace, conditional publication and recovery discovery without SQL',async()=>{
+  const objects=new Map();
+  const server=createServer(async(req,res)=>{
+    const url=new URL(req.url,'http://127.0.0.1');
+    const key=url.pathname.replace('/test-bucket/','');
+    if(req.method==='PUT'){
+      const parts=[];for await(const chunk of req)parts.push(chunk);
+      if(req.headers['if-none-match']!=='*')return res.writeHead(400).end();
+      if(objects.has(key))return res.writeHead(412).end('<Error><Code>PreconditionFailed</Code></Error>');
+      objects.set(key,Buffer.concat(parts));return res.writeHead(200).end();
+    }
+    if(url.searchParams.get('list-type')==='2'){
+      const prefix=url.searchParams.get('prefix'),start=url.searchParams.get('start-after')??'';
+      const max=Number(url.searchParams.get('max-keys'));
+      if(!prefix||!Number.isInteger(max)||max<1||max>101)return res.writeHead(400).end();
+      const names=[...objects.keys()].filter(k=>k.startsWith(prefix)&&k>start).sort();
+      const page=names.slice(0,max);
+      const xml='<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>test-bucket</Name><Prefix>'+prefix+'</Prefix><KeyCount>'+page.length+'</KeyCount><MaxKeys>'+max+'</MaxKeys><IsTruncated>'+(names.length>page.length)+'</IsTruncated>'+page.map(k=>'<Contents><Key>'+k+'</Key><Size>'+objects.get(k).length+'</Size></Contents>').join('')+'</ListBucketResult>';
+      return res.writeHead(200,{'Content-Type':'application/xml'}).end(xml);
+    }
+    const body=objects.get(key);
+    if(!body)return res.writeHead(404).end('<Error><Code>NoSuchKey</Code></Error>');
+    res.writeHead(200,{'Content-Length':body.length}).end(body);
+  });
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const client=new S3Client({endpoint:'http://127.0.0.1:'+server.address().port,forcePathStyle:true,region:'us-east-1',credentials:{accessKeyId:'fixture',secretAccessKey:'fixture'},maxAttempts:1,requestChecksumCalculation:'WHEN_REQUIRED'});
+  try{
+    const codec=(id,n)=>createBackupChunkCodec({keyProvider:createKeyProvider({activeKeyId:id,resolveKey:k=>k===id?Buffer.alloc(32,n):null})});
+    const manifestCodec=createBackupManifestCodec({chunkCodec:codec('data',3)});
+    const passport=createBackupRecoveryPassport({recoveryCodec:codec('recovery',9),manifestCodec,authorize:()=>true});
+    async function seal(c){
+      const m=manifestCodec.seal({...c,streams:[{streamId:'b'.repeat(64),kind:'files',chunks:[]}]});
+      return passport.seal({...c,record:{state:'recorded',targets:['disk'],pin:{reference:m.reference,bytes:m.bytes,eligibleTargets:['disk']},result:{reference:m.reference,chunkCount:0,totalBytes:0,results:[{target:'disk',status:'verified'}],completeTargets:['disk'],allVerified:true}}});
+    }
+    const store=()=>createS3PassportStore({client,PutObjectCommand,GetObjectCommand,ListObjectsV2Command,bucket:'test-bucket',authorize:()=>true});
+    const first=await seal(scope),secondScope={...scope,backupId:'c'.repeat(64)},thirdScope={...scope,backupId:'d'.repeat(64)};
+    assert.equal(await store().put({...scope,bytes:first}),'stored');
+    assert.equal(await store().put({...scope,bytes:first}),'exists');
+    await assert.rejects(store().put({...scope,bytes:await seal(scope)}),/conflict/);
+    await store().put({...secondScope,bytes:await seal(secondScope)});
+    await store().put({...thirdScope,bytes:await seal(thirdScope)});
+    const other={...scope,applicationId:'other'};
+    await store().put({...other,bytes:await seal(other)});
+    const catalog=createIndependentRecoveryCatalog({stores:{remote:store()},passport,authorize:()=>true});
+    const p=await catalog.list({...scope,limit:1});
+    assert.deepEqual(p.backupIds,[scope.backupId]);assert.equal(p.nextAfter,scope.backupId);
+    const q=await catalog.list({...scope,after:p.nextAfter,limit:2});
+    assert.deepEqual(q.backupIds,[secondScope.backupId,thirdScope.backupId]);assert.equal(q.nextAfter,null);
+    assert.deepEqual((await catalog.list(other)).backupIds,[other.backupId]);
+    const recovered=await catalog.inspect(scope);
+    assert.equal(recovered.status,'authenticated');assert.deepEqual(recovered.passportBytes,first);
+    assert.equal(recovered.restoreVerified,false);assert.equal(recovered.eligibility,'unknown');
+  }finally{client.destroy();server.close();}
 });
