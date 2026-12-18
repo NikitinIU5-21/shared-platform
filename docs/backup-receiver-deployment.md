@@ -64,7 +64,7 @@ Create `/etc/shared-platform/backup-receiver.json` as root. Example values below
 Then protect it:
 
 ```sh
-sudo chown root:backup-receiver /etc/shared-platform/backup-receiver.json
+sudo chown backup-receiver:backup-receiver /etc/shared-platform/backup-receiver.json
 sudo chmod 0600 /etc/shared-platform/backup-receiver.json
 ```
 
