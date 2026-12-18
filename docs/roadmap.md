@@ -90,7 +90,8 @@
 - [x] opt-in queued generator and snapshot completion coordinator: pin full local encrypted capture, retry identical bytes and verify every remote data chunk before publishing each pinned manifest (Node/PostgreSQL and PHP/PDO PostgreSQL/MySQL);
 - [x] durable snapshot delivery jobs and host-driven one-tick runner: delayed execution, expired-lease reclamation, fenced settlement and catalog completion gate (Node/PostgreSQL and PHP/PDO PostgreSQL/MySQL);
 - [x] per-app fixed-delay capture schedules with revision CAS, leased ticks, fresh interrupted-attempt IDs and idempotent pinned-snapshot delivery reconciliation (Node/PostgreSQL);
-- [ ] PHP/PDO capture schedules and runner; portable receiver deployment, SFTP and S3-compatible storage adapters; remote passport transport and catalog replication, passport retry; database/files/configuration capture; capture scheduler deployment, bounded completion checkpoints, retries/dead-letter, retention and monitoring; isolated restore and real recovery drills.
+- [x] PHP/PDO capture schedule store and runner, PostgreSQL/MySQL integration tests;
+- [ ] portable receiver deployment, SFTP and S3-compatible storage adapters; remote passport transport and catalog replication, passport retry; database/files/configuration capture; capture scheduler deployment, bounded completion checkpoints, retries/dead-letter, retention and monitoring; isolated restore and real recovery drills.
 - Architecture: independent per-application backup producers; arbitrary configured storage destinations, multiple targets, no hardcoded Dell or central mandatory server. Only encrypted data may leave trusted source infrastructure; destination outages must not prevent normal application operation.
 
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
