@@ -27,7 +27,9 @@
     "./database-dump-source": "./database-dump-source.js",
     "./file-archive-source": "./file-archive-source.js",
     "./postgres-retention": "./postgres-retention.js",
-    "./postgres-monitor": "./postgres-monitor.js"
+    "./postgres-monitor": "./postgres-monitor.js",
+    "./restore": "./restore.js",
+    "./postgres-recovery-guard": "./postgres-recovery-guard.js"
   },
   "engines": {
     "node": ">=22"
