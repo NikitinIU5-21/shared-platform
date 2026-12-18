@@ -109,3 +109,32 @@ Use disposable PostgreSQL databases and synthetic rows only:
 6. Add Node/PHP parity vectors and update the master plan only after CI evidence is available.
 
 The exporter is not complete until the source mapping, runtime code, tests and CI evidence exist. A design document or green codec test alone is not exporter completion.
+
+
+## Verified PostgreSQL migration mapping (2026-12-19)
+
+The migration files were inspected directly under `database/postgresql`. The current supported Backup Control Catalog schema is migration 038:
+
+| Migration | Table | Export mapping |
+|---|---|---|
+| 029 | `shared_backup_catalog` | `backup_id`, `state`, JSON `targets`, `pin.reference.objectId` as `manifestId`, timestamps |
+| 031 | `shared_backup_retry_spool` | Deliberately excluded from the canonical v1 snapshot: it contains encrypted retry payload bytes, chunk/object details and active lease tokens. Retry work is reconstructed from immutable catalog/object evidence, not replayed verbatim. |
+| 032 | `shared_backup_delivery_jobs` | `backup_id`, `manifest_id`, `state`, `attempts`, `next_attempt_at`; `leased` is normalized to `pending`; lease token/expiry omitted |
+| 033 | `shared_backup_capture_schedules` | `revision`, `profile_id`, `enabled`, `interval_seconds`, `next_run_at`; active backup and lease state omitted |
+| 034 | `shared_backup_retention` | `backup_id`, `manifest_id`, `targets`, `started_at`, `finished_at` |
+| 035 | `shared_backup_health`, `shared_backup_alerts` | Operational health and alert delivery history are not canonical recovery state; intentionally excluded |
+| 036 | `shared_backup_recovery_drills` | `backup_id`, `drill_id`, `manifest_id`, `policy_id`, `required_checks`, `state`, start/finish times; results are not promoted to current proof |
+| 037 | `shared_backup_passport_jobs` | `backup_id`, `manifest_id`, `passport_digest`, `targets`, `verified_targets`, `state`, attempt counters and retry time; `leased` normalized to `pending`; passport bytes and lease credentials omitted |
+| 038 | `shared_backup_completion_checkpoints` | Deliberately excluded from snapshot payload: checkpoint cursors are transient progress, not independent evidence. Recovery re-verifies immutable objects and creates fresh checkpoints. |
+
+The PostgreSQL exporter is pinned to schema version 38. It issues explicit, scope-filtered, ordered queries with a hard row cap; a potentially truncated result aborts. It uses a read-only repeatable-read transaction while a trusted injected maintenance barrier is held.
+
+### Deliberate schema gaps and compatibility
+
+- Migrations 029–038 do **not** create a backup preservation-holds table or a backup-specific append-only audit table. The exporter therefore requires explicit transaction-bound `holdsReader` and `auditReader` adapters. These must prove complete scope coverage and return an empty array only when the source has been checked and is genuinely empty. Missing sources must throw; they must never silently become empty.
+- The MySQL migration directory currently contains Backup migrations only through 033. It does not yet contain PostgreSQL-equivalent migrations 034–038. This implementation is PostgreSQL-only and must not advertise MySQL parity until those migrations and integration tests exist.
+- Migration 030 is an index-only migration; it does not change the snapshot data shape.
+- Migration 031 retry spool rows are not copied because their payload includes operational ciphertext and lease metadata. The independent snapshot stores enough immutable object and job identity to reconcile delivery safely.
+- Health/alerts and completion cursors are intentionally omitted. They can be rebuilt or re-evaluated and must not be mistaken for independent restore evidence.
+
+The runtime implementation and tests are the first PostgreSQL implementation slice, not production qualification. The injected barrier, schema registry, hold source and audit source must each receive real adapter implementations and concurrency/failure integration tests before this exporter can be used by a host.
