@@ -75,7 +75,7 @@
 
 0.4 Media (experimental primitives and storage adapters implemented): private filesystem object stores (Node/PHP), PostgreSQL metadata store (Node), PDO MySQL/PostgreSQL metadata store (PHP), owner ACL hook, content sniffing, mandatory decode/re-encode and metadata-strip processor contract, encrypted upload/read/delete; S3 adapter, real codec, scheduler integration and backup/restore drills remain.
 
-0.45 Backup (block 19, experimental):
+0.45 Backup (block 19, experimental; current focus: implementation-only, no live deployment):
 - [x] portable scoped immutable chunk storage contract and independent multi-target routing with read-back digest verification (Node/PHP);
 - [x] private immutable POSIX filesystem backup adapter (Node; bounded verified reads and no-replace durable publication);
 - [x] loopback HTTP Backup Receiver with scoped hashed credentials, separate read/write grants and bounded verified immutable transfers (Node; deployment pending);
@@ -107,6 +107,8 @@
 - [x] [Node/PostgreSQL bounded snapshot completion checkpoints](backup-completion-checkpoints.md) with authenticated chunk prefixes, exact manifest/profile pinning, lease-fenced cursor CAS and final catalog recording.
 - [x] portable receiver service entrypoint, strict protected config loader, static app/environment-bound credentials and restricted systemd unit template (deployment guide and config tests);\n- [ ] install/qualify receiver on a live Linux host, authenticated TLS/tunnel, proxy limits, quotas and host-side monitoring; mutable control-catalog replication and production witness coverage/fence; capture scheduler deployment, data delivery retries/dead-letter, catalog recovery-list filtering and external monitor deployment; application-specific check adapters, cutover and real recovery drills.
 - Architecture: independent per-application backup producers; arbitrary configured storage destinations, multiple targets, no hardcoded Dell or central mandatory server. Only encrypted data may leave trusted source infrastructure; destination outages must not prevent normal application operation.
+
+Backup Control Catalog design contract: [docs/backup-control-catalog.md](backup-control-catalog.md). This is the next major implementation track for surviving primary control-database loss; it is a library/software task and does not require Dell deployment.
 
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
 
