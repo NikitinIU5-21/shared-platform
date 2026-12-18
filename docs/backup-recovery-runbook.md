@@ -21,7 +21,7 @@ Keep independent copies of encrypted recovery passports, the retirement ledger o
 
 ## 3. Record current evidence for retention
 
-Apply PostgreSQL migration 036 after catalog, delivery jobs and retention. Bind an immutable policy ID (64 lowercase hexadecimal characters) to the application release/profile, expected streams, target bindings and required checks. A policy change must update the configured policy under the same maintenance barrier. Never reuse an ID for changed meaning.
+Apply PostgreSQL migrations 036 and 041 after catalog, delivery jobs and retention. Migration 041 makes drill history append-only: an attempt must be inserted as `running`, may transition once to `passed` or `failed`, and its scope, manifest, policy, required checks and start time cannot be rewritten. Deletes and truncation are rejected. The freshness predicate also rejects future start/completion timestamps and inverted intervals. Bind an immutable policy ID (64 lowercase hexadecimal characters) to the application release/profile, expected streams, target bindings and required checks. A policy change must update the configured policy under the same maintenance barrier. Never reuse an ID for changed meaning.
 
 ```js
 import {createPostgresBackupRecoveryEvidence} from '@nikitiniu5-21/backup-core/postgres-recovery-evidence';

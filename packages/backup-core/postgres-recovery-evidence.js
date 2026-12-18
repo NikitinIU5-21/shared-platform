@@ -97,7 +97,7 @@ export function createPostgresBackupRecoveryEvidence({
     const r=(await pool.query(
       "SELECT d.drill_id,d.manifest_id,d.state,d.required_checks,d.results,d.started_at,d.finished_at,"+
       "CASE WHEN d.state='passed' AND d.started_at >= statement_timestamp()-($5::int*interval '1 second') "+
-      "AND d.finished_at<=statement_timestamp() AND c.state='recorded' AND j.state='completed' AND j.manifest_id=d.manifest_id "+
+      "AND d.started_at<=statement_timestamp() AND d.finished_at>=d.started_at AND d.finished_at<=statement_timestamp() AND c.state='recorded' AND j.state='completed' AND j.manifest_id=d.manifest_id "+
       "AND r.backup_id IS NULL THEN true ELSE false END AS fresh "+
       "FROM (SELECT * FROM shared_backup_recovery_drills WHERE "+latest+") d "+
       "JOIN shared_backup_catalog c USING(application_id,environment,backup_id) "+

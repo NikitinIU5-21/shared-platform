@@ -5,7 +5,7 @@ const ID=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^!-~]/.tes
 const hex=v=>typeof v==='string'&&v.length===64&&HEX.test(v);
 const check=(v,message='Invalid backup control SQL snapshot')=>{if(!v)throw Error(message);};
 const MAX_ROWS=100000;
-const SUPPORTED_SCHEMA_VERSIONS=new Set([38,39,40]);
+const SUPPORTED_SCHEMA_VERSIONS=new Set([38,39,40,41]);
 
 function parseJson(value,label){
   if(typeof value!=='string')throw Error(`Missing ${label}`);
