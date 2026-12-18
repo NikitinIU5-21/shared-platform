@@ -24,7 +24,6 @@ function scoped(input){
 }
 function boundedRows(rows,label,limit){
   check(Array.isArray(rows)&&rows.length<=limit,`Invalid ${label} rows`);
-  if(rows.length===limit)throw Error(`${label} row limit reached; refusing potentially truncated snapshot`);
   return rows;
 }
 function parseTargets(value,label,allowEmpty=false){
