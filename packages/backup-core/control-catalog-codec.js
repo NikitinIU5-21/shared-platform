@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 export const BACKUP_CONTROL_FORMAT_VERSION=1;
 export const MAX_BACKUP_CONTROL_SNAPSHOT_BYTES=8*1024*1024;
 const HEX=/^[a-f0-9]{64}$/;
-const id=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^\\x21-\\x7e]/.test(v);
+const id=(v,max)=>typeof v==='string'&&v.length>=1&&v.length<=max&&!/[^\x21-\x7e]/.test(v);
 const hex=v=>typeof v==='string'&&HEX.test(v);
 const integer=(v,min=0,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 const check=v=>{if(!v)throw Error('Invalid backup control snapshot');};
