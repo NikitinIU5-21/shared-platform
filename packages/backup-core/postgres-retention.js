@@ -77,7 +77,7 @@ export function createPostgresBackupRetention({pool,manifestCodec,authorize,canE
         objectsPerTarget:manifest.chunkCount+1};
       await gate(info);
       if(!apply) return {...summary,status:'preview'};
-      return preservationGuard(db,info,async()=>{
+      return await preservationGuard(db,info,async()=>{
         for(const target of targets) {
           check(typeof adapters.get(target)?.removeVerified==='function');
           await gate({...info,target});
