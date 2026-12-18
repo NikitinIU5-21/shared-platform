@@ -26,7 +26,8 @@
     "./remote-stores": "./remote-stores.js",
     "./database-dump-source": "./database-dump-source.js",
     "./file-archive-source": "./file-archive-source.js",
-    "./postgres-retention": "./postgres-retention.js"
+    "./postgres-retention": "./postgres-retention.js",
+    "./postgres-monitor": "./postgres-monitor.js"
   },
   "engines": {
     "node": ">=22"
