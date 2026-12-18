@@ -15,6 +15,8 @@ import {createPostgresBackupDeliveryJobs} from '../packages/backup-core/postgres
 import {createBackupDeliveryRunner} from '../packages/backup-core/delivery-runner.js';
 import {createKeyProvider} from '../packages/security-core/key-provider.js';
 
+import {createBackupRetirementWitness,createIndependentBackupRecoveryGuard} from '../packages/backup-core/retirement-witness.js';
+import {createPostgresRetirementReplication} from '../packages/backup-core/postgres-retirement-replication.js';
 import {createPostgresBackupRetention} from '../packages/backup-core/postgres-retention.js';
 import {createPostgresBackupRecoveryEvidence} from '../packages/backup-core/postgres-recovery-evidence.js';
 import {createFilesystemBackupStorage,createFilesystemBackupRemover} from '../packages/backup-core/filesystem-store.js';
@@ -51,10 +53,13 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
       await pool.query(sql.replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS').replace('CREATE INDEX','CREATE INDEX IF NOT EXISTS'));
     }
     const policy={...base,keepLast:1,keepDays:30};
-    let hold=true,fail=true,other;
+    let hold=true,fail=true,other,offline=true;
+    const replica=(remote=false)=>{const objects=new Map();return {async put(v){if(remote&&offline)throw Error('offline');const k=JSON.stringify([v.applicationId,v.environment,v.backupId]);const existing=objects.get(k);if(existing&&!existing.equals(v.bytes))throw Error('conflict');objects.set(k,Buffer.from(v.bytes));return existing?'exists':'stored';},async lookup(v){if(remote&&offline)throw Error('offline');return objects.get(JSON.stringify([v.applicationId,v.environment,v.backupId]))??null;}};};
+    const retirementWitness=createBackupRetirementWitness({stores:{one:replica(),two:replica(true)},key:Buffer.alloc(32,4),authorize});
     const requiredChecks=['stream-integrity','isolated-import','application-smoke'];
     const evidence=createPostgresBackupRecoveryEvidence({...base,pool,manifestCodec,authorize,policyId:'d'.repeat(64),requiredChecks});
     const stores={disk:{async removeVerified(v){
+      assert.equal((await retirementWitness.inspect(v)).status,'marked');
       if(fail){
         fail=false;
         other=await tick(policy);
@@ -64,7 +69,7 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
       return remover.removeVerified(v);
     }}};
     const tick=createPostgresBackupRetention({pool,manifestCodec,authorize,stores,
-      canExpire:()=>!hold,restoreVerified:evidence.isVerified});
+      canExpire:()=>!hold,restoreVerified:evidence.isVerified,retirementWitness});
     async function add(age,kind='files'){
       const scope={...base,backupId:randomBytes(32).toString('hex')};
       await capture()({...scope,targets,sources:[{streamId:'a'.repeat(64),kind,open:()=>[Buffer.from('fixture')]}]});
@@ -97,6 +102,11 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     assert.equal(preview.status,'preview');
     assert.equal(preview.backupId,oldest.backupId);
     assert.equal((await readdir(rootDir)).length,8);
+    // Remote marker unavailable: local intent is durable but no object may be removed.
+    assert.equal((await tick({...policy,apply:true})).status,'paused');
+    assert.equal((await readdir(rootDir)).length,8);
+    assert.equal((await retirementWitness.inspect(oldest)).status,'marked');
+    offline=false;
     await assert.rejects(tick({...policy,apply:true}),/interrupted/);
     assert.equal(other.status,'busy');
     assert.equal((await readdir(rootDir)).length,7);
@@ -112,6 +122,16 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     const saved=await catalog().read(latest);
     assert.deepEqual(disk.get({...latest,...saved.pin.reference,maxBytes:saved.pin.reference.size}),saved.pin.bytes);
     assert.equal((await catalog().read(oldest)).state,'recorded');
+    // Backfill the durable local ledger, including completed entries, into a new
+    // independent witness roster under an externally held maintenance fence.
+    const recovered=createBackupRetirementWitness({stores:{one:replica(),two:replica()},key:Buffer.alloc(32,4),authorize});
+    const replicate=createPostgresRetirementReplication({pool,witness:recovered,authorize,assertMaintenance:()=>true});
+    assert.equal((await recovered.inspect(oldest)).status,'absent');
+    assert.deepEqual(await replicate({...base,limit:1}),{replicated:1,nextAfter:null,coverage:'page-only'});
+    assert.equal((await recovered.inspect(oldest)).status,'marked');
+    const guard=createIndependentBackupRecoveryGuard({witness:recovered,authorize,withMaintenanceBarrier:async(c,fn)=>fn(async()=>{}),assertCoverage:()=>true});
+    await assert.rejects(guard(oldest,async()=>{}),/marked/);
+    assert.equal(await guard(latest,async()=>true),true);
     allowed=false;
     await assert.rejects(tick(policy),/denied/);
   }finally{

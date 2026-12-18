@@ -32,7 +32,10 @@
     "./postgres-recovery-guard": "./postgres-recovery-guard.js",
     "./postgres-recovery-evidence": "./postgres-recovery-evidence.js",
     "./s3-passport-store": "./s3-passport-store.js",
-    "./recovery-catalog": "./recovery-catalog.js"
+    "./recovery-catalog": "./recovery-catalog.js",
+    "./retirement-witness": "./retirement-witness.js",
+    "./s3-retirement-store": "./s3-retirement-store.js",
+    "./postgres-retirement-replication": "./postgres-retirement-replication.js"
   },
   "engines": {
     "node": ">=22"
