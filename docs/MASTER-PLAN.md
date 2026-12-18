@@ -2,8 +2,8 @@
 
 > Единый рабочий реестр состояния проекта. Обновлять этот документ при каждом содержательном изменении архитектуры, реализации, интеграции или эксплуатационной готовности.
 >
-> **Срез:** 2026-12-18  
-> **Ветка:** `main` на момент подготовки — `614e5dbe9483624f610cd28cc54d9abf57452bf1`  
+> **Срез:** 2026-12-19  
+> **Ветка:** `main` на момент подготовки — `ddfdb1c772e507e1b9b554e9d7b549f54e7794e6`  
 > **Текущий статус продукта:** экспериментальная библиотека; production use запрещён до выполнения критериев допуска ниже.
 
 ## 1. Назначение и архитектурные принципы
@@ -89,16 +89,20 @@ Shared Platform — общая библиотека серверных комп�
 
 ### 3.5 Backup Core — блок 19
 
+**Текущий режим работ: implementation-only.** Завершаем библиотечные функции, контракты, Node/PHP реализации, тесты, миграции и документацию. Live deployment на Dell или другой сервер, настройка TLS/tunnel, реальные внешние хранилища и production recovery drills не являются блокирующими задачами текущего этапа и перенесены в отдельный будущий этап эксплуатации. Никаких реальных пользовательских данных или production secrets для тестов не использовать.
+
 **Есть в коде (экспериментально):** portable immutable chunk storage; filesystem/receiver/client; Linux receiver service entrypoint with strict protected config loader and restricted systemd unit template; SBK1 AES-GCM chunks; authenticated manifest; producer и per-app catalog; recovery passport codec/store/distribution; durable retry spool and workers; queued snapshot coordinator; delivery jobs; fixed-delay capture schedules (Node/PHP); SFTP/S3-compatible adapters; PostgreSQL/MySQL dump sources; Linux file/photo/config archives; retention; health alerts; passport-backed restore; recovery evidence/runbook; independent S3 passport catalog; retirement witnesses; passport delivery queue; bounded completion checkpoints.
 
-**Открыто по roadmap:**
-- установка receiver service на отдельный Linux host и live backend qualification; authenticated TLS/tunnel, proxy limits, quotas и host-side monitoring;
-- mutable control-catalog replication и production witness coverage/fence;
-- capture scheduler deployment;
-- data delivery retry/dead-letter operations;
-- recovery catalog filtering and external monitor deployment;
-- application-specific check adapters and cutover;
-- real recovery drills, full restore and RPO/RTO acceptance.
+**Открыто в программном ядре:**
+- полный mutable control-catalog replication/reconstruction contract: schedules, backup catalog state, delivery jobs/checkpoints, holds, drill evidence, retention state and version/fencing semantics after control-DB loss;
+- recovery-catalog filtering and deterministic candidate selection with explicit eligibility/evidence states;
+- complete retry/dead-letter inspection, bounded requeue, operator actions and audit trail;
+- application-specific recovery check adapter contracts and test fixtures;
+- capture/delivery/monitor worker APIs, idempotency, fencing, failure-state transitions and scheduler integration tests;
+- Node/PHP parity for all portable contracts and stores where the architecture requires both runtimes;
+- complete synthetic end-to-end backup/restore drills, including loss of primary catalog, partial replica outage, corrupted chunks, key unavailability, interrupted jobs and retention races.
+
+**Отложено до отдельного эксплуатационного этапа:** live receiver deployment на Dell/другом Linux host; TLS/tunnel/proxy qualification; подключение реальных S3/SFTP targets; host scheduler/monitor deployment; quota and disk-capacity qualification; production restore drills, RPO/RTO sign-off and product cutover.
 
 **Операционные ограничения из документации:**
 - capture schedule — fixed-delay scheduling core, а не daemon; нужен trusted host scheduler и отдельный delivery runner;
@@ -107,7 +111,9 @@ Shared Platform — общая библиотека серверных комп�
 - успешный CI/backup job не равен успешному восстановлению приложения;
 - retention/deletion остаётся закрытым, пока нет актуальных evidence, holds, независимого recovery и утверждённой per-app policy.
 
-**Критерий завершения:** для каждой среды есть независимые копии данных и recovery passport, восстановлен control catalog, отработали outage/alert scenarios, выполнено полное восстановление БД и файлов в изолированную среду, application acceptance checks пройдены, RPO/RTO зафиксированы ответственным оператором. Наличие systemd unit и service entrypoint само по себе не означает, что receiver развёрнут или квалифицирован.
+**Критерий завершения программного ядра:** все библиотечные контракты и реализации реализованы, миграции и API документированы, Node/PHP parity подтверждена там, где она требуется, synthetic end-to-end тесты проходят, все аварийные сценарии проверены на тестовых данных, восстановление из независимых реплик не зависит от доступности исходной control DB, а destructive retention fail-closed при неопределённости. Это не означает production readiness.
+
+**Критерий отдельного эксплуатационного этапа:** live hosts, remote targets, TLS/tunnel, monitoring, real recovery drills, RPO/RTO and product acceptance подтверждены отдельными evidence.
 
 ### 3.6 Dell GitHub Runner
 
@@ -134,7 +140,18 @@ Shared Platform — общая библиотека серверных комп�
 
 **Выход:** понятная и воспроизводимая версия библиотеки без заявления о production readiness.
 
-### Этап B — эксплуатационная готовность инфраструктурных блоков
+### Этап B — завершение программного ядра Backup Core (текущий фокус)
+
+- [ ] Закрыть mutable control-catalog replication/reconstruction и version/fencing rules.
+- [ ] Закрыть независимый recovery candidate filtering и eligibility proof chain.
+- [ ] Закрыть retry/dead-letter operator API, replay protection and audit trail.
+- [ ] Закрыть worker/scheduler/monitor contracts и synthetic integration tests.
+- [ ] Закрыть Node/PHP parity, migrations, public exports and compatibility tests.
+- [ ] Провести synthetic end-to-end restore drills, включая потерю control DB и частичную недоступность реплик.
+
+**Выход:** функционально завершённое и протестированное программное ядро без live deployment и production допуска.
+
+### Этап C — эксплуатационная готовность инфраструктурных блоков (отложено)
 
 - [ ] Закрыть Security Core deployment evidence и Secret Manager adapters.
 - [ ] Закрыть Media Core codec, S3 и coordinated restore.
@@ -145,7 +162,7 @@ Shared Platform — общая библиотека серверных комп�
 
 **Выход:** тестовая инфраструктура с доказанным восстановлением, без production cutover.
 
-### Этап C — Dell Runner и CI
+### Этап D — Dell Runner и CI
 
 - [ ] Принять отдельное решение о переводе репозитория в Private.
 - [ ] После этого установить runner на Dell по существующей инструкции.
@@ -155,7 +172,7 @@ Shared Platform — общая библиотека серверных комп�
 
 **Выход:** экономичный self-hosted CI для доверенных задач без расширения поверхности риска.
 
-### Этап D — версия 0.5 и тестовый пилот
+### Этап E — версия 0.5 и тестовый пилот
 
 - [ ] Зафиксировать API и compatibility policy, SemVer/release tags.
 - [ ] Зафиксировать migrations, installation/upgrade/rollback instructions.
@@ -166,7 +183,7 @@ Shared Platform — общая библиотека серверных комп�
 
 **Выход:** пилот прошёл end-to-end acceptance; только после этого обсуждать подключение существующих приложений.
 
-### Этап E — контролируемое подключение продуктов
+### Этап F — контролируемое подключение продуктов
 
 - [ ] Отдельный integration plan для MySportDiary.
 - [ ] Отдельный integration plan для MyVocalDiary.
@@ -216,4 +233,4 @@ Production запрещён, пока для конкретного прилож
 - [Dell GitHub Runner](../infra/dell-github-runner/README.md)
 
 ---
-**Последняя сверка:** 2026-12-18. Следующая сверка должна выполняться после изменения main и перед каждым новым этапом интеграции.
+**Последняя сверка:** 2026-12-19. PR #118 merged; все пять CI checks прошли. Практическое развёртывание receiver/bootstrap (PR #119) отложено по решению владельца проекта. Текущий фокус — implementation-only завершение Backup Core; Dell и live infrastructure не являются текущими задачами.
