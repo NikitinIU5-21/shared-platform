@@ -30,7 +30,13 @@ function validateApproval(approval,{planDigest,sourceDigest,targetEnvironment,no
   check(Number.isSafeInteger(approval.approvedAt)&&Number.isSafeInteger(approval.expiresAt));
   check(approval.approvedAt<=now&&approval.expiresAt>now&&approval.expiresAt>approval.approvedAt);
 }
-function deepFreeze(value){\n  if(value&&typeof value==='object'&&!Object.isFrozen(value)){for(const child of Object.values(value))deepFreeze(child);Object.freeze(value);}\n  return value;\n}\nfunction operationsFor(plan){
+function deepFreeze(value){
+  if(value&&typeof value==='object'&&!Object.isFrozen(value)){
+    for(const child of Object.values(value))deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}\nfunction operationsFor(plan){
   const operations=[];
   operations.push({kind:'verify-source-lineage',snapshotId:plan.source.snapshotId,generation:plan.source.generation,digest:plan.source.digest});
   for(const row of plan.restore.catalog){
