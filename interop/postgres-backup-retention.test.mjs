@@ -144,7 +144,7 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     await assert.rejects(tick(policy),/denied/);
   }finally{
     await rm(rootDir,{recursive:true,force:true});
-    try{for(const t of ['shared_backup_recovery_drills','shared_backup_retention','shared_backup_delivery_jobs','shared_backup_retry_spool','shared_backup_catalog'])
+    try{for(const t of ['shared_backup_recovery_drills','shared_backup_retention','shared_backup_delivery_jobs','shared_backup_retry_spool'])
       await pool.query('DELETE FROM '+t+' WHERE application_id=$1',[base.applicationId]);}finally{await pool.end();}
   }
 });
