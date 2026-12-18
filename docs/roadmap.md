@@ -108,6 +108,8 @@
 - [x] portable receiver service entrypoint, strict protected config loader, static app/environment-bound credentials and restricted systemd unit template (deployment guide and config tests);\n- [ ] install/qualify receiver on a live Linux host, authenticated TLS/tunnel, proxy limits, quotas and host-side monitoring; mutable control-catalog replication and production witness coverage/fence; capture scheduler deployment, data delivery retries/dead-letter, catalog recovery-list filtering and external monitor deployment; application-specific check adapters, cutover and real recovery drills.
 - Architecture: independent per-application backup producers; arbitrary configured storage destinations, multiple targets, no hardcoded Dell or central mandatory server. Only encrypted data may leave trusted source infrastructure; destination outages must not prevent normal application operation.
 
+Backup Control Catalog design contract: [docs/backup-control-catalog.md](backup-control-catalog.md). This is the next major implementation track for surviving primary control-database loss; it is a library/software task and does not require Dell deployment.
+
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
 
 Later: user/legal/audit/notification/PWA/QR/UI/billing, as needed.
