@@ -199,6 +199,18 @@ Production запрещён, пока для конкретного прилож
 5. Если статус не проверен — писать «не проверено», а не предполагать успех.
 6. Все production rollout решения принимать отдельно для каждого приложения и среды.
 
+
+### Backup Control Recovery Executor — контракт v1
+
+- [x] Контракт подготовки execution manifest с привязкой подтверждения оператора к digest плана, снимка и целевой среды.
+- [x] Требование изолированной staging-БД; исходная БД остаётся read-only.
+- [x] Определён порядок будущей транзакции, idempotency receipt, сверки immutable rows и полного rollback.
+- [x] Зафиксирован запрет автоматического запуска delivery/passport/retention workers и production promotion.
+- [ ] Реализовать отдельный PostgreSQL adapter после утверждения контракта; до этого `executionSupported=false`.
+- [ ] Изолированный restore drill, сравнение row counts/digests и отдельное решение о promotion.
+
+Подробности: [Backup Control Recovery Executor](backup-control-recovery-executor.md).
+
 ## 7. Основные документы
 
 - [README](../README.md)
