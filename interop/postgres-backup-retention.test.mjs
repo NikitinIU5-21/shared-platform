@@ -18,7 +18,7 @@ import {createKeyProvider} from '../packages/security-core/key-provider.js';
 import {createBackupRetirementWitness,createIndependentBackupRecoveryGuard} from '../packages/backup-core/retirement-witness.js';
 import {createPostgresRetirementReplication} from '../packages/backup-core/postgres-retirement-replication.js';
 import {createPostgresBackupRetention} from '../packages/backup-core/postgres-retention.js';
-import {withPostgresPreservationGuard} from '../packages/backup-core/postgres-control-adapters.js';
+import {withPostgresPreservationGuard,createPostgresPreservationHoldStore} from '../packages/backup-core/postgres-control-adapters.js';
 import {createPostgresBackupRecoveryEvidence} from '../packages/backup-core/postgres-recovery-evidence.js';
 import {createFilesystemBackupStorage,createFilesystemBackupRemover} from '../packages/backup-core/filesystem-store.js';
 import {mkdtemp,rm,readdir} from 'node:fs/promises';
@@ -104,10 +104,16 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     assert.equal(preview.status,'preview');
     assert.equal(preview.backupId,oldest.backupId);
     assert.equal((await readdir(rootDir)).length,8);
+    const holdStore=createPostgresPreservationHoldStore({pool,authorize});
+    const held=await holdStore.create({...oldest,reasonCode:'legal-hold',actor:'synthetic-retention-test'});
+    assert.equal((await tick({...policy,apply:true})).status,'held');
+    assert.equal((await readdir(rootDir)).length,8);
+    assert.equal((await holdStore.release({...base,holdId:held.holdId,actor:'synthetic-retention-test'})).released,true);
     // Remote marker unavailable: local intent is durable but no object may be removed.
     assert.equal((await tick({...policy,apply:true})).status,'paused');
     assert.equal((await readdir(rootDir)).length,8);
     assert.equal((await retirementWitness.inspect(oldest)).status,'marked');
+    await assert.rejects(()=>holdStore.create({...oldest,reasonCode:'late-hold',actor:'synthetic-retention-test'}),/Retention already started/);
     offline=false;
     await assert.rejects(tick({...policy,apply:true}),/interrupted/);
     assert.equal(other.status,'busy');
