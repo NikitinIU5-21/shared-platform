@@ -70,7 +70,13 @@ chmod -R go-w "${tmp}/repo"
 mv -- "${tmp}/repo" "${INSTALL_DIR}"
 install -o root -g root -m 0644 "${INSTALL_DIR}/${UNIT_SOURCE}" "${UNIT_TARGET}"
 
-if [[ ! -e "${CONFIG_FILE}" ]]; then
+if [[ -L "${CONFIG_FILE}" ]]; then
+  fail "Receiver config must not be a symlink"
+fi
+if [[ -e "${CONFIG_FILE}" ]]; then
+  expected_config_owner="$(id -u "${SERVICE_USER}"):$(getent group "${SERVICE_GROUP}" | cut -d: -f3):600"
+  [[ "$(stat -c "%u:%g:%a" "${CONFIG_FILE}")" == "${expected_config_owner}" && -f "${CONFIG_FILE}" ]] || fail "Existing receiver config has unexpected owner, type or permissions"
+else
   cat > "${tmp}/backup-receiver.json" <<'JSON'
 {
   "rootDir": "/var/lib/shared-platform-backups",
