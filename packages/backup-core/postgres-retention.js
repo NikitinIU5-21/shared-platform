@@ -14,9 +14,10 @@ WHERE c.application_id=$1 AND c.environment=$2 AND c.state='recorded'
   AND j.state='completed' AND r.finished_at IS NULL
 ORDER BY c.created_at DESC,c.backup_id DESC LIMIT 1001`;
 
-export function createPostgresBackupRetention({pool,manifestCodec,authorize,canExpire,restoreVerified,stores}={}) {
+export function createPostgresBackupRetention({pool,manifestCodec,authorize,canExpire,restoreVerified,stores,retirementWitness}={}) {
   check(typeof pool?.connect==='function' && typeof manifestCodec?.open==='function');
   check([authorize,canExpire,restoreVerified].every(f=>typeof f==='function'));
+  check(retirementWitness===undefined||typeof retirementWitness?.record==='function');
   const adapters=new Map(Object.entries(stores??{}));
   return async function tick({applicationId,environment,actor,keepLast,keepDays,apply=false}={}) {
     check(id(applicationId,256) && id(environment,128) && valid(keepLast,999) && valid(keepDays,36500) && typeof apply==='boolean');
@@ -83,6 +84,10 @@ export function createPostgresBackupRetention({pool,manifestCodec,authorize,canE
       const params=[...args,info.backupId];
       if(!resume) await db.query('INSERT INTO shared_backup_retention(application_id,environment,backup_id,manifest_id,targets) VALUES($1,$2,$3,$4,$5)',
         [...params,info.manifestId,JSON.stringify(targets)]);
+      // With independent recovery enabled, all fixed witness replicas must confirm
+      // the permanent retirement marker before any physical deletion (also on retry).
+      if(retirementWitness && (await retirementWitness.record({...info}))?.allVerified!==true)
+        return {...summary,status:'paused'};
       // Remove the published manifest first. Retry missing objects idempotently after a crash.
       const objects=[reference,...manifest.streams.flatMap(s=>s.chunks)];
       for(const target of targets) {
