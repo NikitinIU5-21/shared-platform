@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
-import {createS3BackupStorage,createSftpBackupStorage} from '../packages/backup-core/remote-stores.js';
+import {createS3BackupStorage,createSftpBackupStorage,createS3BackupRemover,createSftpBackupRemover} from '../packages/backup-core/remote-stores.js';
 
 const bytes = Buffer.from('fixture');
 const ref = {applicationId:'app',environment:'prod',backupId:'e'.repeat(64),size:bytes.length,
@@ -42,4 +42,26 @@ test('SFTP failed writes close and unlink only owned staging files',async()=>{
   await assert.rejects(store.put({...ref,bytes}),/transfer interrupted/);
   assert.match(ops[0],/^\/private\/\.upload-/);
   assert.deepEqual(ops,[ops[0],'closed',ops[0]]);
+});
+
+test('removers require opt-in and fail closed on ambiguous reads',async()=>{
+  const base={bucket:'backup-fixture',GetObjectCommand:Command,DeleteObjectCommand:Command};
+  let calls=0;
+  const client={async send(){calls++;throw Object.assign(Error('missing bucket'),{name:'NoSuchBucket',$metadata:{httpStatusCode:404}});}};
+  assert.throws(()=>createS3BackupRemover({...base,client}));
+  const make=client=>createS3BackupRemover({...base,client,unversionedConditionalDelete:true});
+  await assert.rejects(make(client).removeVerified(ref),/missing bucket/);
+  assert.equal(calls,1);
+  for(const meta of [{ETag:'*'},{ETag:'"abc"',VersionId:'v1'},{}]){
+    let count=0;
+    await assert.rejects(make({async send(){
+      count++;
+      return {...meta,ContentLength:ref.size,Body:Readable.from([bytes])};
+    }}).removeVerified(ref),/Invalid remote/);
+    assert.equal(count,1);
+  }
+  const sftp={open(){},close(){},read(){},unlink(){assert.fail();},
+    realpath(path,cb){cb(null,path);},lstat(path,cb){cb(null,{isDirectory:()=>true,isFile:()=>false});}};
+  assert.throws(()=>createSftpBackupRemover({sftp,rootDir:'/vault'}));
+  await assert.rejects(createSftpBackupRemover({sftp,rootDir:'/vault',exclusiveAccess:true}).removeVerified(ref),/Invalid remote/);
 });
