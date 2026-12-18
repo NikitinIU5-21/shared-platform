@@ -10,7 +10,14 @@ function location(v){
   return digest(JSON.stringify([v.applicationId,v.environment,v.backupId,v.objectId]))+'.chunk';
 }
 // Trusted POSIX filesystem and dedicated service UID; not a sandbox against same-UID writers.
-export function createFilesystemBackupStorage({rootDir}={}){
+export function createFilesystemBackupStorage(options){
+  return filesystem(options,false);
+}
+// Supply only to the privileged retention worker.
+export function createFilesystemBackupRemover(options){
+  return filesystem(options,true);
+}
+function filesystem({rootDir}={},remover){
   if(typeof rootDir!=='string'||!isAbsolute(rootDir)||resolve(rootDir)!==rootDir||rootDir==='/'||typeof process.geteuid!=='function'||!['O_NOFOLLOW','O_NONBLOCK','O_DIRECTORY'].every(k=>typeof constants[k]==='number'))throw Error('Invalid backup root');
   const uid=process.geteuid(),root=lstatSync(rootDir);
   const checkRoot=()=>{
@@ -73,5 +80,25 @@ export function createFilesystemBackupStorage({rootDir}={}){
       finally{if(dir!==undefined)closeSync(dir);}
     }
   }
-  return Object.freeze({put,get});
+  function removeVerified(input){
+    const v={...input},path=join(rootDir,location(v));
+    const dir=openRoot();
+    try{
+      let before;
+      try{before=lstatSync(path);}
+      catch(error){
+        if(error.code!=='ENOENT')throw error;
+        checkRoot();fsyncSync(dir);
+        return 'absent';
+      }
+      get({...v,maxBytes:v.size});
+      checkRoot();
+      const after=lstatSync(path);
+      if(!safe(after,v.size)||after.dev!==before.dev||after.ino!==before.ino)throw Error('Backup object changed');
+      unlinkSync(path);
+      fsyncSync(dir);
+      return 'removed';
+    }finally{closeSync(dir);}
+  }
+  return remover?Object.freeze({removeVerified}):Object.freeze({put,get});
 }
