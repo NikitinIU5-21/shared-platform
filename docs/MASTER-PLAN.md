@@ -89,7 +89,7 @@ Shared Platform — общая библиотека серверных комп�
 
 ### 3.5 Backup Core — блок 19
 
-**Есть в коде (экспериментально):** portable immutable chunk storage; filesystem/receiver/client; Linux receiver service entrypoint with strict protected config loader and restricted systemd unit template; SBK1 AES-GCM chunks; authenticated manifest; producer и per-app catalog; recovery passport codec/store/distribution; durable retry spool and workers; queued snapshot coordinator; delivery jobs; fixed-delay capture schedules (Node/PHP); SFTP/S3-compatible adapters; PostgreSQL/MySQL dump sources; Linux file/photo/config archives; retention; health alerts; passport-backed restore; recovery evidence/runbook; independent S3 passport catalog; retirement witnesses; passport delivery queue; bounded completion checkpoints.
+**Есть в коде (экспериментально):** PostgreSQL Backup Control Catalog exporter + canonical encrypted snapshot codec (PR #121/#122 stacked); SHARE maintenance fence, metadata-only Audit/Preservation Holds readers and migration 039. GitHub Actions run #306 passed on 2026-12-19, including disposable PostgreSQL migration/export/concurrent-writer test with synthetic records. Это не production qualification. Остальной стек: portable immutable chunk storage; filesystem/receiver/client; Linux receiver service entrypoint with strict protected config loader and restricted systemd unit template; SBK1 AES-GCM chunks; authenticated manifest; producer и per-app catalog; recovery passport codec/store/distribution; durable retry spool and workers; queued snapshot coordinator; delivery jobs; fixed-delay capture schedules (Node/PHP); SFTP/S3-compatible adapters; PostgreSQL/MySQL dump sources; Linux file/photo/config archives; retention; health alerts; passport-backed restore; recovery evidence/runbook; independent S3 passport catalog; retirement witnesses; passport delivery queue; bounded completion checkpoints.
 
 **Открыто по roadmap:**
 - установка receiver service на отдельный Linux host и live backend qualification; authenticated TLS/tunnel, proxy limits, quotas и host-side monitoring;
@@ -216,4 +216,4 @@ Production запрещён, пока для конкретного прилож
 - [Dell GitHub Runner](../infra/dell-github-runner/README.md)
 
 ---
-**Последняя сверка:** 2026-12-18. Следующая сверка должна выполняться после изменения main и перед каждым новым этапом интеграции.
+**Последняя сверка:** 2026-12-19. Следующая сверка должна выполняться после изменения main и перед каждым новым этапом интеграции.
