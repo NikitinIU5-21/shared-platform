@@ -44,8 +44,9 @@ export function createBackupDeliveryRunner({jobs,catalog,chunkWorker,coordinator
     // Idle does not imply delivered: coordinator must authenticate remote bytes itself.
     if(idle){
       if(!await guard())return result('lease-lost');
-      let r;try{r=await coordinator({...c,actor});}catch{return settle(false,retryDelaySeconds,'retry');}
+      let r;try{r=await coordinator({...c,actor,leaseToken:job.leaseToken});}catch{return settle(false,retryDelaySeconds,'retry');}
       if(r?.status==='recorded'&&r.result?.allVerified===true&&r.result.reference?.objectId===job.manifestId)return settle(true,retryDelaySeconds,'completed');
+      if(r?.status==='progress'&&r.manifestId===job.manifestId)return settle(false,progressDelaySeconds,'progress');
       return settle(false,retryDelaySeconds,'retry');
     }
     return settle(false,failed?retryDelaySeconds:progressDelaySeconds,progress?'progress':'retry');
