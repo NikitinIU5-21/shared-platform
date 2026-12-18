@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {randomBytes} from 'node:crypto';
+import pg from 'pg';
+import {createBackupStorageRouter} from '../packages/backup-core/index.js';
+import {createBackupChunkCodec} from '../packages/backup-core/encrypted-chunks.js';
+import {createBackupManifestCodec} from '../packages/backup-core/manifest.js';
+import {createPostgresBackupCatalog} from '../packages/backup-core/postgres-catalog.js';
+import {createPostgresBackupRetrySpool} from '../packages/backup-core/postgres-retry-spool.js';
+import {createBackupRetryWorker} from '../packages/backup-core/retry-worker.js';
+import {createQueuedBackupProducer} from '../packages/backup-core/queued-producer.js';
+import {createBackupSnapshotCoordinator} from '../packages/backup-core/snapshot-coordinator.js';
+import {createPostgresBackupDeliveryJobs} from '../packages/backup-core/postgres-delivery-jobs.js';
+import {createBackupDeliveryRunner} from '../packages/backup-core/delivery-runner.js';
+import {createKeyProvider} from '../packages/security-core/key-provider.js';
+
+import {createPostgresBackupRetention} from '../packages/backup-core/postgres-retention.js';
+import {createFilesystemBackupStorage,createFilesystemBackupRemover} from '../packages/backup-core/filesystem-store.js';
+import {mkdtemp,rm,readdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+test('retention previews, protects, fences concurrent ticks and resumes partial removal',async()=>{
+  if(!process.env.TEST_PG_URL)throw Error('TEST_PG_URL required');
+  const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL});
+  const base={applicationId:'delivery-'+randomBytes(8).toString('hex'),environment:'test'},c={...base,backupId:randomBytes(32).toString('hex')};
+  const targets=['disk'];let allowed=true;
+  const authorize=v=>allowed&&v.applicationId===base.applicationId;
+  const chunkCodec=createBackupChunkCodec({keyProvider:createKeyProvider({activeKeyId:'backup',resolveKey:()=>Buffer.alloc(32,8)})});
+  const manifestCodec=createBackupManifestCodec({chunkCodec});
+  const catalog=()=>createPostgresBackupCatalog({pool,manifestCodec,authorize});
+  const spool=()=>createPostgresBackupRetrySpool({pool,chunkCodec,authorize});
+  const jobs=()=>createPostgresBackupDeliveryJobs({pool,catalog:catalog(),authorize});
+  const rootDir=await mkdtemp(join(tmpdir(),'retention-'));
+  const disk=createFilesystemBackupStorage({rootDir});
+  const remover=createFilesystemBackupRemover({rootDir});
+  assert.equal(disk.removeVerified,undefined);
+  const router=createBackupStorageRouter({targets:{disk},authorize});
+  const capture=()=>createQueuedBackupProducer({spool:spool(),catalog:catalog(),chunkCodec,manifestCodec,authorize});
+  const coordinator=()=>createBackupSnapshotCoordinator({catalog:catalog(),router,chunkCodec,manifestCodec,authorize});
+  const runner=()=>createBackupDeliveryRunner({jobs:jobs(),catalog:catalog(),chunkWorker:createBackupRetryWorker({spool:spool(),router,authorize}),coordinator:coordinator(),authorize});
+  async function due(){
+    await pool.query("UPDATE shared_backup_delivery_jobs SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE application_id=$1 AND state='pending'",[base.applicationId]);
+    await pool.query("UPDATE shared_backup_retry_spool SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE application_id=$1 AND state='pending'",[base.applicationId]);
+  }
+  try{
+    for(const file of ['029_backup_catalog.sql','031_backup_retry_spool.sql','032_backup_delivery_jobs.sql','034_backup_retention.sql']){
+      const sql=await readFile(new URL('../database/postgresql/'+file,import.meta.url),'utf8');
+      await pool.query(sql.replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS').replace('CREATE INDEX','CREATE INDEX IF NOT EXISTS'));
+    }
+    const policy={...base,keepLast:1,keepDays:30};
+    let hold=true,proof=false,fail=true,other;
+    const stores={disk:{async removeVerified(v){
+      if(fail){
+        fail=false;
+        other=await tick(policy);
+        remover.removeVerified(v);
+        throw Error('interrupted');
+      }
+      return remover.removeVerified(v);
+    }}};
+    const tick=createPostgresBackupRetention({pool,manifestCodec,authorize,stores,
+      canExpire:()=>!hold,restoreVerified:()=>proof});
+    async function add(age,kind='files'){
+      const scope={...base,backupId:randomBytes(32).toString('hex')};
+      await capture()({...scope,targets,sources:[{streamId:'a'.repeat(64),kind,open:()=>[Buffer.from('fixture')]}]});
+      await jobs().enqueue(scope);
+      await due();
+      assert.equal((await runner()(base)).status,'progress');
+      await due();
+      assert.equal((await runner()(base)).status,'completed');
+      await pool.query("UPDATE shared_backup_catalog SET created_at=now()-$3::int*interval '1 day',updated_at=now()-$3::int*interval '1 day' WHERE application_id=$1 AND backup_id=$2",[base.applicationId,scope.backupId,age]);
+      return scope;
+    }
+    const oldest=await add(90);
+    await add(60,'configuration');
+    proof=true;hold=false;
+    assert.equal((await tick(policy)).status,'idle');
+    await add(2);
+    const latest=await add(1);
+    assert.equal((await tick({...policy,keepLast:3})).status,'idle');
+    assert.equal((await tick({...policy,keepDays:100})).status,'idle');
+    await assert.rejects(tick({...policy,keepLast:0}));
+    hold=true;
+    assert.equal((await tick({...policy,apply:true})).status,'idle');
+    hold=false;proof=false;
+    assert.equal((await tick(policy)).status,'idle');
+    proof=true;
+    const preview=await tick(policy);
+    assert.equal(preview.status,'preview');
+    assert.equal(preview.backupId,oldest.backupId);
+    assert.equal((await readdir(rootDir)).length,8);
+    await assert.rejects(tick({...policy,apply:true}),/interrupted/);
+    assert.equal(other.status,'busy');
+    assert.equal((await readdir(rootDir)).length,7);
+    hold=true;
+    assert.equal((await tick({...policy,apply:true})).status,'paused');
+    hold=false;
+    const expired=await tick({...policy,apply:true});
+    assert.equal(expired.status,'expired');
+    assert.equal(expired.resume,true);
+    assert.equal((await readdir(rootDir)).length,6);
+    assert.equal((await tick({...policy,apply:true})).status,'idle');
+    assert.equal((await pool.query('SELECT 1 FROM shared_backup_retry_spool WHERE application_id=$1 AND backup_id=$2',[base.applicationId,oldest.backupId])).rowCount,0);
+    const saved=await catalog().read(latest);
+    assert.deepEqual(disk.get({...latest,...saved.pin.reference,maxBytes:saved.pin.reference.size}),saved.pin.bytes);
+    assert.equal((await catalog().read(oldest)).state,'recorded');
+    allowed=false;
+    await assert.rejects(tick(policy),/denied/);
+  }finally{
+    await rm(rootDir,{recursive:true,force:true});
+    try{for(const t of ['shared_backup_retention','shared_backup_delivery_jobs','shared_backup_retry_spool','shared_backup_catalog'])
+      await pool.query('DELETE FROM '+t+' WHERE application_id=$1',[base.applicationId]);}finally{await pool.end();}
+  }
+});
