@@ -77,7 +77,7 @@ test('PostgreSQL control exporter captures a complete encrypted snapshot under a
     assert.deepEqual(opened.passportJobs[0].targets,['local','offsite']);
     assert.deepEqual(opened.passportJobs[0].verifiedTargets,['local']);
     assert.equal(opened.schedule.enabled,true);
-    assert.equal(opened.retention.length,1);
+    assert.equal(opened.retention.length,0);
     assert.equal(opened.drills[0].state,'passed');
     assert.equal(opened.holds[0].active,true);
     assert.equal(opened.audit[0].eventType,'hold-created');

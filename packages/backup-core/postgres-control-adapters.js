@@ -29,7 +29,7 @@ export const readPostgresControlAudit=reader(
 );
 
 function validAudit(v){
-  if(!hex(v?.eventId)||!validId(v?.eventType,96)||v.actorRef!==null&&!hex(v.actorRef)||v.subjectId!==undefined&&v.subjectId!==null&&!hex(v.subjectId))
+  if(!hex(v?.eventId)||!validId(v?.eventType,96)||v.actorRef!=null&&!hex(v.actorRef)||v.subjectId!==undefined&&v.subjectId!==null&&!hex(v.subjectId))
     throw Error('Invalid backup control audit event');
 }
 export async function appendPostgresControlAudit(db,event){
