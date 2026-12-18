@@ -35,7 +35,9 @@
     "./recovery-catalog": "./recovery-catalog.js",
     "./retirement-witness": "./retirement-witness.js",
     "./s3-retirement-store": "./s3-retirement-store.js",
-    "./postgres-retirement-replication": "./postgres-retirement-replication.js"
+    "./postgres-retirement-replication": "./postgres-retirement-replication.js",
+    "./postgres-passport-jobs": "./postgres-passport-jobs.js",
+    "./passport-delivery-runner": "./passport-delivery-runner.js"
   },
   "engines": {
     "node": ">=22"
