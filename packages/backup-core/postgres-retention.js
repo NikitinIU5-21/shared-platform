@@ -88,7 +88,7 @@ export function createPostgresBackupRetention({pool,manifestCodec,authorize,canE
       for(const target of targets) {
         for(const {objectId,size} of objects) {
           await gate({...info,target});
-          if(await canExpire({...info})!==true) return {...summary,status:'paused'};
+          if(!await allowed()) return {...summary,status:'paused'};
           const result=await adapters.get(target).removeVerified({applicationId,environment,backupId:info.backupId,objectId,size});
           check(result==='removed'||result==='absent');
         }

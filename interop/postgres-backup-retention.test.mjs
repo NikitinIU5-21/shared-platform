@@ -16,6 +16,7 @@ import {createBackupDeliveryRunner} from '../packages/backup-core/delivery-runne
 import {createKeyProvider} from '../packages/security-core/key-provider.js';
 
 import {createPostgresBackupRetention} from '../packages/backup-core/postgres-retention.js';
+import {createPostgresBackupRecoveryEvidence} from '../packages/backup-core/postgres-recovery-evidence.js';
 import {createFilesystemBackupStorage,createFilesystemBackupRemover} from '../packages/backup-core/filesystem-store.js';
 import {mkdtemp,rm,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -45,12 +46,14 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     await pool.query("UPDATE shared_backup_retry_spool SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE application_id=$1 AND state='pending'",[base.applicationId]);
   }
   try{
-    for(const file of ['029_backup_catalog.sql','031_backup_retry_spool.sql','032_backup_delivery_jobs.sql','034_backup_retention.sql']){
+    for(const file of ['029_backup_catalog.sql','031_backup_retry_spool.sql','032_backup_delivery_jobs.sql','034_backup_retention.sql','036_backup_recovery_drills.sql']){
       const sql=await readFile(new URL('../database/postgresql/'+file,import.meta.url),'utf8');
       await pool.query(sql.replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS').replace('CREATE INDEX','CREATE INDEX IF NOT EXISTS'));
     }
     const policy={...base,keepLast:1,keepDays:30};
-    let hold=true,proof=false,fail=true,other;
+    let hold=true,fail=true,other;
+    const requiredChecks=['stream-integrity','isolated-import','application-smoke'];
+    const evidence=createPostgresBackupRecoveryEvidence({...base,pool,manifestCodec,authorize,policyId:'d'.repeat(64),requiredChecks});
     const stores={disk:{async removeVerified(v){
       if(fail){
         fail=false;
@@ -61,7 +64,7 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
       return remover.removeVerified(v);
     }}};
     const tick=createPostgresBackupRetention({pool,manifestCodec,authorize,stores,
-      canExpire:()=>!hold,restoreVerified:()=>proof});
+      canExpire:()=>!hold,restoreVerified:evidence.isVerified});
     async function add(age,kind='files'){
       const scope={...base,backupId:randomBytes(32).toString('hex')};
       await capture()({...scope,targets,sources:[{streamId:'a'.repeat(64),kind,open:()=>[Buffer.from('fixture')]}]});
@@ -75,7 +78,7 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     }
     const oldest=await add(90);
     await add(60,'configuration');
-    proof=true;hold=false;
+    hold=false;
     assert.equal((await tick(policy)).status,'idle');
     await add(2);
     const latest=await add(1);
@@ -84,9 +87,12 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     await assert.rejects(tick({...policy,keepLast:0}));
     hold=true;
     assert.equal((await tick({...policy,apply:true})).status,'idle');
-    hold=false;proof=false;
+    hold=false;
     assert.equal((await tick(policy)).status,'idle');
-    proof=true;
+    // Simulate the trusted test verifier's report. Actual fixture imports are tested
+    // separately in backup-database-dumps.test.mjs.
+    const report=await evidence.begin(latest);
+    await evidence.finish({...latest,...report,results:requiredChecks.map(checkId=>({checkId,passed:true}))});
     const preview=await tick(policy);
     assert.equal(preview.status,'preview');
     assert.equal(preview.backupId,oldest.backupId);
@@ -110,7 +116,7 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     await assert.rejects(tick(policy),/denied/);
   }finally{
     await rm(rootDir,{recursive:true,force:true});
-    try{for(const t of ['shared_backup_retention','shared_backup_delivery_jobs','shared_backup_retry_spool','shared_backup_catalog'])
+    try{for(const t of ['shared_backup_recovery_drills','shared_backup_retention','shared_backup_delivery_jobs','shared_backup_retry_spool','shared_backup_catalog'])
       await pool.query('DELETE FROM '+t+' WHERE application_id=$1',[base.applicationId]);}finally{await pool.end();}
   }
 });

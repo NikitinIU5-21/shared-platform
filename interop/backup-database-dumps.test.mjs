@@ -27,6 +27,7 @@ import {createBackupDeliveryRunner} from '../packages/backup-core/delivery-runne
 import {createBackupRecoveryPassport} from '../packages/backup-core/recovery-passport.js';
 import {createBackupRestore} from '../packages/backup-core/restore.js';
 import {createPostgresBackupRecoveryGuard} from '../packages/backup-core/postgres-recovery-guard.js';
+import {createPostgresBackupRecoveryEvidence} from '../packages/backup-core/postgres-recovery-evidence.js';
 
 test('scheduled database, photo and config backup restores from alternate storage using only passport and keys',async()=>{
   const pool = new pg.Pool({connectionString:process.env.TEST_PG_URL});
@@ -112,6 +113,17 @@ test('scheduled database, photo and config backup restores from alternate storag
       await connection.query('SELECT pg_advisory_unlock(hashtextextended($1,0))',lock);
       connection.release();
     }
+    const proofMigration=await readFile(new URL('../database/postgresql/036_backup_recovery_drills.sql',import.meta.url),'utf8');
+    await pool.query(proofMigration.replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS').replace('CREATE INDEX','CREATE INDEX IF NOT EXISTS'));
+    // This policy is for the synthetic CI application only.
+    const requiredChecks=['stream-integrity','isolated-import','application-smoke','fixture-content'];
+    const evidenceOptions={...base,pool,manifestCodec,authorize,policyId:'5'.repeat(64),requiredChecks};
+    const evidence=createPostgresBackupRecoveryEvidence(evidenceOptions);
+    const witness={...scope,manifestId:saved.pin.reference.objectId};
+    assert.equal(await evidence.isVerified(witness),false);
+    const drill=await evidence.begin(scope);
+    assert.equal(drill.manifestId,witness.manifestId);
+    assert.equal(await evidence.isVerified(witness),false);
     const restored=await restore({...scope,passportBytes});
     assert.equal(restored.status,'staged');
     assert.equal(restored.restoreVerified,false);
@@ -133,10 +145,34 @@ test('scheduled database, photo and config backup restores from alternate storag
       }
       assert.equal(sql(kind,dest,'SELECT label FROM sample WHERE id=7;'),kind+'-fixture');
     }
-    // A surviving ledger blocks even an otherwise valid passport.
+    // The test application checks above are complete. No production attestation is made.
+    const checks=requiredChecks.map(checkId=>({checkId,passed:true}));
+    await assert.rejects(evidence.finish({...witness,drillId:drill.drillId,results:checks.slice(1)}));
+    const passed=await evidence.finish({...witness,drillId:drill.drillId,results:checks});
+    assert.equal(passed.status,'passed');
+    assert.equal(await evidence.isVerified(witness),true);
+    assert.equal(await evidence.isVerified({...witness,manifestId:'0'.repeat(64)}),false);
+    assert.equal(await createPostgresBackupRecoveryEvidence({...evidenceOptions,policyId:'6'.repeat(64)}).isVerified(witness),false);
+    const stale=await evidence.begin(scope);
+    assert.equal(await evidence.isVerified(witness),false);
+    const fresh=await evidence.begin(scope);
+    await assert.rejects(evidence.finish({...witness,drillId:stale.drillId,results:checks}),/superseded/);
+    const failure=await evidence.finish({...witness,drillId:fresh.drillId,results:checks.map(c=>({...c,passed:false}))});
+    assert.equal(failure.status,'failed');
+    assert.equal(await evidence.isVerified(witness),false);
+    const repeated=await evidence.begin(scope);
+    await evidence.finish({...witness,drillId:repeated.drillId,results:checks});
+    assert.equal(await evidence.isVerified(witness),true);
+    await pool.query("UPDATE shared_backup_recovery_drills SET started_at=now()-interval '8 days' WHERE drill_id=$1",[repeated.drillId]);
+    assert.equal(await evidence.isVerified(witness),false);
+    await pool.query("UPDATE shared_backup_recovery_drills SET started_at=finished_at WHERE drill_id=$1",[repeated.drillId]);
+    assert.equal(await evidence.isVerified(witness),true);
+    // A surviving ledger blocks even an otherwise valid passport or evidence.
     await pool.query('INSERT INTO shared_backup_retention(application_id,environment,backup_id,manifest_id,targets) VALUES($1,$2,$3,$4,$5)',
       [base.applicationId,base.environment,scope.backupId,saved.pin.reference.objectId,JSON.stringify(saved.targets)]);
     await assert.rejects(restore({...scope,passportBytes}),/retiring or retired/);
+    assert.equal(await evidence.isVerified(witness),false);
+    await assert.rejects(evidence.begin(scope),/retiring or retired/);
     await pool.query('DELETE FROM shared_backup_retention WHERE application_id=$1',[base.applicationId]);
     for(const profile of profiles){
       for(const changes of [{maxBytes:1},{database:'missing_dump_database'}]){
@@ -154,7 +190,7 @@ test('scheduled database, photo and config backup restores from alternate storag
   } finally {
     await rm(dir,{recursive:true,force:true});
     try {
-      for(const t of ['shared_backup_retention','shared_backup_capture_schedules','shared_backup_delivery_jobs','shared_backup_retry_spool','shared_backup_catalog'])
+      for(const t of ['shared_backup_recovery_drills','shared_backup_retention','shared_backup_capture_schedules','shared_backup_delivery_jobs','shared_backup_retry_spool','shared_backup_catalog'])
         await pool.query('DELETE FROM '+t+' WHERE application_id=$1',[base.applicationId]);
     } finally { await pool.end(); }
   }
