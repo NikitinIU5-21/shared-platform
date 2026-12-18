@@ -66,7 +66,26 @@ const restoreVerified = input => certificates.isCurrent(certificate, input);
 
 The certificate signing key is not a data-encryption key. Never commit it, print it in CI, or place it in a snapshot. Synthetic CI certificates are not operational approvals.
 
-## 5. Final acceptance checklist
+## 5. Certified retention integration
+
+Use `createBackupRecoveryRetentionGate` to adapt the signed certificate verifier to the existing PostgreSQL retention callbacks. `loadCertificate` must read the independently stored certificate by exact application/environment/backup scope; `resolveRelease` must return the currently approved immutable release ID and digest. The adapter fails closed on missing certificates, authorization errors, storage failures, release mismatch, stale evidence or policy denial. Keep `canExpire` as a separate policy decision; a valid certificate is not sufficient eligibility by itself.
+
+```js
+import {createBackupRecoveryRetentionGate} from '@nikitiniu5-21/backup-core/recovery-retention-gate';
+import {withPostgresPreservationGuard} from '@nikitiniu5-21/backup-core/postgres-control-adapters';
+const gate = createBackupRecoveryRetentionGate({certificates,loadCertificate,resolveRelease,authorize,canExpire});
+const retention = createPostgresBackupRetention({
+  pool,manifestCodec,authorize,
+  restoreVerified: gate.restoreVerified,
+  canExpire: gate.canExpire,
+  preservationGuard: withPostgresPreservationGuard,
+  stores,retirementWitness
+});
+```
+
+`withPostgresPreservationGuard` remains mandatory and must be passed unchanged: it takes the catalog parent row lock, checks active holds in the same transaction, and only then permits the deletion intent to proceed. Do not replace it with an earlier, non-transactional hold lookup. The retention worker independently checks retirement witnesses before physical deletion. This adapter does not weaken those gates or execute a deletion itself.
+
+## 6. Final acceptance checklist
 
 - [ ] Exact application release/profile, source set, credentials and target bindings independently confirmed.
 - [ ] Capture, encrypted multi-target delivery, independent passport and key recovery qualified on actual configured infrastructure.
