@@ -1,0 +1,20 @@
+CREATE TABLE shared_backup_capture_schedules (
+ application_id VARBINARY(256) NOT NULL,
+ environment VARBINARY(128) NOT NULL,
+ revision INT NOT NULL CHECK(revision>=1),
+ profile_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ enabled BOOLEAN NOT NULL CHECK(enabled IN (0,1)),
+ interval_seconds INT NOT NULL CHECK(interval_seconds BETWEEN 300 AND 2592000),
+ next_run_at TIMESTAMP(6) NOT NULL,
+ active_backup_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+ last_queued_backup_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+ last_queued_at TIMESTAMP(6) NULL,
+ last_abandoned_backup_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+ attempts INT NOT NULL DEFAULT 0 CHECK(attempts>=0),
+ lease_token VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+ lease_until TIMESTAMP(6) NULL,
+ CHECK((lease_token IS NULL AND lease_until IS NULL) OR (lease_token IS NOT NULL AND lease_until IS NOT NULL AND active_backup_id IS NOT NULL)),
+ CHECK(active_backup_id IS NULL OR enabled),
+ CHECK((last_queued_backup_id IS NULL)=(last_queued_at IS NULL)),
+ PRIMARY KEY(application_id,environment)
+) ENGINE=InnoDB;
