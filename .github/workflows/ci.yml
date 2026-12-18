@@ -40,13 +40,14 @@ jobs:
           ssh-keygen -q -t ed25519 -N '' -f identity
           ssh-keygen -q -t ed25519 -N '' -f host
           sudo mkdir -p /run/sshd
-          sudo /usr/sbin/sshd -f /dev/null -p 22222 -h "$PWD/host" \
-            -o ListenAddress=127.0.0.1 -o "AuthorizedKeysFile=$PWD/identity.pub" \
+          sudo install -m 600 -o root identity.pub /run/sshd/backup-test.pub
+          sudo /usr/sbin/sshd -E "$RUNNER_TEMP/sshd.log" -f /dev/null -p 22222 -h "$PWD/host" \
+            -o UsePAM=yes -o ListenAddress=127.0.0.1 -o "AuthorizedKeysFile=/run/sshd/backup-test.pub" \
             -o "AllowUsers=$USER" -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
             -o "Subsystem=sftp internal-sftp" -o ForceCommand=internal-sftp -o DisableForwarding=yes \
             -o "PidFile=$RUNNER_TEMP/backup-sshd.pid"
           trap 'sudo kill "$(cat "$RUNNER_TEMP/backup-sshd.pid")"' EXIT
-          node --test interop/backup-remote-stores.test.mjs
+          node --test interop/backup-remote-stores.test.mjs || { sudo cat "$RUNNER_TEMP/sshd.log"; exit 1; }
   php-interop:
     runs-on: ubuntu-latest
     timeout-minutes: 10
