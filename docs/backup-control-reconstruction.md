@@ -11,7 +11,7 @@ The output is a plan only: `executionSupported=false` and `requiresManualApprova
 ## Restore classification
 
 - Catalog: only fully recorded rows with complete pin metadata and fully verified result evidence are eligible for catalog reconstruction. Reserved and pinned rows are quarantined.
-- Holds: all historical holds are preserved. Each hold must have a matching `hold-created` audit event; inactive holds also require `hold-released`.
+- Holds: historical holds are preserved only when their lifecycle is internally consistent. Exactly one prior `hold-created` event is required; active holds must have no release event, while inactive holds require exactly one release event ordered after creation. Contradictory or duplicate transitions abort planning.
 - Audit: immutable audit rows are preserved exactly as authenticated snapshot metadata.
 - Capture schedule: configuration is retained, but restored as disabled and without a next-run timestamp.
 - Recovery drills: outcomes remain historical; they are explicitly returned with `restoreVerified=false` and `eligibility=unknown`.

@@ -26,14 +26,19 @@ export function createBackupControlReconstructionPlanner({codec,authorize,verify
       const auditBySubject=new Map();
       for(const event of snapshot.audit){
         if(!event.subjectId)continue;
-        const key=event.subjectId;
-        const types=auditBySubject.get(key)??new Set();
-        types.add(event.eventType);auditBySubject.set(key,types);
+        const events=auditBySubject.get(event.subjectId)??[];
+        events.push(event);auditBySubject.set(event.subjectId,events);
       }
       for(const hold of snapshot.holds){
-        const events=auditBySubject.get(hold.holdId);
-        check(events?.has('hold-created'),'Preservation hold is missing its immutable creation audit');
-        if(!hold.active)check(events.has('hold-released'),'Released preservation hold is missing its immutable release audit');
+        const events=auditBySubject.get(hold.holdId)??[];
+        const created=events.filter(event=>event.eventType==='hold-created');
+        const released=events.filter(event=>event.eventType==='hold-released');
+        check(created.length===1&&created[0].occurredAt<=hold.createdAt,
+          'Preservation hold must have exactly one prior immutable creation audit');
+        check(released.length<=1,'Preservation hold has duplicate immutable release audits');
+        if(hold.active)check(released.length===0,'Active preservation hold conflicts with a release audit');
+        else check(released.length===1&&released[0].occurredAt>=created[0].occurredAt,
+          'Released preservation hold is missing a valid immutable release audit');
       }
       const restorableCatalog=snapshot.catalog.filter(row=>row.state==='recorded'&&row.pin&&row.result?.allVerified===true);
       const restorableIds=new Set(restorableCatalog.map(row=>row.backupId));
