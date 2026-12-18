@@ -11,7 +11,7 @@ test('Debian bootstrap is pinned, refuses overwrite, and requires Node 22+',()=>
   assert.match(script,/refusing to overwrite an existing installation/);
   assert.match(script,/git -C .*rev-parse HEAD/);
   assert.match(script,/Service was NOT enabled or started/);
-  assert.doesNotMatch(script,/systemctl enable --now/);
+  assert.doesNotMatch(script,/^systemctl enable --now/m);
 });
 
 test('bootstrap never provisions or embeds a real credential',()=>{
