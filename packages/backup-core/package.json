@@ -43,7 +43,8 @@
     "./control-catalog-codec": "./control-catalog-codec.js",
     "./postgres-control-exporter": "./postgres-control-exporter.js",
     "./postgres-control-adapters": "./postgres-control-adapters.js",
-    "./recovery-integrity": "./recovery-integrity.js"
+    "./recovery-integrity": "./recovery-integrity.js",
+    "./recovery-certificate": "./recovery-certificate.js"
   },
   "engines": {
     "node": ">=22"

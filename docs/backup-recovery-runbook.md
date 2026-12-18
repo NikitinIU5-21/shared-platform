@@ -47,7 +47,26 @@ Authorize backup_recovery_drill_begin, backup_recovery_drill_finish, backup_reco
 
 The append-only attempt history (with one terminal update per completed attempt) stores scoped IDs, check IDs, booleans and timestamps only. No raw dump, plaintext digest, path, exception details, credentials or application data are recorded. The recovery drill result API is for trusted internal use. Retain the audit history per operator policy. If eligibility or current evidence cannot be verified, keep deletion disabled.
 
-## 4. Final acceptance checklist
+## 4. Recovery certification and retention gate
+
+A recovery certificate is an HMAC-authenticated, time-bounded attestation binding the current successful drill to the exact application/environment, backup, manifest, immutable policy and application release digest. Issue it only after `evidence.read()` reports a fresh passed drill with every required check explicitly passed. The release digest must identify the exact immutable build artifact; a human-readable release label alone is insufficient. Keep the signing key outside the repository and separate from backup encryption keys. Rotate keys with explicit key IDs and preserve verification capability for certificates still within their validity window.
+
+`createBackupRecoveryCertificate` returns a signed payload; persist it in an independently protected operator audit store. Its `isCurrent` method verifies both the certificate signature/expiry/scope and the live recovery evidence again. Supply that method as the retention worker's `restoreVerified` callback, and keep `canExpire` independently responsible for eligibility, holds, and legal/policy constraints. A certificate never overrides an active preservation hold, retirement state, a failed freshness check, or a missing current evidence record. The certificate is not proof that production cutover occurred and does not authorize cutover.
+
+```js
+import {createBackupRecoveryCertificate} from '@nikitiniu5-21/backup-core/recovery-certificate';
+const certificates = createBackupRecoveryCertificate({evidence, signingKey, keyId:'recovery-key-v1', ttlSeconds:86400});
+const certificate = await certificates.issue({
+  applicationId, environment, backupId, manifestId,
+  releaseId, releaseDigest, actor
+});
+// Retention re-checks both signature validity and the live evidence.
+const restoreVerified = input => certificates.isCurrent(certificate, input);
+```
+
+The certificate signing key is not a data-encryption key. Never commit it, print it in CI, or place it in a snapshot. Synthetic CI certificates are not operational approvals.
+
+## 5. Final acceptance checklist
 
 - [ ] Exact application release/profile, source set, credentials and target bindings independently confirmed.
 - [ ] Capture, encrypted multi-target delivery, independent passport and key recovery qualified on actual configured infrastructure.
