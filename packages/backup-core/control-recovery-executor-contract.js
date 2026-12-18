@@ -36,7 +36,8 @@ function deepFreeze(value){
     Object.freeze(value);
   }
   return value;
-}\nfunction operationsFor(plan){
+}
+function operationsFor(plan){
   const operations=[];
   operations.push({kind:'verify-source-lineage',snapshotId:plan.source.snapshotId,generation:plan.source.generation,digest:plan.source.digest});
   for(const row of plan.restore.catalog){
@@ -63,7 +64,8 @@ export function createBackupControlRecoveryExecutionContract({authorize,verifyAp
       validatePlan(plan);
       check(Number.isSafeInteger(now)&&now>0);
       check(id(target?.applicationId,256)&&target.applicationId===plan.scope.applicationId);
-      check(id(target?.environment,128)&&target.environment!==plan.scope.environment);\n      check(!['prod','production','live'].includes(target.environment.toLowerCase())&&target.production!==true,'Production recovery targets are forbidden by this contract');
+      check(id(target?.environment,128)&&target.environment!==plan.scope.environment);
+      check(!['prod','production','live'].includes(target.environment.toLowerCase())&&target.production!==true,'Production recovery targets are forbidden by this contract');
       check(id(target?.databaseRef,256)&&target?.isolation==='isolated','Recovery target must be an explicitly isolated database');
       const planDigest=digest(plan);
       const binding={planDigest,sourceDigest:plan.source.digest,targetEnvironment:target.environment,now};
