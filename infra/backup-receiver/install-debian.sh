@@ -13,8 +13,8 @@ readonly UNIT_TARGET="/etc/systemd/system/${UNIT_NAME}"
 readonly SERVICE_USER="backup-receiver"
 readonly SERVICE_GROUP="backup-receiver"
 
-fail(){ printf 'ERROR: %s\\n' "$*" >&2; exit 1; }
-log(){ printf '[backup-receiver] %s\\n' "$*"; }
+fail(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+log(){ printf '[backup-receiver] %s\n' "$*"; }
 
 [[ "${EUID}" -eq 0 ]] || fail "Run as root: sudo bash $0"
 [[ -r /etc/os-release ]] || fail "Cannot identify operating system"
@@ -102,6 +102,6 @@ log "Pinned code and systemd unit installed. Service was NOT enabled or started.
 log "Edit ${CONFIG_FILE}; generate a token on the sender and store only its SHA-256 hash here."
 log "Keep the listener on loopback. Do not expose TCP/18443 publicly."
 log "After validating the config, run:"
-printf '  sudo -u %s /usr/bin/node -e %s\\n' "${SERVICE_USER}" "'import {loadReceiverServiceConfig} from \"/opt/shared-platform/packages/backup-core/receiver-service.js\"; loadReceiverServiceConfig(\"/etc/shared-platform/backup-receiver.json\")'"
-printf '  sudo systemctl enable --now %s\\n' "${UNIT_NAME}"
+printf '  sudo -u %s /usr/bin/node -e %s\n' "${SERVICE_USER}" "'import {loadReceiverServiceConfig} from \"/opt/shared-platform/packages/backup-core/receiver-service.js\"; loadReceiverServiceConfig(\"/etc/shared-platform/backup-receiver.json\")'"
+printf '  sudo systemctl enable --now %s\n' "${UNIT_NAME}"
 log "Pinned revision: ${actual}"
