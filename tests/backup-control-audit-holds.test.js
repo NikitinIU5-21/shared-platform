@@ -43,12 +43,12 @@ test('hold creation is rejected once retention has started',async()=>{
  await assert.rejects(()=>store.create({applicationId:app,environment:env,backupId:backup,reasonCode:'legal-hold',actor:'operator'}),/Retention already started/);
  assert.equal(f.calls.some(x=>x.sql.includes('INSERT INTO shared_backup_preservation_holds')),false);
 });
-test('retention guard pauses on an active hold and holds the parent row lock through deletion callback',async()=>{
+test('retention guard pauses on active holds and commits intent before physical deletion',async()=>{
  const held=fakePool({held:true});
- assert.deepEqual(await withPostgresPreservationGuard(held.db,{applicationId:app,environment:env,backupId:backup},async()=>({status:'deleted'})),{status:'held',backupId:backup});
+ assert.deepEqual(await withPostgresPreservationGuard(held.db,{applicationId:app,environment:env,backupId:backup},async()=>({}),async()=>({status:'deleted'})),{status:'held',backupId:backup});
  assert.equal(held.calls.at(-1).sql,'ROLLBACK');
- const clear=fakePool();let ran=false;
- const result=await withPostgresPreservationGuard(clear.db,{applicationId:app,environment:env,backupId:backup},async()=>{ran=true;return {status:'expired'};});
- assert.deepEqual(result,{status:'expired'});assert.equal(ran,true);
- assert.equal(clear.calls.at(-1).sql,'COMMIT');
+ const clear=fakePool();const order=[];
+ const result=await withPostgresPreservationGuard(clear.db,{applicationId:app,environment:env,backupId:backup},async()=>{order.push('prepare');return {intent:true};},async prepared=>{assert.equal(prepared.intent,true);order.push('delete');return {status:'expired'};});
+ assert.deepEqual(result,{status:'expired'});assert.deepEqual(order,['prepare','delete']);
+ assert.ok(clear.calls.findIndex(x=>x.sql==='COMMIT')<clear.calls.length);
 });

@@ -115,9 +115,9 @@ export function createPostgresPreservationHoldStore({pool,authorize,createId=()=
  * A hold insert takes the same FOR UPDATE lock in migration 040's trigger.
  * Keep this transaction open until the caller has finished physical deletion.
  */
-export async function withPostgresPreservationGuard(db,info,run){
+export async function withPostgresPreservationGuard(db,info,prepare,execute){
   const [applicationId,environment]=args(info);
-  if(!hex(info.backupId)||typeof run!=='function')throw Error('Invalid preservation guard request');
+  if(!hex(info.backupId)||typeof prepare!=='function'||typeof execute!=='function')throw Error('Invalid preservation guard request');
   await db.query('BEGIN');
   let begun=true;
   try{
@@ -125,8 +125,9 @@ export async function withPostgresPreservationGuard(db,info,run){
     if(parent.rowCount!==1||parent.rows[0].state!=='recorded')throw Error('Retention backup is no longer recorded');
     const held=await db.query('SELECT hold_id FROM shared_backup_preservation_holds WHERE application_id=$1 AND environment=$2 AND backup_id=$3 AND active=true ORDER BY hold_id LIMIT 1',[applicationId,environment,info.backupId]);
     if(held.rowCount){await db.query('ROLLBACK');begun=false;return {status:'held',backupId:info.backupId};}
-    const result=await run();
-    await db.query('COMMIT');begun=false;return result;
+    const prepared=await prepare();
+    await db.query('COMMIT');begun=false;
+    return await execute(prepared);
   }finally{if(begun)await db.query('ROLLBACK');}
 }
 
