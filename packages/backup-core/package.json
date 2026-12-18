@@ -42,10 +42,10 @@
     "./receiver-service": "./receiver-service.js",
     "./control-catalog-codec": "./control-catalog-codec.js",
     "./postgres-control-exporter": "./postgres-control-exporter.js",
-    "./postgres-control-adapters": "./postgres-control-adapters.js"
+    "./postgres-control-adapters": "./postgres-control-adapters.js",
+    "./recovery-integrity": "./recovery-integrity.js"
   },
   "engines": {
     "node": ">=22"
   }
 }
-

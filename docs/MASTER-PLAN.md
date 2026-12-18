@@ -2,7 +2,7 @@
 
 > Единый рабочий реестр состояния проекта. Обновлять этот документ при каждом содержательном изменении архитектуры, реализации, интеграции или эксплуатационной готовности.
 >
-> **Срез:** 2026-12-18  
+> **Срез:** 2026-12-19  
 > **Ветка:** `main` на момент подготовки — `614e5dbe9483624f610cd28cc54d9abf57452bf1`  
 > **Текущий статус продукта:** экспериментальная библиотека; production use запрещён до выполнения критериев допуска ниже.
 
@@ -88,6 +88,8 @@ Shared Platform — общая библиотека серверных комп�
 **Критерий завершения:** безопасная обработка файла подтверждена тестами реального codec; ACL проверяется на каждом действии; object+metadata restore проверен; нет публичных object URLs.
 
 ### 3.5 Backup Core — блок 19
+
+**Дополнительно в текущей ветке разработки:** независимый staged recovery integrity verifier (`packages/backup-core/recovery-integrity.js`) повторно читает все staged streams, проверяет точный набор потоков, владельца и режимы каталогов/файлов, отсутствие лишних объектов, стабильность файлов во время чтения, размеры и plaintext SHA-256. Результат явно отделяет `integrityVerified` от `restoreVerified`: это доказательство целостности staged bytes, а не успешного импорта SQL или принятия приложения. Изменение находится в draft PR #126 и ещё не является частью main.
 
 **Есть в коде (экспериментально):** PostgreSQL Backup Control Catalog exporter with revision-pinned trusted target registry, aggregate SQL result-byte budget, immutable audit writer and transactional preservation-hold/retention guard + canonical encrypted snapshot codec (PR #121/#122 stacked); SHARE maintenance fence, metadata-only Audit/Preservation Holds readers and migrations 039–040. GitHub Actions run #308 passed on 2026-12-19 for exporter target-registry/byte-budget changes. Migration 040 adds immutable audit and hold enforcement; this new slice awaits CI and disposable PostgreSQL verification. Это не production qualification. Остальной стек: portable immutable chunk storage; filesystem/receiver/client; Linux receiver service entrypoint with strict protected config loader and restricted systemd unit template; SBK1 AES-GCM chunks; authenticated manifest; producer и per-app catalog; recovery passport codec/store/distribution; durable retry spool and workers; queued snapshot coordinator; delivery jobs; fixed-delay capture schedules (Node/PHP); SFTP/S3-compatible adapters; PostgreSQL/MySQL dump sources; Linux file/photo/config archives; retention; health alerts; passport-backed restore; recovery evidence/runbook; independent S3 passport catalog; retirement witnesses; passport delivery queue; bounded completion checkpoints.
 

@@ -37,3 +37,20 @@ CI extends the existing real-engine restore test: one scheduled capture includes
 See the [recovery runbook and durable drill evidence](backup-recovery-runbook.md) for recording current application acceptance and connecting it to retention.
 
 Use the [independent recovery catalog](backup-independent-catalog.md) to discover and authenticate passport candidates from local or S3 replicas without the original control database. This does not substitute for the retirement eligibility guard.
+
+
+## Independent staged integrity verification
+
+After staging, independently re-read every plaintext stream before handing it to an isolated import process:
+
+```js
+import {verifyBackupRestoreStage} from '@nikitiniu5-21/backup-core/recovery-integrity';
+const integrity = await verifyBackupRestoreStage({
+  staged,
+  stagingRoot: '/private/recovery',
+  expectedStreams
+});
+// integrity.integrityVerified is true; integrity.restoreVerified remains false.
+```
+
+The verifier requires the exact expected stream set, a canonical private 0700 staging directory, regular 0600 files owned by the service UID, exact byte counts and independently recomputed plaintext SHA-256 digests. It rejects missing/extra files, path substitutions, symlinks, permission changes and file mutation during verification. The result is immutable evidence for the staged bytes only. It does not import SQL, extract archives, validate application semantics or prove that a database restore has succeeded. Keep the staging directory private and continue with isolated import and application acceptance checks.
