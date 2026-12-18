@@ -9,7 +9,8 @@ const cipher={
   contexts.push({applicationId,environment,snapshotId,generation,purpose});
   const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
   c.setAAD(Buffer.from(JSON.stringify([applicationId,environment,snapshotId,generation,purpose])));
-  return Buffer.concat([Buffer.from('BCC1'),iv,c.getAuthTag(),c.update(bytes),c.final()]);
+  const body=Buffer.concat([c.update(bytes),c.final()]);
+  return Buffer.concat([Buffer.from('BCC1'),iv,c.getAuthTag(),body]);
  },
  decrypt({applicationId,environment,snapshotId,generation,purpose,bytes}){
   const d=createDecipheriv('aes-256-gcm',key,bytes.subarray(4,16));
