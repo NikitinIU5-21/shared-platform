@@ -27,9 +27,9 @@ function boundedRows(rows,label,limit){
   if(rows.length===limit)throw Error(`${label} row limit reached; refusing potentially truncated snapshot`);
   return rows;
 }
-function parseTargets(value,label){
+function parseTargets(value,label,allowEmpty=false){
   const rows=typeof value==='string'?parseJson(value,label):value;
-  check(Array.isArray(rows)&&rows.length>=1&&rows.length<=32,`Invalid ${label}`);
+  check(Array.isArray(rows)&&(allowEmpty?rows.length>=0:rows.length>=1)&&rows.length<=32,`Invalid ${label}`);
   check(rows.every(x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(x))&&new Set(rows).size===rows.length,`Invalid ${label}`);
   return rows;
 }
@@ -62,7 +62,7 @@ function mapPassport(row){
   check(['pending','leased','completed','blocked'].includes(row.state));
   check(Number.isSafeInteger(row.attempts)&&row.attempts>=0&&Number.isSafeInteger(row.total_attempts)&&row.total_attempts>=0);
   const targets=parseTargets(row.targets,'passport targets');
-  const verified=parseTargets(row.verified_targets??[],'passport verified targets');
+  const verified=parseTargets(row.verified_targets??[],'passport verified targets',true);
   check(verified.every(t=>targets.includes(t)));
   return {backupId:row.backup_id,manifestId:row.manifest_id,passportDigest:row.passport_digest,targets,verifiedTargets:verified,state:row.state==='leased'?'pending':row.state,attempts:row.attempts,totalAttempts:row.total_attempts,nextAttemptAt:millis(row.next_attempt_at,'passport next_attempt_at')};
 }
