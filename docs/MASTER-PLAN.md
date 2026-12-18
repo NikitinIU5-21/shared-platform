@@ -94,7 +94,7 @@ Shared Platform — общая библиотека серверных комп�
 **Есть в коде (экспериментально):** portable immutable chunk storage; filesystem/receiver/client; Linux receiver service entrypoint with strict protected config loader and restricted systemd unit template; SBK1 AES-GCM chunks; authenticated manifest; producer и per-app catalog; recovery passport codec/store/distribution; durable retry spool and workers; queued snapshot coordinator; delivery jobs; fixed-delay capture schedules (Node/PHP); SFTP/S3-compatible adapters; PostgreSQL/MySQL dump sources; Linux file/photo/config archives; retention; health alerts; passport-backed restore; recovery evidence/runbook; independent S3 passport catalog; retirement witnesses; passport delivery queue; bounded completion checkpoints.
 
 **Открыто в программном ядре:**
-- полный mutable control-catalog replication/reconstruction contract: schedules, backup catalog state, delivery jobs/checkpoints, holds, drill evidence, retention state and version/fencing semantics after control-DB loss;
+- implement the independent Backup Control Catalog contract in [backup-control-catalog.md](backup-control-catalog.md): consistent encrypted snapshots, immutable multi-replica publication, chain verification and safe isolated reconstruction after control-DB loss;
 - recovery-catalog filtering and deterministic candidate selection with explicit eligibility/evidence states;
 - complete retry/dead-letter inspection, bounded requeue, operator actions and audit trail;
 - application-specific recovery check adapter contracts and test fixtures;
@@ -227,6 +227,7 @@ Production запрещён, пока для конкретного прилож
 - [Media Core](media-core.md)
 - [Notification Core](notification-core.md)
 - [Backup recovery runbook](backup-recovery-runbook.md)
+- [Independent Backup Control Catalog](backup-control-catalog.md)
 - [Backup receiver deployment](backup-receiver-deployment.md)
 - [Backup restore](backup-restore.md)
 - [Key dependency review](key-dependency-review.md)
