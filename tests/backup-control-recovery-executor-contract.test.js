@@ -86,6 +86,6 @@ test('rejects production targets and detects post-approval manifest mutation',as
  const service=contract();
  await assert.rejects(()=>service.prepare({plan,approval:signed,actor:'operator',target:{...target,environment:'production'},now:2000}),/Production recovery targets/);
  const request=await service.prepare({plan,approval:signed,actor:'operator',target,now:2000});
- request.operations.push({kind:'resume-delivery'});
- assert.throws(()=>assertBackupControlRecoveryExecutionRequest(request),/modified after approval/);
+ const tampered={...request,operations:[...request.operations,{kind:'resume-delivery'}]};
+ assert.throws(()=>assertBackupControlRecoveryExecutionRequest(tampered),/modified after approval/);
 });
