@@ -34,7 +34,7 @@ test('hold create and release are authorized, transactional and append audit bef
  assert.ok(auditIndex>=0&&holdIndex>auditIndex);
  const released=await store.release({applicationId:app,environment:env,holdId:created.holdId,actor:'operator',actorRef:'d'.repeat(64)});
  assert.equal(released.released,true);assert.equal(f.isActive(),false);
- const releaseAudit=f.calls.findIndex(x=>x.sql.includes('hold-released'));
+ const releaseAudit=f.calls.findIndex(x=>x.sql.includes('INSERT INTO shared_backup_control_audit')&&x.p[3]==='hold-released');
  const update=f.calls.findIndex(x=>x.sql.includes('UPDATE shared_backup_preservation_holds'));
  assert.ok(releaseAudit>=0&&update>releaseAudit);
 });
