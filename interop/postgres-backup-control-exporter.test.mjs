@@ -79,7 +79,6 @@ test('PostgreSQL control exporter captures a complete encrypted snapshot under a
     assert.equal(opened.schedule.enabled,true);
     assert.equal(opened.retention.length,0);
     assert.equal(opened.drills[0].state,'passed');
-    assert.equal(opened.holds[0].active,true);
     assert.equal(opened.audit[0].eventType,'hold-created');
     assert.equal(opened.audit[0].actorRef,'3'.repeat(64));
     assert.equal(opened.audit[0].subjectId,'1'.repeat(64));

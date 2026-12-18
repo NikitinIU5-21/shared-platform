@@ -7,6 +7,7 @@ function fakePool({held=false,retentionStarted=false}={}){
  const db={async query(sql,p=[]){calls.push({sql,p});
   if(sql==='BEGIN'||sql==='COMMIT'||sql==='ROLLBACK')return {rows:[],rowCount:0};
   if(sql.includes('SELECT state FROM shared_backup_catalog'))return {rows:[{state:'recorded'}],rowCount:1};
+  if(sql.includes('SELECT backup_id FROM shared_backup_catalog'))return {rows:[{backup_id:backup}],rowCount:1};
   if(sql.includes('SELECT 1 FROM shared_backup_retention'))return {rows:started?[{}]:[],rowCount:started?1:0};
   if(sql.includes('SELECT hold_id FROM shared_backup_preservation_holds'))return {rows:active?[{hold_id:hold}]:[],rowCount:active?1:0};
   if(sql.includes('SELECT backup_id,active FROM shared_backup_preservation_holds'))return {rows:[{backup_id:backup,active}],rowCount:1};
