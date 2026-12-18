@@ -55,3 +55,8 @@ npm test
 
 ### Backup Control Audit & Preservation Holds
 В отдельной ветке `feat/backup-control-audit-holds-enforcement` реализуется migration 040: append-only audit, audited hold lifecycle и блокировка retention при активном hold. Добавлены Node adapters и обязательный retention guard; PR #123, ожидается CI и disposable PostgreSQL qualification. Не применять на production.
+
+
+### Backup Control Reconstruction
+
+Draft planner in `packages/backup-core/control-reconstruction.js` validates the encrypted snapshot/lineage and produces a non-mutating reconstruction plan. Catalog pin/result evidence is retained in Snapshot v2. Schedules are disabled; delivery, passport and retention work are quarantined; holds without restorable parents are quarantined. No executor or live DB writes yet.

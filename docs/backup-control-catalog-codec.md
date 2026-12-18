@@ -31,7 +31,7 @@ The codec returns a copy of ciphertext bytes, SHA-256 digest and canonical norma
 
 Canonical JSON is encoded as a fixed-position array to avoid object-key ordering and duplicate-name ambiguity. Row collections are normalized into deterministic key order. Passport target rosters preserve source order and verified targets must be an exact prefix; other target sets are sorted. Maximum plaintext payload is 8 MiB; maximum row count per collection is 100,000; target roster max is 32. The format includes schema version and generation-chain predecessor digest.
 
-Included metadata: backup catalog states and manifest references; delivery job state and attempt counters; passport job digest and verified target checkpoints; capture schedule configuration; retention intent; historical recovery-drill policy/outcomes; hold metadata; and bounded audit references.
+Included metadata: backup catalog states, complete safe manifest pin metadata (object reference, size, key ID, eligible targets) and verified result evidence; delivery job state and attempt counters; passport job digest and verified target checkpoints; capture schedule configuration; retention intent; historical recovery-drill policy/outcomes; hold metadata; and bounded audit references.
 
 Active lease state is not portable: leased jobs are serialized as pending and lease tokens/owners are never included. Schedule enabled state is preserved as historical configuration, but any reconstruction must restore schedules disabled. Drill outcomes are historical only and always return `restoreVerified=false` and `eligibility='unknown'`. This codec does not make a backup eligible for restore or retention deletion.
 
