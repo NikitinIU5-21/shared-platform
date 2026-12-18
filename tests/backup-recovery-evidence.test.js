@@ -10,7 +10,8 @@ function makeEvidence({row={},allowed=true}={}){
  const calls=[];
  const proof={drill_id:drillId,manifest_id:manifestId,state:'passed',required_checks:JSON.stringify(checks),
    results:JSON.stringify(checks.map(checkId=>({checkId,passed:true}))),started_at:at,finished_at:new Date(at.getTime()+1000),fresh:true,...row};
- const client={async query(sql,args){calls.push({sql,args});return {rows:[proof],rowCount:1};},release(){}};\n const pool={async query(sql,args){calls.push({sql,args});return {rows:[proof],rowCount:1};},async connect(){return client;}};
+ const client={async query(sql,args){calls.push({sql,args});return {rows:[proof],rowCount:1};},release(){}};
+ const pool={async query(sql,args){calls.push({sql,args});return {rows:[proof],rowCount:1};},async connect(){return client;}};
  const evidence=createPostgresBackupRecoveryEvidence({pool,manifestCodec:{open(){}},authorize:async()=>allowed,
    applicationId:app,environment,policyId,requiredChecks:checks,maxAgeSeconds:3600});
  return {evidence,calls,proof};
