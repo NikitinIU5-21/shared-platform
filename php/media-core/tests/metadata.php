@@ -146,8 +146,12 @@ foreach($targets as $target){
   metadataCheck($verify->verify($request)['authenticated']===true);
   $audit=new SharedPlatform\Media\MediaQuotaAudit($app,fn($s)=>$quota->listEntries($s),fn($a,$id)=>$meta->find($a,$id),fn($a,$id)=>$files->get($a,$id),fn()=>true,fn()=>true);
   $reverse=new SharedPlatform\Media\MediaQuotaReverseAudit($app,fn($s)=>$meta->listOwnerIdsPage($s),fn($a,$id)=>$meta->find($a,$id),fn($s)=>$quota->findEntry($s),fn()=>true,fn()=>true);
-  $plan=new SharedPlatform\Media\MediaQuotaRecoveryPlan($app,$barrier,fn($r)=>$audit->run($r),fn($r)=>$reverse->run($r),fn()=>true,fn()=>false);
-  $r=$plan->run(['ownerId'=>$owner]);
+  $plan=new SharedPlatform\Media\MediaQuotaRecoveryPlan($app,$barrier,fn($r)=>$audit->run($r),fn($r)=>$reverse->run($r),fn()=>true,fn()=>false,fn($r)=>$verify->verify($r));
+  $r=$plan->run(['ownerId'=>$owner,'actor'=>'admin']);
+  metadataCheck($r['candidates'][0]['authenticated']===true&&$r['repairAuthorized']===false);
+  metadataCheck($files->replace($app,$live['objectId'],$bad));
+  $failed=false;try{$plan->run(['ownerId'=>$owner,'actor'=>'admin']);}catch(Throwable $e){$failed=true;}finally{metadataCheck($files->replace($app,$live['objectId'],$envelope));}
+  metadataCheck($failed);
   metadataCheck(count($r['candidates'])===1&&$r['candidates'][0]['category']==='metadata_without_quota');
   metadataCheck($r['estimate']['potentialBytes']===strlen($bytes)&&$r['repairPerformed']===false);
   metadataCheck($quota->usage(['applicationId'=>$app,'ownerId'=>$owner])===['objects'=>0,'bytes'=>0]);
