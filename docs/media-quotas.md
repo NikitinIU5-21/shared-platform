@@ -75,3 +75,5 @@ PHP authenticated quota inspection (#138): Node verifier CI 50494789320 passed. 
 PHP verifier integration (#138): retained existing closure-based verifier; added real PDO/filesystem tests on both SQL engines for valid ciphertext, denied actor, deterministic tag corruption and restored ciphertext. CI pending. No planner wiring or repair authority; PHP buffer clearing remains best effort.
 
 Quota verifier interoperability (#138): added bidirectional Node/PHP AES-GCM ciphertext verification with matching scoped reports and deterministic tag corruption rejection, wired into CI. CI pending; planner integration remains pending. Synthetic keys only.
+
+Fenced quota verification (#138): PHP adapter CI 50498161400 passed. Node planner accepts optional verifier for estimable unheld candidates, checks scope/size/authorization and lease before/after, rejects invalid evidence, marks authenticated status. Without verifier estimates remain advisory and unauthenticated. Tests added; CI pending. PHP parity and actual repair remain pending.
