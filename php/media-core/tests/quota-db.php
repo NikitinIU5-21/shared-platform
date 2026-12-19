@@ -38,3 +38,21 @@ foreach(['MYSQL','PG'] as $engine){
  if($b->withMutation($id,fn()=>42)!==42)throw new RuntimeException('Barrier release failed');
 }
 echo "PHP maintenance barrier tests passed\n";
+
+require __DIR__.'/media.php';
+foreach(['MYSQL','PG'] as $engine){
+ $dsn=getenv('TEST_'.$engine.'_DSN');if(!$dsn)continue;
+ $factory=fn()=>new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+ $barrier=new SharedPlatform\Media\PdoMediaMaintenanceBarrier($factory);
+ $app='php-service-'.bin2hex(random_bytes(8));
+ $svc=new SharedPlatform\Media\MediaService($app,$objectStore,$metadataStore,$keys,
+ static fn(array $p):array=>['bytes'=>$p['bytes'],'mimeType'=>'image/jpeg','width'=>2,'height'=>2,'reencoded'=>true,'metadataRemoved'=>true],
+ static fn(array $p):bool=>true,maintenanceBarrier:$barrier);
+ $m=$svc->upload('user-1','user-1',$input);
+ $barrier->withMaintenance($app,function()use($svc,$input,$m){
+  mediaReject(fn()=>$svc->upload('user-1','user-1',$input));
+  mediaReject(fn()=>$svc->delete('user-1',$m['objectId']));
+  mediaCheck($svc->get('user-1',$m['objectId'])!==null);
+ });
+ mediaCheck($svc->delete('user-1',$m['objectId']));
+}
