@@ -54,3 +54,16 @@ test('MySQL maintenance serializes independent sessions and releases on failure'
   assert.equal(await b.withMutation(id,()=>true),true);
  }finally{await pool.end();}
 });
+
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+test('mysql Node and PHP share maintenance lock namespace',async()=>{
+ const url=new URL(process.env.TEST_MYSQL_DSN); const pool=mysql.createPool({host:url.hostname,port:Number(url.port||3306),database:url.pathname.slice(1),user:process.env.TEST_MYSQL_USER,password:process.env.TEST_MYSQL_PASSWORD,connectionLimit:4});
+ const barrier=createMysqlMediaMaintenanceBarrier(pool),id='interop-'+randomUUID();
+ const env={...process.env,BARRIER_DSN:`mysql:host=${url.hostname};port=${url.port||3306};dbname=${url.pathname.slice(1)}`,BARRIER_USER:process.env.TEST_MYSQL_USER,BARRIER_PASSWORD:process.env.TEST_MYSQL_PASSWORD,BARRIER_APP:id};
+ const php=async()=> (await promisify(execFile)('php',['-r',String.raw`require 'php/media-core/src/PdoMediaMaintenanceBarrier.php'; $b=new SharedPlatform\Media\PdoMediaMaintenanceBarrier(fn()=>new PDO(getenv('BARRIER_DSN'),getenv('BARRIER_USER'),getenv('BARRIER_PASSWORD'))); try{$b->withMutation(getenv('BARRIER_APP'),fn()=>print('entered'));}catch(RuntimeException $e){if(!str_contains($e->getMessage(),'busy'))throw $e;echo 'busy';}`],{env,timeout:10000})).stdout;
+ try{
+  await barrier.withMaintenance(id,async()=>assert.equal(await php(),'busy'));
+  assert.equal(await php(),'entered');
+ }finally{await pool.end();}
+});
