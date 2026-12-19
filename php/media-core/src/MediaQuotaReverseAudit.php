@@ -24,7 +24,7 @@ final class MediaQuotaReverseAudit
    if(!is_array($m)||($m['applicationId']??null)!==$this->applicationId||($m['ownerId']??null)!==$owner||($m['objectId']??null)!==$id||!is_int($m['sizeBytes']??null)||$m['sizeBytes']<1||!in_array($m['status']??null,['active','deleting'],true))throw new \RuntimeException('Metadata inventory changed or invalid');
    $q=($this->findQuota)(['applicationId'=>$this->applicationId,'ownerId'=>$owner,'objectId'=>$id]);
    if($q!==null&&(!is_array($q)||($q['objectId']??null)!==$id||!is_int($q['sizeBytes']??null)||$q['sizeBytes']<1||!in_array($q['state']??null,['reserved','committed'],true)))throw new \RuntimeException('Invalid quota lookup result');
-   $entries[]=['objectId'=>$id,'category'=>$q!==null?'quota_present':($m['status']==='deleting'?'deleting_without_quota':'metadata_without_quota')];
+   $entries[]=['objectId'=>$id,'metadataSizeBytes'=>$m['sizeBytes'],'category'=>$q!==null?'quota_present':($m['status']==='deleting'?'deleting_without_quota':'metadata_without_quota')];
   }
   $gate();$done=count($ids)<=$limit;
   return ['entries'=>$entries,'done'=>$done,'nextAfter'=>$done?null:$entries[array_key_last($entries)]['objectId'],'repairPerformed'=>false];
