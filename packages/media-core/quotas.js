@@ -48,6 +48,12 @@ export function createInMemoryMediaQuotaStore(){
    r.bytes=actualBytes;r.reserved=false;return true;
   },
   async release({applicationId,ownerId,objectId}){rows.delete(key(applicationId,ownerId,objectId));return true;},
+  async listEntries({applicationId,ownerId,afterObjectId=null,limit=50}){
+   const prefix=applicationId+'\\0'+ownerId+'\\0';
+   const entries=[...rows.entries()].filter(([rk])=>rk.startsWith(prefix)).map(([rk,r])=>({objectId:rk.slice(prefix.length),sizeBytes:r.bytes,state:r.reserved?'reserved':'committed'})).filter(r=>afterObjectId===null||r.objectId>afterObjectId).sort((a,b)=>a.objectId.localeCompare(b.objectId));
+   const page=entries.slice(0,limit);
+   return {entries:page,done:entries.length<=limit,nextAfter:entries.length>limit?page.at(-1).objectId:null};
+  },
   async usage({applicationId,ownerId}){let objects=0,bytes=0;for(const [rk,r] of rows)if(rk.startsWith(applicationId+'\0'+ownerId+'\0')){objects++;bytes+=r.bytes;}return {objects,bytes};}
  });
 }
