@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import sharp from 'sharp';
+import {createSharpImageProcessor} from '../packages/media-core/sharp-processor.js';
+const process=createSharpImageProcessor({sharp});
+const source=()=>sharp({create:{width:24,height:16,channels:3,background:'#123456'}});
+const opts={maxOutputBytes:100000,maxDimension:100,maxPixels:10000,stripMetadata:true};
+test('real codecs normalize JPEG PNG WebP',async()=>{
+ for(const format of ['jpeg','png','webp']){
+  const bytes=await source().toFormat(format).toBuffer();
+  const result=await process({...opts,bytes,sourceMimeType:'image/'+format});
+  const m=await sharp(result.bytes).metadata();
+  assert.equal(m.format,format);assert.equal(m.width,24);assert.equal(m.height,16);
+ }
+});
+test('real JPEG orientation and EXIF removal',async()=>{
+ const bytes=await source().withMetadata({orientation:6}).withExifMerge({IFD0:{Artist:'Synthetic fixture'}}).jpeg().toBuffer();
+ assert.ok((await sharp(bytes).metadata()).exif);
+ const result=await process({...opts,bytes,sourceMimeType:'image/jpeg'});
+ const m=await sharp(result.bytes).metadata();
+ assert.equal(m.width,16);assert.equal(m.height,24);assert.equal(m.exif,undefined);assert.equal(m.icc,undefined);
+});
+test('real codec rejects malformed or oversized input',async()=>{
+ const bytes=await source().jpeg().toBuffer();
+ for(const request of [{bytes:bytes.subarray(0,20)},{bytes,maxDimension:10},{bytes,maxPixels:100},{bytes,maxOutputBytes:12},{bytes,sourceMimeType:'image/png'}]){
+  await assert.rejects(process({...opts,sourceMimeType:'image/jpeg',...request}));
+ }
+});
