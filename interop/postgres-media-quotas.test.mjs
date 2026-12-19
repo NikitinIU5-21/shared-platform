@@ -30,3 +30,22 @@ test('concurrent reservations cannot exceed durable quota',async()=>{
   assert.equal(page.done,true);assert.equal(page.entries.length,1);assert.equal(page.entries[0].state,'reserved');assert.equal(page.entries[0].sizeBytes,40);
  }finally{await pool.end();}
 });
+
+import {createPostgresMediaMaintenanceBarrier} from '../packages/media-core/postgres-maintenance-barrier.js';
+test('independent PostgreSQL sessions exclude maintenance and mutations',async()=>{
+ const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL,max:5});
+ const a=createPostgresMediaMaintenanceBarrier(pool),b=createPostgresMediaMaintenanceBarrier(pool),id='barrier-'+randomUUID();
+ try{
+  await a.withMutation(id,async lease=>{
+   assert.equal(await lease.assertHeld(),true);
+   await b.withMutation(id,async()=>true);
+   await assert.rejects(b.withMaintenance(id,()=>assert.fail()),{code:'MEDIA_MAINTENANCE_BUSY'});
+  });
+  await a.withMaintenance(id,async()=>{
+   await assert.rejects(b.withMutation(id,()=>assert.fail()),{code:'MEDIA_MAINTENANCE_BUSY'});
+   await b.withMutation(id+'-other',()=>true);
+  });
+  await assert.rejects(a.withMaintenance(id,()=>{throw Error('synthetic failure');}),/synthetic failure/);
+  assert.equal(await b.withMutation(id,()=>true),true);
+ }finally{await pool.end();}
+});
