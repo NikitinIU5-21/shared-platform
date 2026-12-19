@@ -21,6 +21,10 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm test
+      - name: Test real image codec
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund sharp@0.34.5
+          node --test interop/media-sharp-real.test.mjs
   remote-backup:
     runs-on: ubuntu-latest
     timeout-minutes: 5
