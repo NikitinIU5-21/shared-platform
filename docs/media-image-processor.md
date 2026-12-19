@@ -12,3 +12,8 @@ Adapter flags are not independent proof of metadata removal; inspect generated o
 Pin and maintain codec dependencies in the application runtime. No production qualification
 until dependency review, resource isolation and real codec tests pass.
 No Dell, REG.RU, production or real user photos.
+
+## Implementation status
+Node adapter: `@nikitiniu5-21/media-core/sharp-processor`, injected Sharp runtime. CI 50444927281 passed initial real JPEG/PNG/WebP, orientation and metadata tests. CI 50444975558 passed GPS stripping and 146 Node 24 unit tests but failed the animation fixture; distinct frames were added, verification pending.
+PHP adapter: `SharedPlatform\\Media\\ImagickMediaProcessor::process`, supplied as a closure to MediaService. Synthetic codec tests are wired into CI; qualification pending.
+PHP header and pixel checks do not replace process-level resource limits. Before deployment require a dedicated worker with restrictive ImageMagick policy (only JPEG/PNG/WebP coders, no delegates or external reads), bounded memory, disk, CPU and wall time, and independent metadata inspection. No production use approved.
