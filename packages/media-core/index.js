@@ -18,13 +18,14 @@ function validateProcessed(result,{maxOutputBytes,maxDimension,maxPixels}){
     result.width*result.height>maxPixels)throw new TypeError('Image processor returned an unsafe result');
   return {bytes:Buffer.from(result.bytes),mimeType:result.mimeType,width:result.width,height:result.height};
 }
-export function createMediaService({applicationId,objectStore,metadataStore,keyProvider,processImage,authorize,quotaService,
+export function createMediaService({applicationId,objectStore,metadataStore,keyProvider,processImage,authorize,quotaService,maintenanceBarrier,
   maxInputBytes=10*1024*1024,maxOutputBytes=10*1024*1024,maxDimension=12000,maxPixels=40000000,
   now=()=>Math.floor(Date.now()/1000)}={}){
   if(!validId(applicationId)||!objectStore||!['put','get','delete'].every(k=>typeof objectStore[k]==='function')||
     !metadataStore||!['insert','find','markDeleting','delete'].every(k=>typeof metadataStore[k]==='function')||
     !keyProvider||typeof keyProvider.getActiveKey!=='function'||typeof keyProvider.getKey!=='function'||
     typeof processImage!=='function'||typeof authorize!=='function'||typeof now!=='function'||
+    (maintenanceBarrier!==undefined&&typeof maintenanceBarrier?.withMutation!=='function')||
     (quotaService!==undefined&&(!quotaService||quotaService.applicationId!==applicationId||!['reserve','commit','release','usage'].every(k=>typeof quotaService[k]==='function')))||
     !Number.isInteger(maxInputBytes)||maxInputBytes<12||maxInputBytes>10*1024*1024||
     !Number.isInteger(maxOutputBytes)||maxOutputBytes<12||maxOutputBytes>10*1024*1024||
@@ -120,7 +121,8 @@ export function createMediaService({applicationId,objectStore,metadataStore,keyP
     if(await metadataStore.delete({applicationId,objectId,ownerId:metadata.ownerId})!==true)throw new Error('Media metadata deletion is pending');
     return true;
   }
-  return Object.freeze({upload,get,delete:remove});
+  const mutate=work=>maintenanceBarrier?maintenanceBarrier.withMutation(applicationId,work):work();
+  return Object.freeze({upload:request=>mutate(()=>upload(request)),get,delete:request=>mutate(()=>remove(request))});
 }
 export function sealMedia(bytes,options){if(!Buffer.isBuffer(bytes)||bytes.length===0)throw new TypeError('Empty or invalid media');return encryptBytes(bytes,options);}
 export function openMedia(envelope,options){return decryptBytes(envelope,options);}
