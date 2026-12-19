@@ -49,3 +49,16 @@ test('independent PostgreSQL sessions exclude maintenance and mutations',async()
   assert.equal(await b.withMutation(id,()=>true),true);
  }finally{await pool.end();}
 });
+
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+test('postgres Node and PHP share maintenance lock namespace',async()=>{
+ const url=new URL(process.env.TEST_PG_URL); const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL,max:4});
+ const barrier=createPostgresMediaMaintenanceBarrier(pool),id='interop-'+randomUUID();
+ const env={...process.env,BARRIER_DSN:`pgsql:host=${url.hostname};port=${url.port||5432};dbname=${url.pathname.slice(1)}`,BARRIER_USER:decodeURIComponent(url.username),BARRIER_PASSWORD:decodeURIComponent(url.password),BARRIER_APP:id};
+ const php=async()=> (await promisify(execFile)('php',['-r',String.raw`require 'php/media-core/src/PdoMediaMaintenanceBarrier.php'; $b=new SharedPlatform\Media\PdoMediaMaintenanceBarrier(fn()=>new PDO(getenv('BARRIER_DSN'),getenv('BARRIER_USER'),getenv('BARRIER_PASSWORD'))); try{$b->withMutation(getenv('BARRIER_APP'),fn()=>print('entered'));}catch(RuntimeException $e){if(!str_contains($e->getMessage(),'busy'))throw $e;echo 'busy';}`],{env,timeout:10000})).stdout;
+ try{
+  await barrier.withMaintenance(id,async()=>assert.equal(await php(),'busy'));
+  assert.equal(await php(),'entered');
+ }finally{await pool.end();}
+});
