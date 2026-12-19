@@ -65,6 +65,8 @@ jobs:
       - run: |
           php -v
           php -r 'exit(PHP_VERSION_ID >= 80200 && extension_loaded("openssl") ? 0 : 1);'
+      - name: Verify PHP S3 media store
+        run: php -l php/media-core/src/S3MediaObjectStore.php && php php/media-core/tests/s3-store.php
       - name: Test PHP image codec
         run: |
           sudo apt-get update
