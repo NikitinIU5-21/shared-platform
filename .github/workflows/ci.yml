@@ -71,6 +71,11 @@ jobs:
           sudo apt-get install -y php-imagick
           php -l php/media-core/src/ImagickMediaProcessor.php
           php php/media-core/tests/imagick-processor.php
+          # Disposable CI runner only: avoid conflicting distribution policy overrides.
+          for policy in /etc/ImageMagick-*/policy.xml; do
+            test -f "$policy" || continue
+            sudo install -m 0644 php/media-core/config/policy.xml "$policy"
+          done
           MAGICK_CONFIGURE_PATH="$PWD/php/media-core/config" php php/media-core/tests/imagick-policy.php
           MAGICK_CONFIGURE_PATH="$PWD/php/media-core/config" php php/media-core/tests/imagick-processor.php
       - name: Validate root Composer distribution and PSR-4 autoload
