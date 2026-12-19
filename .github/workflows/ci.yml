@@ -78,6 +78,7 @@ jobs:
           done
           MAGICK_CONFIGURE_PATH="$PWD/php/media-core/config" php php/media-core/tests/imagick-policy.php
           MAGICK_CONFIGURE_PATH="$PWD/php/media-core/config" php php/media-core/tests/imagick-processor.php
+          MAGICK_CONFIGURE_PATH="$PWD/php/media-core/config" php php/media-core/tests/imagick-lifecycle.php
       - name: Validate root Composer distribution and PSR-4 autoload
         run: |
           composer validate --no-check-publish
