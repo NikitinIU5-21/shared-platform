@@ -1,0 +1,31 @@
+// Advisory page only. Never grants permission to mutate.
+export function createQuotaRecoveryPlan({applicationId,barrier,audit,reverseAudit,authorize,hasHold}={}){
+ if(typeof applicationId!=='string'||!applicationId||typeof barrier?.withMaintenance!=='function'||![audit,reverseAudit,authorize,hasHold].every(f=>typeof f==='function'))throw new TypeError('Invalid recovery planner');
+ return async function plan({ownerId,actor,afterObjectId=null,after=null,limit=50}={}){
+  if(typeof ownerId!=='string'||!ownerId||!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Invalid recovery scope');
+  const scope={applicationId,ownerId,actor,action:'media_quota_recovery_plan'};
+  const gate=async()=>{if(await authorize(scope)!==true)throw Error('Recovery plan denied');};
+  await gate();
+  return barrier.withMaintenance(applicationId,async lease=>{
+   const check=async()=>{await gate();if(await lease.assertHeld()!==true)throw Error('Maintenance barrier lost');};
+   await check();
+   const forward=await audit({ownerId,actor,afterObjectId,limit});
+   await check();
+   const reverse=await reverseAudit({ownerId,actor,after,limit});
+   const candidates=[];
+   for(const [direction,page] of [['quota',forward],['metadata',reverse]]){
+    if(!Array.isArray(page?.entries)||page.entries.length>limit||page.repairPerformed!==false)throw Error('Invalid audit page');
+    for(const entry of page.entries){
+     await check();
+     if(typeof entry.objectId!=='string'||typeof entry.category!=='string')throw Error('Invalid audit entry');
+     if(['consistent','quota_present'].includes(entry.category))continue;
+     const held=await hasHold({...scope,objectId:entry.objectId});
+     if(typeof held!=='boolean')throw Error('Hold status unavailable');
+     candidates.push({direction,objectId:entry.objectId,category:entry.category,disposition:held?'protected':'manual_review'});
+    }
+   }
+   await check();
+   return {applicationId,ownerId,candidates,forward:{done:forward.done,nextAfter:forward.nextAfter},reverse:{done:reverse.done,nextAfter:reverse.nextAfter},dryRun:true,repairPerformed:false,repairAuthorized:false};
+  });
+ };
+}
