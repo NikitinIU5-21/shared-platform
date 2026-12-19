@@ -26,3 +26,13 @@ test('estimates only known non-destructive accounting changes',async()=>{
  assert.deepEqual(r.estimate,{potentialObjects:1,potentialBytes:40,unestimated:1,complete:false});
  assert.equal(r.candidates[1].delta,null);assert.equal(r.candidates[3].delta,null);
 });
+
+test('planner authenticates only estimable unheld candidates under maintenance',async()=>{
+ const barrier=createLocalMediaMaintenanceBarrier(),calls=[];
+ const config={applicationId:'app',barrier,authorize:()=>true,hasHold:({objectId})=>objectId==='held',audit:()=>page([]),reverseAudit:()=>page([{objectId:'new',category:'metadata_without_quota',metadataSizeBytes:40},{objectId:'held',category:'metadata_without_quota',metadataSizeBytes:90}])};
+ const verifyObject=async r=>{calls.push(r.objectId);await assert.rejects(barrier.withMutation('app',()=>assert.fail()),{code:'MEDIA_MAINTENANCE_BUSY'});return {applicationId:'app',ownerId:r.ownerId,objectId:r.objectId,sizeBytes:40,authenticated:true,repairAuthorized:false};};
+ const r=await createQuotaRecoveryPlan({...config,verifyObject})({ownerId:'owner'});
+ assert.deepEqual(calls,['new']);assert.deepEqual(r.candidates.map(c=>c.authenticated),[true,false]);assert.equal(r.repairAuthorized,false);
+ await assert.rejects(createQuotaRecoveryPlan({...config,verifyObject:()=>({authenticated:true})})({ownerId:'owner'}),/Invalid object verification/);
+ await assert.rejects(createQuotaRecoveryPlan({...config,verifyObject:()=>{throw Error('Authentication failed');}})({ownerId:'owner'}),/Authentication failed/);
+});
