@@ -60,8 +60,10 @@ final class PdoMediaQuotaStore
    (($r['afterObjectId']??null)!==null&&!self::id($r['afterObjectId']))||
    !is_int($r['limit']??null)||$r['limit']<1||$r['limit']>200)throw new \InvalidArgumentException('Invalid quota inventory page');
   $after=$r['afterObjectId']??null;$limit=$r['limit'];
-  $s=$this->pdo->prepare('SELECT object_id,size_bytes,state FROM shared_media_quota_entries WHERE application_id=? AND owner_id=? AND (? IS NULL OR object_id>?) ORDER BY object_id LIMIT ?');
-  $s->bindValue(1,$r['applicationId']);$s->bindValue(2,$r['ownerId']);$s->bindValue(3,$after,$after===null?\PDO::PARAM_NULL:\PDO::PARAM_STR);$s->bindValue(4,$after,$after===null?\PDO::PARAM_NULL:\PDO::PARAM_STR);$s->bindValue(5,$limit+1,\PDO::PARAM_INT);$s->execute();
+  $sql='SELECT object_id,size_bytes,state FROM shared_media_quota_entries WHERE application_id=? AND owner_id=?';$args=[$r['applicationId'],$r['ownerId']];
+  if($after!==null){$sql.=' AND object_id>?';$args[]=$after;}
+  $sql.=' ORDER BY object_id LIMIT ?';$args[]=$limit+1;
+  $s=$this->pdo->prepare($sql);$s->execute($args);
   $rows=$s->fetchAll(\PDO::FETCH_ASSOC);$page=array_slice($rows,0,$limit);$entries=[];
   foreach($page as $row){
    $size=filter_var($row['size_bytes']??null,FILTER_VALIDATE_INT);
