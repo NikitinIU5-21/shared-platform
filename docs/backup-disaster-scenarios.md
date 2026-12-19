@@ -21,3 +21,6 @@ The existing real restore composition fixture now also corrupts the stored manif
 
 ## Phase 3 — PostgreSQL concurrency
 Tests exercise recovery versus retention exclusion, duplicate recovery denial, interruption retry and retired backup denial. Durable disaster audit remains pending.
+
+## Phase 4 — durable audit adapter
+Use createPostgresBackupDisasterAudit with migration 040 and an authorized pool. Supply a stable attempt ID for retries of the same event, a new ID for a new attempt. Only fixed outcome codes and opaque identifiers are stored. Duplicate events are verified, not overwritten. This adapter is not yet wired into recovery or retention orchestration; database outages prevent recording and require caller retry. Unit tests use a fake pool.
