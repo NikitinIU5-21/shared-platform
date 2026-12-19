@@ -24,3 +24,6 @@ Tests exercise recovery versus retention exclusion, duplicate recovery denial, i
 
 ## Phase 4 — durable audit adapter
 Use createPostgresBackupDisasterAudit with migration 040 and an authorized pool. Supply a stable attempt ID for retries of the same event, a new ID for a new attempt. Only fixed outcome codes and opaque identifiers are stored. Duplicate events are verified, not overwritten. This adapter is not yet wired into recovery or retention orchestration; database outages prevent recording and require caller retry. Unit tests use a fake pool.
+
+## Phase 5 — PostgreSQL audit integration
+The isolated retention integration fixture exercises concurrent duplicate inserts, actor conflict, distinct outcomes and attempts, and reads persisted rows. Automatic orchestration remains pending. Audit rows are append-only and retained in the disposable CI database.
