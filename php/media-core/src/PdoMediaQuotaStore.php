@@ -58,14 +58,14 @@ final class PdoMediaQuotaStore
  public function listEntries(array $r):array{
   if(!self::id($r['applicationId']??null)||!self::id($r['ownerId']??null)||
    (($r['afterObjectId']??null)!==null&&!self::id($r['afterObjectId']))||
-   !is_int($r['limit']??null)||$r['limit']<1||$r['limit']>200)throw new \\InvalidArgumentException('Invalid quota inventory page');
+   !is_int($r['limit']??null)||$r['limit']<1||$r['limit']>200)throw new \InvalidArgumentException('Invalid quota inventory page');
   $after=$r['afterObjectId']??null;$limit=$r['limit'];
   $s=$this->pdo->prepare('SELECT object_id,size_bytes,state FROM shared_media_quota_entries WHERE application_id=? AND owner_id=? AND (? IS NULL OR object_id>?) ORDER BY object_id LIMIT ?');
-  $s->bindValue(1,$r['applicationId']);$s->bindValue(2,$r['ownerId']);$s->bindValue(3,$after,$after===null?\\PDO::PARAM_NULL:\\PDO::PARAM_STR);$s->bindValue(4,$after,$after===null?\\PDO::PARAM_NULL:\\PDO::PARAM_STR);$s->bindValue(5,$limit+1,\\PDO::PARAM_INT);$s->execute();
-  $rows=$s->fetchAll(\\PDO::FETCH_ASSOC);$page=array_slice($rows,0,$limit);$entries=[];
+  $s->bindValue(1,$r['applicationId']);$s->bindValue(2,$r['ownerId']);$s->bindValue(3,$after,$after===null?\PDO::PARAM_NULL:\PDO::PARAM_STR);$s->bindValue(4,$after,$after===null?\PDO::PARAM_NULL:\PDO::PARAM_STR);$s->bindValue(5,$limit+1,\PDO::PARAM_INT);$s->execute();
+  $rows=$s->fetchAll(\PDO::FETCH_ASSOC);$page=array_slice($rows,0,$limit);$entries=[];
   foreach($page as $row){
    $size=filter_var($row['size_bytes']??null,FILTER_VALIDATE_INT);
-   if(!self::id($row['object_id']??null)||$size===false||$size<1||!in_array($row['state'],['reserved','committed'],true))throw new \\RuntimeException('Invalid quota inventory row');
+   if(!self::id($row['object_id']??null)||$size===false||$size<1||!in_array($row['state'],['reserved','committed'],true))throw new \RuntimeException('Invalid quota inventory row');
    $entries[]=['objectId'=>$row['object_id'],'sizeBytes'=>$size,'state'=>$row['state']];
   }
   $done=count($rows)<=$limit;
