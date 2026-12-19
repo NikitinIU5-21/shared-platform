@@ -88,3 +88,19 @@ test('failed object persistence releases quota reservation when write is known n
   await assert.rejects(service.upload({actorId:'u',ownerId:'u',bytes:input}),/not stored/);
   assert.equal((await quotaService.usage({ownerId:'u'})).objects,0);
 });
+
+test('media service rejects quota service configured for another application',async()=>{
+  const quotaService=createMediaQuotaService({store:createInMemoryMediaQuotaStore(),applicationId:'other-app'});
+  assert.throws(()=>fixture({quotaService}),/Invalid media service configuration/);
+});
+test('uncertain object-store write retains quota reservation until reconciliation',async()=>{
+  const quotaService=createMediaQuotaService({store:createInMemoryMediaQuotaStore(),applicationId:'demo-app',maxObjects:1,maxBytes:100});
+  const {input}=fixture();
+  const service=createMediaService({applicationId:'demo-app',objectStore:{async put(){throw new Error('connection lost after request');},async get(){return null;},async delete(){return true;}},
+    metadataStore:{async insert(){return false;},async find(){return null;},async markDeleting(){return true;},async delete(){return true;}},
+    keyProvider:createKeyProvider({activeKeyId:'media-k1',resolveKey:()=>Buffer.alloc(32,0x31)}),
+    processImage:async p=>({bytes:Buffer.from(p.bytes),mimeType:'image/jpeg',width:2,height:2,reencoded:true,metadataRemoved:true}),
+    authorize:async()=>true,quotaService});
+  await assert.rejects(service.upload({actorId:'u',ownerId:'u',bytes:input}),/connection lost/);
+  assert.equal((await quotaService.usage({ownerId:'u'})).objects,1);
+});
