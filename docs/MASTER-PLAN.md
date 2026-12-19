@@ -221,3 +221,8 @@ Production запрещён, пока для конкретного прилож
 **Backup Control SQL Exporter — fault-injection verification (2026-12-19):** GitHub Actions run [50441141390](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50441141390) passed on `d067d7187bc357d15f6baad679d629396e63d5c4`. Synthetic unit tests cover SQL read failure, failed COMMIT and failed ROLLBACK, including client release/discard and rejection of failed exports. These tests use mocked SQL connections; real connection-loss behavior and Node/PHP parity remain unqualified. PR #122 remains draft; no production deployment.
 
 **Disposable PostgreSQL fault tests (2026-12-19):** CI runs [50441328630](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50441328630) and [50441397874](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50441397874) passed. The integration test closes the test-owned exporter client and independently rolls back the barrier transaction; both cases reject export before sealing, and subsequent writer/fence acquisition succeeds. This is not a physical network partition test or production qualification. Node/PHP parity remains open.
+
+
+### Backup Control — PHP codec (2026-12-19)
+
+Implemented experimental v1 canonical wire validation, encode/decode, seal/open, SHA-256 and scope verification. Synthetic adapter CI passed (50443027841). Experimental AES-256-GCM OpenSSL adapter and populated bidirectional Node/PHP interoperability tests are implemented; CI evidence remains pending. Dedicated key provisioning, production qualification, live restore and retention/audit enforcement remain open. No Dell, REG.RU or production deployment performed.
