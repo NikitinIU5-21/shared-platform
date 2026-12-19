@@ -296,3 +296,5 @@ PHP verifier integration (#138): retained existing closure-based verifier; added
 Quota verifier interoperability (#138): added bidirectional Node/PHP AES-GCM ciphertext verification with matching scoped reports and deterministic tag corruption rejection, wired into CI. CI pending; planner integration remains pending. Synthetic keys only.
 
 Fenced quota verification (#138): PHP adapter CI 50498161400 passed. Node planner accepts optional verifier for estimable unheld candidates, checks scope/size/authorization and lease before/after, rejects invalid evidence, marks authenticated status. Without verifier estimates remain advisory and unauthenticated. Tests added; CI pending. PHP parity and actual repair remain pending.
+
+PHP fenced verification (#138): bidirectional verifier CI 50498270371 and Node planner CI 50498386165 passed. PHP planner now optionally verifies estimable unheld candidates under maintenance, validates scoped evidence and exposes authenticated status. Actual PDO/filesystem tests exercise valid and corrupted ciphertext. CI pending. No repair authorization; without verifier estimates remain advisory.
