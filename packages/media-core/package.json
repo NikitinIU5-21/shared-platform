@@ -18,7 +18,8 @@
     "./postgres-rotation-store": "./postgres-rotation-store.js",
     "./sharp-processor": "./sharp-processor.js",
     "./s3-store": "./s3-store.js",
-    "./s3-sdk-transport": "./s3-sdk-transport.js"
+    "./s3-sdk-transport": "./s3-sdk-transport.js",
+    "./quotas": "./quotas.js"
   },
   "engines": {
     "node": ">=22"
