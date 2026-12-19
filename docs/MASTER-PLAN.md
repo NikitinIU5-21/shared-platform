@@ -225,4 +225,4 @@ Production запрещён, пока для конкретного прилож
 
 ### Backup Control — PHP codec (2026-12-19)
 
-Implemented experimental v1 canonical wire validation, encode/decode, seal/open, SHA-256 and scope verification. Synthetic adapter CI passed (50443027841). Experimental AES-256-GCM OpenSSL adapter and populated bidirectional Node/PHP interoperability tests are implemented; CI evidence remains pending. Dedicated key provisioning, production qualification, live restore and retention/audit enforcement remain open. No Dell, REG.RU or production deployment performed.
+Implemented experimental v1 canonical wire validation, encode/decode, seal/open, SHA-256 and scope verification. Synthetic adapter CI passed (50443027841). Experimental AES-256-GCM OpenSSL adapter and populated bidirectional Node/PHP interoperability tests are implemented; all five CI jobs passed in run 50443459813. Dedicated key provisioning, production qualification, live restore and retention/audit enforcement remain open. No Dell, REG.RU or production deployment performed.
