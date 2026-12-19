@@ -26,3 +26,12 @@ test('quota rejects invalid inputs and does not commit beyond limit',async()=>{
  await assert.rejects(q.commit({ownerId:'u',objectId:'x',actualBytes:101}));
  assert.equal((await q.usage({ownerId:'u'})).bytes,80);
 });
+
+test('in-memory quota commit is idempotent and rejects a conflicting retry',async()=>{
+ const q=createMediaQuotaService(config());
+ await q.reserve({ownerId:'u',objectId:'x',estimatedBytes:20});
+ await q.commit({ownerId:'u',objectId:'x',actualBytes:18});
+ await q.commit({ownerId:'u',objectId:'x',actualBytes:18});
+ await assert.rejects(q.commit({ownerId:'u',objectId:'x',actualBytes:19}),/commit failed/);
+ assert.equal((await q.usage({ownerId:'u'})).bytes,18);
+});
