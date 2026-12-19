@@ -23,7 +23,18 @@ final class ImagickMediaProcessor
             if($probe->getNumberImages()!==1||$probe->getImageFormat()!==$format||!$bounded($probe->getImageWidth(),$probe->getImageHeight()))throw new \RuntimeException('Unsafe image header');
             $image->readImageBlob($bytes);
             if($image->getNumberImages()!==1||$image->getImageFormat()!==$format||!$bounded($image->getImageWidth(),$image->getImageHeight()))throw new \RuntimeException('Unsafe decoded image');
-            $image->autoOrientImage();$image->stripImage();$image->setImageFormat($format);
+            switch($image->getImageOrientation()){
+                case 0: case 1: break;
+                case 2: $image->flopImage();break;
+                case 3: $image->rotateImage(new \ImagickPixel('none'),180);break;
+                case 4: $image->flipImage();break;
+                case 5: $image->transposeImage();break;
+                case 6: $image->rotateImage(new \ImagickPixel('none'),90);break;
+                case 7: $image->transverseImage();break;
+                case 8: $image->rotateImage(new \ImagickPixel('none'),270);break;
+                default: throw new \RuntimeException('Invalid orientation');
+            }
+            $image->setImageOrientation(1);$image->stripImage();$image->setImageFormat($format);
             $w=$image->getImageWidth();$h=$image->getImageHeight();
             if(!$bounded($w,$h))throw new \RuntimeException('Unsafe oriented image');
             $data=$image->getImageBlob();
