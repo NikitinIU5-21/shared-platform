@@ -21,7 +21,8 @@ final class MediaService
         private int $maxOutputBytes=10485760,
         private int $maxDimension=12000,
         private int $maxPixels=40000000,
-        ?\Closure $clock=null
+        ?\Closure $clock=null,
+        private ?PdoMediaMaintenanceBarrier $maintenanceBarrier=null
     ){
         if(!self::validId($applicationId)||$maxInputBytes<12||$maxInputBytes>10485760||
             $maxOutputBytes<12||$maxOutputBytes>10485760||$maxDimension<1||$maxDimension>20000||
@@ -52,6 +53,11 @@ final class MediaService
         return $r;
     }
     public function upload(mixed $actorId,mixed $ownerId,mixed $bytes):array
+    {
+        $work=fn()=>$this->uploadInternal($actorId,$ownerId,$bytes);
+        return $this->maintenanceBarrier?$this->maintenanceBarrier->withMutation($this->applicationId,$work):$work();
+    }
+    private function uploadInternal(mixed $actorId,mixed $ownerId,mixed $bytes):array
     {
         if(!self::validId($actorId)||!self::validId($ownerId)||!is_string($bytes)||strlen($bytes)<12||strlen($bytes)>$this->maxInputBytes)
             throw new \InvalidArgumentException('Invalid media upload');
@@ -98,6 +104,11 @@ final class MediaService
         return ['objectId'=>$objectId,'mimeType'=>$r['mimeType'],'width'=>$r['width'],'height'=>$r['height'],'bytes'=>$bytes];
     }
     public function delete(mixed $actorId,mixed $objectId):bool
+    {
+        $work=fn()=>$this->deleteInternal($actorId,$objectId);
+        return $this->maintenanceBarrier?$this->maintenanceBarrier->withMutation($this->applicationId,$work):$work();
+    }
+    private function deleteInternal(mixed $actorId,mixed $objectId):bool
     {
         $r=$this->findAuthorized($actorId,$objectId,'delete');
         if($r===null)return false;
