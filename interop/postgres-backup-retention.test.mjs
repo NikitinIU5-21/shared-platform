@@ -18,6 +18,7 @@ import {createKeyProvider} from '../packages/security-core/key-provider.js';
 import {createBackupRetirementWitness,createIndependentBackupRecoveryGuard} from '../packages/backup-core/retirement-witness.js';
 import {createPostgresRetirementReplication} from '../packages/backup-core/postgres-retirement-replication.js';
 import {createPostgresBackupRecoveryGuard} from '../packages/backup-core/postgres-recovery-guard.js';
+import {createPostgresBackupDisasterAudit} from '../packages/backup-core/postgres-disaster-audit.js';
 import {createPostgresBackupRetention} from '../packages/backup-core/postgres-retention.js';
 import {withPostgresPreservationGuard,createPostgresPreservationHoldStore} from '../packages/backup-core/postgres-control-adapters.js';
 import {createPostgresBackupRecoveryEvidence} from '../packages/backup-core/postgres-recovery-evidence.js';
@@ -101,6 +102,18 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     // separately in backup-database-dumps.test.mjs.
     const report=await evidence.begin(latest);
     await evidence.finish({...latest,...report,results:requiredChecks.map(checkId=>({checkId,passed:true}))});
+    const recordDisaster=createPostgresBackupDisasterAudit({pool,authorize});
+    const attempt={...latest,attemptId:randomBytes(32).toString('hex'),outcome:'started'};
+    const duplicates=await Promise.all([recordDisaster(attempt),recordDisaster(attempt)]);
+    assert.deepEqual(duplicates.map(v=>v.status).sort(),['existing','recorded']);
+    assert.equal(duplicates[0].eventId,duplicates[1].eventId);
+    await assert.rejects(recordDisaster({...attempt,actorRef:'f'.repeat(64)}),/conflict/);
+    const failed=await recordDisaster({...attempt,outcome:'failed'});
+    assert.notEqual(failed.eventId,duplicates[0].eventId);
+    const retry=await recordDisaster({...attempt,attemptId:randomBytes(32).toString('hex')});
+    assert.notEqual(retry.eventId,duplicates[0].eventId);
+    const auditRows=await pool.query("SELECT event_type FROM shared_backup_control_audit WHERE application_id=$1 AND environment=$2 AND subject_id=$3 AND event_type LIKE 'disaster-%'",[base.applicationId,base.environment,latest.backupId]);
+    assert.deepEqual(auditRows.rows.map(r=>r.event_type).sort(),['disaster-failed','disaster-started','disaster-started']);
     const recoveryGuard=createPostgresBackupRecoveryGuard({pool,authorize});
     await recoveryGuard(latest,async assertActive=>{
       await assertActive();
