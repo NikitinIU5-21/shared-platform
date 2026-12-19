@@ -20,3 +20,10 @@ Deletion flow is: authorize, mark metadata deleting (honouring preservation hold
 - Node MediaService lifecycle tests cover quota enforcement, deletion release, definite write failure cleanup, cross-application isolation and uncertain write retention. All five jobs in CI run 50475577420 passed (Node 22, Node 24, PHP interop, database integration and remote-backup).
 - In-memory adapter tests assert commit idempotency and reject conflicting retries.
 - No production migration, existing-object backfill, automatic reconciliation worker, PHP MediaService lifecycle integration or PHP concurrency stress is approved yet.
+
+
+### Quota audit and paged inventory
+
+Added read-only `quota-audit` reporting with bounded owner-scoped pagination. It compares quota rows with media metadata and object existence, classifying consistent entries, pending commits/deletions, orphan quota entries, orphan objects, missing objects, owner mismatches and size mismatches. It rechecks authorization and maintenance permission and never performs repairs or authorizes key retirement. Node PostgreSQL, MySQL and in-memory stores expose paged quota inventory; PHP PDO exposes matching paged inventory for both database engines.
+
+CI run 50476165157 passed all five jobs, including Node 22/24, MySQL and PostgreSQL quota tests, PHP PDO inventory/parity, PHP interop and remote-backup. Quota audit is diagnostic only; automatic repair, existing-object bootstrap/backfill, full metadata-without-quota discovery and production rollout remain out of scope.
