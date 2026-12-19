@@ -56,3 +56,23 @@ foreach(['MYSQL','PG'] as $engine){
  });
  mediaCheck($svc->delete('user-1',$m['objectId']));
 }
+
+foreach(['MYSQL','PG'] as $engine){
+ $dsn=getenv('TEST_'.$engine.'_DSN');if(!$dsn)continue;
+ $factory=fn()=>new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+ $session=null;
+ $barrier=new SharedPlatform\Media\PdoMediaMaintenanceBarrier(function()use($factory,&$session){return $session=$factory();});
+ $id='php-loss-'.bin2hex(random_bytes(8));$entered=false;$failed=false;
+ try{
+  $barrier->withMaintenance($id,function($lease)use(&$session,$engine,&$entered){
+   $lease['assertHeld']();$entered=true;
+   // Simulate loss of the actual session's lock, without killing other sessions.
+   $session->query($engine==='PG'?'SELECT pg_advisory_unlock_all()':'SELECT RELEASE_ALL_LOCKS()')->closeCursor();
+   return 'must not succeed';
+  });
+ }catch(RuntimeException $e){$failed=true;}
+ if(!$entered||!$failed)throw new RuntimeException('Lost PHP maintenance lock reported success');
+ $session=null;
+ $fresh=new SharedPlatform\Media\PdoMediaMaintenanceBarrier($factory);
+ if($fresh->withMutation($id,fn()=>true)!==true)throw new RuntimeException('PHP barrier reacquisition failed');
+}
