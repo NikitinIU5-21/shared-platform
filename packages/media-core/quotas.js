@@ -1,0 +1,51 @@
+const validId=v=>typeof v==='string'&&v.length>=1&&v.length<=256&&!/[\x00-\x20\x7f]/.test(v);
+function positive(v){return Number.isSafeInteger(v)&&v>0;}
+export function createMediaQuotaService({store,applicationId,maxObjects=1000,maxBytes=1024*1024*1024}={}){
+ if(!store||!['reserve','commit','release','usage'].every(k=>typeof store[k]==='function')||!validId(applicationId)||!positive(maxObjects)||!positive(maxBytes))throw new TypeError('Invalid media quota configuration');
+ return Object.freeze({
+  async reserve({ownerId,objectId,estimatedBytes}={}){
+   if(!validId(ownerId)||!validId(objectId)||!positive(estimatedBytes)||estimatedBytes>maxBytes)throw new TypeError('Invalid media quota reservation');
+   const r=await store.reserve({applicationId,ownerId,objectId,estimatedBytes,maxObjects,maxBytes});
+   if(r===false)throw Object.assign(new Error('Media quota exceeded'),{code:'MEDIA_QUOTA_EXCEEDED'});
+   if(r!==true)throw new Error('Invalid quota reservation result');
+   return true;
+  },
+  async commit({ownerId,objectId,actualBytes}={}){
+   if(!validId(ownerId)||!validId(objectId)||!positive(actualBytes)||actualBytes>maxBytes)throw new TypeError('Invalid media quota commit');
+   const r=await store.commit({applicationId,ownerId,objectId,actualBytes,maxBytes});
+   if(r!==true)throw new Error('Media quota commit failed');
+   return true;
+  },
+  async release({ownerId,objectId}={}){
+   if(!validId(ownerId)||!validId(objectId))throw new TypeError('Invalid media quota release');
+   const r=await store.release({applicationId,ownerId,objectId});
+   if(r!==true)throw new Error('Media quota release failed');
+   return true;
+  },
+  async usage({ownerId}={}){
+   if(!validId(ownerId))throw new TypeError('Invalid media quota owner');
+   const r=await store.usage({applicationId,ownerId});
+   if(!r||!Number.isSafeInteger(r.objects)||r.objects<0||!Number.isSafeInteger(r.bytes)||r.bytes<0)throw new Error('Invalid media quota usage');
+   return {...r,limits:{objects:maxObjects,bytes:maxBytes},remaining:{objects:Math.max(0,maxObjects-r.objects),bytes:Math.max(0,maxBytes-r.bytes)}};
+  }
+ });
+}
+export function createInMemoryMediaQuotaStore(){
+ const rows=new Map(),key=(a,o,id)=>a+'\0'+o+'\0'+id;
+ return Object.freeze({
+  async reserve({applicationId,ownerId,objectId,estimatedBytes,maxObjects,maxBytes}){
+   const k=key(applicationId,ownerId,objectId);if(rows.has(k))return false;
+   let objects=0,bytes=0;for(const [rk,r] of rows){if(rk.startsWith(applicationId+'\0'+ownerId+'\0')){objects++;bytes+=r.bytes;}}
+   if(objects>=maxObjects||bytes+estimatedBytes>maxBytes)return false;
+   rows.set(k,{bytes:estimatedBytes,reserved:true});return true;
+  },
+  async commit({applicationId,ownerId,objectId,actualBytes,maxBytes}){
+   const k=key(applicationId,ownerId,objectId),r=rows.get(k);if(!r)return false;
+   let bytes=0;for(const [rk,v] of rows)if(rk.startsWith(applicationId+'\0'+ownerId+'\0')&&rk!==k)bytes+=v.bytes;
+   if(bytes+actualBytes>maxBytes)return false;
+   r.bytes=actualBytes;r.reserved=false;return true;
+  },
+  async release({applicationId,ownerId,objectId}){rows.delete(key(applicationId,ownerId,objectId));return true;},
+  async usage({applicationId,ownerId}){let objects=0,bytes=0;for(const [rk,r] of rows)if(rk.startsWith(applicationId+'\0'+ownerId+'\0')){objects++;bytes+=r.bytes;}return {objects,bytes};}
+ });
+}
