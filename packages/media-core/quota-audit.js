@@ -39,3 +39,31 @@ export function createMediaQuotaAudit({quotaService,objectStore,metadataStore,au
    repairPerformed:false,retirementAuthorized:false};
  };
 }
+
+/** Reverse inventory: diagnostic only; not a consistent snapshot without an external fence. */
+export function createMediaQuotaReverseAudit({quotaService,metadataStore,authorize,canMaintain}={}){
+ if(!quotaService||!validId(quotaService.applicationId)||typeof quotaService.findEntry!=='function'||typeof metadataStore?.listOwnerIdsPage!=='function'||typeof metadataStore.find!=='function'||typeof authorize!=='function'||typeof canMaintain!=='function')throw new TypeError('Invalid reverse audit configuration');
+ const applicationId=quotaService.applicationId;
+ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
+ return async function run({ownerId,actor,after=null,limit=50}={}){
+  if(!validId(ownerId)||(after!==null&&!uuid(after))||!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Invalid reverse audit scope');
+  const scope={applicationId,ownerId,actor,action:'media_quota_audit'};
+  async function gate(){if(await authorize({...scope})!==true||await canMaintain({...scope})!==true)throw new Error('Media quota audit denied');}
+  await gate();
+  const ids=await metadataStore.listOwnerIdsPage({applicationId,ownerId,after,limit:limit+1});
+  if(!Array.isArray(ids)||ids.length>limit+1)throw new Error('Invalid metadata inventory');
+  let previous=after;
+  for(const id of ids){if(!uuid(id)||(previous!==null&&id<=previous))throw new Error('Invalid metadata inventory order');previous=id;}
+  const entries=[];
+  for(const objectId of ids.slice(0,limit)){
+   await gate();
+   const m=await metadataStore.find(applicationId,objectId);
+   if(!m||m.applicationId!==applicationId||m.ownerId!==ownerId||m.objectId!==objectId||!positive(m.sizeBytes)||!['active','deleting'].includes(m.status))throw new Error('Metadata inventory changed or invalid');
+   const q=await quotaService.findEntry({ownerId,objectId});
+   entries.push({objectId,category:q?'quota_present':m.status==='deleting'?'deleting_without_quota':'metadata_without_quota'});
+  }
+  await gate();
+  const done=ids.length<=limit;
+  return {entries,done,nextAfter:done?null:entries.at(-1).objectId,repairPerformed:false};
+ };
+}
