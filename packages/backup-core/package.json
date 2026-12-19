@@ -46,7 +46,8 @@
     "./recovery-integrity": "./recovery-integrity.js",
     "./recovery-certificate": "./recovery-certificate.js",
     "./recovery-retention-gate": "./recovery-retention-gate.js",
-    "./postgres-disaster-audit": "./postgres-disaster-audit.js"
+    "./postgres-disaster-audit": "./postgres-disaster-audit.js",
+    "./audited-recovery": "./audited-recovery.js"
   },
   "engines": {
     "node": ">=22"
