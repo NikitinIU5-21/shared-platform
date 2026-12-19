@@ -120,7 +120,7 @@ foreach($targets as $target){
 }
 echo "MySQL and PostgreSQL media metadata stores passed\n";
 
-foreach(['PdoMediaQuotaStore','PdoMediaMaintenanceBarrier','MediaQuotaAudit','MediaQuotaReverseAudit','MediaQuotaRecoveryPlan'] as $class)require_once __DIR__.'/../src/'.$class.'.php';
+foreach(['PdoMediaQuotaStore','PdoMediaMaintenanceBarrier','MediaQuotaAudit','MediaQuotaReverseAudit','MediaQuotaRecoveryPlan','MediaQuotaObjectVerifier'] as $class)require_once __DIR__.'/../src/'.$class.'.php';
 foreach($targets as $target){
  $factory=fn()=>new PDO($target['dsn'],$target['user'],$target['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
  $pdo=$factory();$app='audit-'.bin2hex(random_bytes(8));$owner='owner';
@@ -134,6 +134,16 @@ foreach($targets as $target){
  $live=null;
  try{
   $live=$service->upload($owner,$owner,$bytes);
+  $verify=new SharedPlatform\Media\MediaQuotaObjectVerifier($app,fn($a,$id)=>$meta->find($a,$id),fn($a,$id)=>$files->get($a,$id),fn($id)=>$keys->getKey($id),fn($s)=>$s['actor']==='admin');
+  $request=['ownerId'=>$owner,'objectId'=>$live['objectId'],'actor'=>'admin'];
+  metadataCheck($verify->verify($request)['authenticated']===true);
+  $denied=false;try{$verify->verify(array_merge($request,['actor'=>'guest']));}catch(RuntimeException $e){$denied=true;}metadataCheck($denied);
+  $envelope=$files->get($app,$live['objectId']);
+  $bad=$envelope;$tag=base64_decode($bad['tag'],true);$tag[0]=chr(ord($tag[0])^1);$bad['tag']=base64_encode($tag);
+  metadataCheck($files->replace($app,$live['objectId'],$bad));
+  $rejected=false;try{$verify->verify($request);}catch(Throwable $e){$rejected=true;}finally{metadataCheck($files->replace($app,$live['objectId'],$envelope));}
+  metadataCheck($rejected);
+  metadataCheck($verify->verify($request)['authenticated']===true);
   $audit=new SharedPlatform\Media\MediaQuotaAudit($app,fn($s)=>$quota->listEntries($s),fn($a,$id)=>$meta->find($a,$id),fn($a,$id)=>$files->get($a,$id),fn()=>true,fn()=>true);
   $reverse=new SharedPlatform\Media\MediaQuotaReverseAudit($app,fn($s)=>$meta->listOwnerIdsPage($s),fn($a,$id)=>$meta->find($a,$id),fn($s)=>$quota->findEntry($s),fn()=>true,fn()=>true);
   $plan=new SharedPlatform\Media\MediaQuotaRecoveryPlan($app,$barrier,fn($r)=>$audit->run($r),fn($r)=>$reverse->run($r),fn()=>true,fn()=>false);
