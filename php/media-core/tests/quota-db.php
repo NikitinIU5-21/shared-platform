@@ -76,3 +76,19 @@ foreach(['MYSQL','PG'] as $engine){
  $fresh=new SharedPlatform\Media\PdoMediaMaintenanceBarrier($factory);
  if($fresh->withMutation($id,fn()=>true)!==true)throw new RuntimeException('PHP barrier reacquisition failed');
 }
+
+require __DIR__.'/../src/MediaQuotaRecoveryPlan.php';
+foreach(['MYSQL','PG'] as $engine){
+ $dsn=getenv('TEST_'.$engine.'_DSN');if(!$dsn)continue;
+ $factory=fn()=>new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+ $barrier=new SharedPlatform\Media\PdoMediaMaintenanceBarrier($factory);
+ $page=fn($entries)=>['entries'=>$entries,'done'=>true,'nextAfter'=>null,'repairPerformed'=>false];
+ $planner=new SharedPlatform\Media\MediaQuotaRecoveryPlan('plan-'.bin2hex(random_bytes(8)),$barrier,
+ fn()=>$page([['objectId'=>'orphan','category'=>'orphan_quota_entry']]),
+ fn()=>$page([['objectId'=>'new','category'=>'metadata_without_quota','metadataSizeBytes'=>40],['objectId'=>'held','category'=>'metadata_without_quota','metadataSizeBytes'=>90]]),
+ fn($s)=>$s['actor']==='admin',fn($s)=>$s['objectId']==='held');
+ $r=$planner->run(['ownerId'=>'owner','actor'=>'admin']);
+ mediaCheck($r['estimate']===['potentialObjects'=>1,'potentialBytes'=>40,'unestimated'=>1,'complete'=>false]);
+ mediaCheck($r['repairAuthorized']===false&&$r['candidates'][2]['disposition']==='protected');
+ mediaReject(fn()=>$planner->run(['ownerId'=>'owner','actor'=>'guest']));
+}
