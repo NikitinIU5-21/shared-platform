@@ -12,3 +12,10 @@ $valid=array_replace($v,['catalog'=>[$c],'deliveryJobs'=>[$j]]);
 if(Wire::normalize($valid)[9]!==[[$a,$b,'pending',0,0,1]])throw new RuntimeException('Linked job mismatch');
 $bad=[array_diff_key($v,['audit'=>true]),array_replace($v,['unknown'=>true]),array_replace($v,['deliveryJobs'=>[$j]]),array_replace($valid,['catalog'=>[array_replace($c,['manifestId'=>$a])]]),array_replace($valid,['catalog'=>[array_replace($c,['state'=>'reserved','manifestId'=>null])]])];
 foreach($bad as $row){try{Wire::encode($row);}catch(InvalidArgumentException){continue;}throw new RuntimeException('Invalid snapshot accepted');}
+
+$json=Wire::encode($valid);
+if(Wire::encode(Wire::decode($json))!==$json)throw new RuntimeException('Round trip mismatch');
+foreach([' '.$json,substr($json,0,-1),'{}',str_replace('"pending"','"leased"',$json),str_repeat(' ',8388609)] as $invalid){
+    try{Wire::decode($invalid);}catch(InvalidArgumentException|JsonException){continue;}
+    throw new RuntimeException('Invalid plaintext accepted');
+}
