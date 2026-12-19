@@ -73,6 +73,8 @@ jobs:
         run: |
           php -l php/backup-core/src/BackupRecoveryPassport.php
           node --test interop/backup-recovery-passport.test.mjs
+      - name: Validate PHP control catalog
+        run: php -l php/backup-core/src/BackupControlCatalog.php && php php/backup-core/tests/control-catalog.php
       - name: Validate PHP control snapshot header
         run: php -l php/backup-core/src/BackupControlSnapshotHeader.php && php php/backup-core/tests/control-snapshot-header.php
       - name: Test Node/PHP control snapshot wire serialization
