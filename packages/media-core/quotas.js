@@ -60,8 +60,8 @@ export function createInMemoryMediaQuotaStore(){
   },
   async release({applicationId,ownerId,objectId}){rows.delete(key(applicationId,ownerId,objectId));return true;},
   async listEntries({applicationId,ownerId,afterObjectId=null,limit=50}){
-   const prefix=applicationId+'\\0'+ownerId+'\\0';
-   const entries=[...rows.entries()].filter(([rk])=>rk.startsWith(prefix)).map(([rk,r])=>({objectId:rk.slice(prefix.length),sizeBytes:r.bytes,state:r.reserved?'reserved':'committed'})).filter(r=>afterObjectId===null||r.objectId>afterObjectId).sort((a,b)=>a.objectId.localeCompare(b.objectId));
+   const prefix=applicationId+'\0'+ownerId+'\0';
+   const entries=[...rows.entries()].filter(([rk])=>rk.startsWith(prefix)).map(([rk,r])=>({objectId:rk.slice(prefix.length),sizeBytes:r.bytes,state:r.reserved?'reserved':'committed'})).filter(r=>afterObjectId===null||r.objectId>afterObjectId).sort((a,b)=>a.objectId<b.objectId?-1:a.objectId>b.objectId?1:0);
    const page=entries.slice(0,limit);
    return {entries:page,done:entries.length<=limit,nextAfter:entries.length>limit?page.at(-1).objectId:null};
   },
