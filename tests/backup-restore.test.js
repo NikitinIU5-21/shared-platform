@@ -17,7 +17,8 @@ test('passport recovery authenticates every ordered chunk, falls back and remove
   const scope={applicationId:'restore',environment:'test',backupId:'1'.repeat(64)};
   const targets=['primary','mirror'];
   const streamId='2'.repeat(64),emptyId='3'.repeat(64);
-  const codec=(name,n)=>createBackupChunkCodec({keyProvider:createKeyProvider({activeKeyId:name,resolveKey:id=>id===name?Buffer.alloc(32,n):null})});
+  let keyAvailable=true;
+  const codec=(name,n)=>createBackupChunkCodec({keyProvider:createKeyProvider({activeKeyId:name,resolveKey:id=>id===name&&(name!=='data'||keyAvailable)?Buffer.alloc(32,n):null})});
   const chunkCodec=codec('data',8),recoveryCodec=codec('recovery',9);
   const manifestCodec=createBackupManifestCodec({chunkCodec});
   let allowed=true,hold=true,expireAfter=Infinity,checks=0;
@@ -76,6 +77,20 @@ test('passport recovery authenticates every ordered chunk, falls back and remove
     await assert.rejects(restore(input),/No authenticated/);await empty();
     missing.clear();checks=0;expireAfter=10;
     await assert.rejects(restore(input),/guard lost/);await empty();
+    checks=0;expireAfter=Infinity;
+    const manifestBytes=objects.get(reference.objectId);
+    const corrupt=Buffer.from(manifestBytes);corrupt[corrupt.length-1]^=1;
+    objects.set(reference.objectId,corrupt);
+    await assert.rejects(restore(input));await empty();
+    objects.set(reference.objectId,manifestBytes);
+    keyAvailable=false;
+    await assert.rejects(restore(input));await empty();
+    keyAvailable=true;
+    const retried=await restore(input);
+    assert.equal(retried.status,'staged');
+    assert.equal(retried.restoreVerified,false);
+    assert.deepEqual(await readFile(retried.streams[0].path),Buffer.concat(data));
+    await rm(retried.directory,{recursive:true});await empty();
     allowed=false;await assert.rejects(restore(input),/denied/);await empty();
   } finally {await rm(stagingRoot,{recursive:true,force:true});}
 });
