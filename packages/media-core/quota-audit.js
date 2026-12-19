@@ -18,8 +18,10 @@ export function createMediaQuotaAudit({quotaService,objectStore,metadataStore,au
    await gate();
    const metadata=await metadataStore.find(applicationId,quota.objectId);
    const object=await objectStore.get({applicationId,objectId:quota.objectId});
+   const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+   if((metadata!==null&&!record(metadata))||(object!==null&&(!record(object)||Object.keys(object).length===0)))throw new Error('Uncertain storage response');
    let category;
-   if(metadata!==null&&metadata!==undefined&&(!validId(metadata.ownerId)||metadata.ownerId!==ownerId||metadata.applicationId!==applicationId))category='owner_mismatch';
+   if(metadata!==null&&metadata!==undefined&&(!validId(metadata.ownerId)||metadata.ownerId!==ownerId||metadata.applicationId!==applicationId||metadata.objectId!==quota.objectId))category='owner_mismatch';
    else if(!metadata&&!object)category='orphan_quota_entry';
    else if(!metadata&&object)category='orphan_object';
    else if(metadata&&(!['active','deleting'].includes(metadata.status)||!positive(metadata.sizeBytes)))category='invalid_metadata';
@@ -44,7 +46,7 @@ export function createMediaQuotaAudit({quotaService,objectStore,metadataStore,au
 export function createMediaQuotaReverseAudit({quotaService,metadataStore,authorize,canMaintain}={}){
  if(!quotaService||!validId(quotaService.applicationId)||typeof quotaService.findEntry!=='function'||typeof metadataStore?.listOwnerIdsPage!=='function'||typeof metadataStore.find!=='function'||typeof authorize!=='function'||typeof canMaintain!=='function')throw new TypeError('Invalid reverse audit configuration');
  const applicationId=quotaService.applicationId;
- const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
+ const uuid=v=>typeof v==='string'&&v.length===36&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
  return async function run({ownerId,actor,after=null,limit=50}={}){
   if(!validId(ownerId)||(after!==null&&!uuid(after))||!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Invalid reverse audit scope');
   const scope={applicationId,ownerId,actor,action:'media_quota_audit'};
