@@ -15,7 +15,8 @@
     "./paged-inventory": "./paged-inventory.js",
     "./inventory-campaign": "./inventory-campaign.js",
     "./postgres-inventory-checkpoint": "./postgres-inventory-checkpoint.js",
-    "./postgres-rotation-store": "./postgres-rotation-store.js"
+    "./postgres-rotation-store": "./postgres-rotation-store.js",
+    "./sharp-processor": "./sharp-processor.js"
   },
   "engines": {
     "node": ">=22"
