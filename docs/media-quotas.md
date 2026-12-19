@@ -71,3 +71,5 @@ PHP recovery integration (#138): Node PostgreSQL/filesystem CI 50493991273 passe
 Authenticated quota inspection (#138): PHP real adapter CI 50494495797 passed. Added standalone Node verifier for scoped AES-GCM authentication and plaintext size, denying pending rotation and returning no plaintext or repair authority. Synthetic tamper/size/authorization tests added; CI pending. Not yet wired to planner; PHP parity and fenced integration remain pending.
 
 PHP authenticated quota inspection (#138): Node verifier CI 50494789320 passed. PHP verifier and synthetic tamper, size and authorization tests added; CI pending. PHP memory cleanup is best effort, not guaranteed erasure. Cross-runtime ciphertext vectors and planner wiring remain pending.
+
+PHP verifier integration (#138): retained existing closure-based verifier; added real PDO/filesystem tests on both SQL engines for valid ciphertext, denied actor, deterministic tag corruption and restored ciphertext. CI pending. No planner wiring or repair authority; PHP buffer clearing remains best effort.
