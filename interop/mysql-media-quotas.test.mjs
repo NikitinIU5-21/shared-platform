@@ -78,3 +78,19 @@ test('mysql Node and PHP share maintenance lock namespace',async()=>{
   }finally{if(child.exitCode===null){child.kill();await exited;}}
  }finally{await pool.end();}
 });
+
+test('mysql lost maintenance session cannot report success',async()=>{
+ const url=new URL(process.env.TEST_MYSQL_DSN); const pool=mysql.createPool({host:url.hostname,port:Number(url.port||3306),database:url.pathname.slice(1),user:process.env.TEST_MYSQL_USER,password:process.env.TEST_MYSQL_PASSWORD,connectionLimit:4});
+ const id='loss-'+randomUUID();let connection;
+ const wrapped={getConnection:async()=>{connection=await pool.getConnection();return connection;}};
+ const barrier=createMysqlMediaMaintenanceBarrier(wrapped);
+ try{
+  await assert.rejects(barrier.withMaintenance(id,async lease=>{
+   assert.equal(await lease.assertHeld(),true);
+   connection.destroy();
+   return 'must not succeed';
+  }));
+  const fresh=createMysqlMediaMaintenanceBarrier(pool);
+  assert.equal(await fresh.withMutation(id,()=>true),true);
+ }finally{await pool.end();}
+});
