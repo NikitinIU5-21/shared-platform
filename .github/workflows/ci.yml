@@ -21,6 +21,8 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm test
+      - name: Test media quota accounting
+        run: node --test tests/media-quotas.test.js
       - name: Test real image codec
         run: |
           npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund sharp@0.34.5
