@@ -109,3 +109,5 @@ PHP recovery planner (#138): Node estimates CI 50485173687 passed. Added PHP adv
 PHP forward quota audit (#138): PHP planner CI 50485805082 passed. Added injected quota/metadata/object readers, scoped authorization, strict null absence, cursor checks and diagnostic classifications; synthetic tests added, CI pending. Object presence is not cryptographic authenticity. Node strict response parity and real adapter integration remain pending.
 
 Quota audit hardening (#138): PHP forward audit CI 50486295440 passed. Node now rejects ambiguous storage responses instead of treating them as absence, checks metadata object identity and exact UUID length. Regression tests added; CI pending. Full cross-runtime vector and authenticated object inspection remain pending.
+
+Quota audit interoperability (#138): strict absence handling CI 50486756836 passed. Added a shared synthetic vector covering all ten forward audit categories, comparing complete Node/PHP reports via PHP subprocess with timeout; wired into CI. New CI pending. Real storage adapter integration and authenticated inspection remain pending.
