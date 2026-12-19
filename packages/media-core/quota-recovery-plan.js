@@ -13,6 +13,7 @@ export function createQuotaRecoveryPlan({applicationId,barrier,audit,reverseAudi
    await check();
    const reverse=await reverseAudit({ownerId,actor,after,limit});
    const candidates=[];
+   let potentialObjects=0,potentialBytes=0,unestimated=0;
    for(const [direction,page] of [['quota',forward],['metadata',reverse]]){
     if(!Array.isArray(page?.entries)||page.entries.length>limit||page.repairPerformed!==false)throw Error('Invalid audit page');
     for(const entry of page.entries){
@@ -21,11 +22,16 @@ export function createQuotaRecoveryPlan({applicationId,barrier,audit,reverseAudi
      if(['consistent','quota_present'].includes(entry.category))continue;
      const held=await hasHold({...scope,objectId:entry.objectId});
      if(typeof held!=='boolean')throw Error('Hold status unavailable');
-     candidates.push({direction,objectId:entry.objectId,category:entry.category,disposition:held?'protected':'manual_review'});
+     let delta=null;
+     if(!held&&direction==='quota'&&entry.category==='reservation_commit_pending'&&Number.isSafeInteger(entry.sizeBytes)&&entry.sizeBytes>0&&entry.metadataSizeBytes===entry.sizeBytes)delta={objects:0,bytes:0};
+     if(!held&&direction==='metadata'&&entry.category==='metadata_without_quota'&&Number.isSafeInteger(entry.metadataSizeBytes)&&entry.metadataSizeBytes>0)delta={objects:1,bytes:entry.metadataSizeBytes};
+     if(delta){potentialObjects+=delta.objects;potentialBytes+=delta.bytes;if(!Number.isSafeInteger(potentialBytes))throw Error('Recovery estimate overflow');}
+     else if(!held)unestimated++;
+     candidates.push({direction,objectId:entry.objectId,category:entry.category,disposition:held?'protected':'manual_review',delta});
     }
    }
    await check();
-   return {applicationId,ownerId,candidates,forward:{done:forward.done,nextAfter:forward.nextAfter},reverse:{done:reverse.done,nextAfter:reverse.nextAfter},dryRun:true,repairPerformed:false,repairAuthorized:false};
+   return {applicationId,ownerId,candidates,estimate:{potentialObjects,potentialBytes,unestimated,complete:false},forward:{done:forward.done,nextAfter:forward.nextAfter},reverse:{done:reverse.done,nextAfter:reverse.nextAfter},dryRun:true,repairPerformed:false,repairAuthorized:false};
   });
  };
 }
