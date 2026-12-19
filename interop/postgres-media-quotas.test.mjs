@@ -26,5 +26,7 @@ test('concurrent reservations cannot exceed durable quota',async()=>{
   await q.release({ownerId:'owner',objectId:id});
   await q.release({ownerId:'owner',objectId:id});
   assert.equal((await q.usage({ownerId:'owner'})).bytes,40);
+  const page=await q.listEntries({ownerId:'owner',limit:1});
+  assert.equal(page.done,true);assert.equal(page.entries.length,1);assert.equal(page.entries[0].state,'reserved');assert.equal(page.entries[0].sizeBytes,40);
  }finally{await pool.end();}
 });
