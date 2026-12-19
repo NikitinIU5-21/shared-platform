@@ -18,13 +18,13 @@ function validateProcessed(result,{maxOutputBytes,maxDimension,maxPixels}){
     result.width*result.height>maxPixels)throw new TypeError('Image processor returned an unsafe result');
   return {bytes:Buffer.from(result.bytes),mimeType:result.mimeType,width:result.width,height:result.height};
 }
-export function createMediaService({applicationId,objectStore,metadataStore,keyProvider,processImage,authorize,
+export function createMediaService({applicationId,objectStore,metadataStore,keyProvider,processImage,authorize,quotaService,
   maxInputBytes=10*1024*1024,maxOutputBytes=10*1024*1024,maxDimension=12000,maxPixels=40000000,
   now=()=>Math.floor(Date.now()/1000)}={}){
   if(!validId(applicationId)||!objectStore||!['put','get','delete'].every(k=>typeof objectStore[k]==='function')||
     !metadataStore||!['insert','find','markDeleting','delete'].every(k=>typeof metadataStore[k]==='function')||
     !keyProvider||typeof keyProvider.getActiveKey!=='function'||typeof keyProvider.getKey!=='function'||
-    typeof processImage!=='function'||typeof authorize!=='function'||typeof now!=='function'||
+    typeof processImage!=='function'||typeof authorize!=='function'||typeof now!=='function'||\n    (quotaService!==undefined&&(!quotaService||!['reserve','commit','release','usage'].every(k=>typeof quotaService[k]==='function')))||
     !Number.isInteger(maxInputBytes)||maxInputBytes<12||maxInputBytes>10*1024*1024||
     !Number.isInteger(maxOutputBytes)||maxOutputBytes<12||maxOutputBytes>10*1024*1024||
     !Number.isInteger(maxDimension)||maxDimension<1||maxDimension>20000||
@@ -40,29 +40,53 @@ export function createMediaService({applicationId,objectStore,metadataStore,keyP
     if(await authorize({actorId,ownerId:record.ownerId,action,object:{...record}})!==true)return null;
     return record;
   }
-  async function upload({actorId,ownerId,bytes}={}){
+  async function upload({actorId,ownerId,bytes}={}) {
     if(!validId(actorId)||!validId(ownerId)||!Buffer.isBuffer(bytes)||bytes.length<12||bytes.length>maxInputBytes)
       throw new TypeError('Invalid media upload');
     if(await authorize({actorId,ownerId,action:'upload',object:null})!==true)throw new Error('Media access denied');
     const sourceMimeType=sniffImage(bytes);
     const processed=validateProcessed(await processImage({bytes:Buffer.from(bytes),sourceMimeType,maxOutputBytes,maxDimension,maxPixels,stripMetadata:true}),
       {maxOutputBytes,maxDimension,maxPixels});
-    const objectId=randomUUID(),createdAt=clock(),sizeBytes=processed.bytes.length,active=keyProvider.getActiveKey();
-    if(!active||!validId(active.keyId)||!Buffer.isBuffer(active.key)||active.key.length!==32)throw new Error('Active media key unavailable');
-    let envelope;
-    try{envelope=encryptBytes(processed.bytes,{key:active.key,keyId:active.keyId,context:context(ownerId,objectId)});}
-    finally{active.key.fill(0);processed.bytes.fill(0);}
-    const stored=await objectStore.put({applicationId,objectId,envelope});
-    if(stored!==true)throw new Error('Private media object was not stored');
-    const metadata={applicationId,objectId,ownerId,mimeType:processed.mimeType,sizeBytes,
-      width:processed.width,height:processed.height,keyId:envelope.keyId,createdAt,status:'active'};
-    try{
+    const objectId=randomUUID(),createdAt=clock(),sizeBytes=processed.bytes.length;
+    let reserved=false,stored=false,storeAttempted=false,active;
+    try {
+      if(quotaService) {
+        await quotaService.reserve({ownerId,objectId,estimatedBytes:sizeBytes});
+        reserved=true;
+      }
+      active=keyProvider.getActiveKey();
+      if(!active||!validId(active.keyId)||!Buffer.isBuffer(active.key)||active.key.length!==32)
+        throw new Error('Active media key unavailable');
+      const envelope=encryptBytes(processed.bytes,{key:active.key,keyId:active.keyId,context:context(ownerId,objectId)});
+      active.key.fill(0);active=null;
+      storeAttempted=true;
+      if(await objectStore.put({applicationId,objectId,envelope})!==true)
+        throw new Error('Private media object was not stored');
+      stored=true;storeAttempted=false;
+      if(quotaService)await quotaService.commit({ownerId,objectId,actualBytes:sizeBytes});
+      const metadata={applicationId,objectId,ownerId,mimeType:processed.mimeType,sizeBytes,
+        width:processed.width,height:processed.height,keyId:envelope.keyId,createdAt,status:'active'};
       if(await metadataStore.insert(metadata)!==true)throw new Error('Media metadata was not stored');
-    }catch(error){
-      try{await objectStore.delete({applicationId,objectId});}catch{}
+      return {...metadata};
+    } catch(error) {
+      let safeToRelease=!storeAttempted;
+      if(stored) {
+        try {
+          if(await objectStore.delete({applicationId,objectId})===true) {
+            stored=false;
+            safeToRelease=true;
+          } else safeToRelease=false;
+        } catch { safeToRelease=false; }
+      }
+      if(quotaService&&reserved&&safeToRelease) {
+        try { await quotaService.release({ownerId,objectId});reserved=false; }
+        catch { /* A stale reservation is safer than an undercount; reconciliation can release it. */ }
+      }
       throw error;
+    } finally {
+      if(active?.key?.fill)active.key.fill(0);
+      processed.bytes.fill(0);
     }
-    return {...metadata};
   }
   async function get({actorId,objectId}={}){
     let metadata=await findAuthorized(actorId,objectId,'read');
@@ -89,6 +113,7 @@ export function createMediaService({applicationId,objectStore,metadataStore,keyP
     if(!metadata)return false;
     if(await metadataStore.markDeleting({applicationId,objectId,ownerId:metadata.ownerId})!==true)return false;
     if(await objectStore.delete({applicationId,objectId})!==true)throw new Error('Private media deletion is pending');
+    if(quotaService)await quotaService.release({ownerId:metadata.ownerId,objectId});
     if(await metadataStore.delete({applicationId,objectId,ownerId:metadata.ownerId})!==true)throw new Error('Media metadata deletion is pending');
     return true;
   }
