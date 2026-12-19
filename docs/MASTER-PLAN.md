@@ -246,3 +246,7 @@ Added lifecycle regression coverage for quota enforcement, deletion release, def
 Added read-only `quota-audit` reporting with bounded owner-scoped pagination. It compares quota rows with media metadata and object existence, classifying consistent entries, pending commits/deletions, orphan quota entries, orphan objects, missing objects, owner mismatches and size mismatches. It rechecks authorization and maintenance permission and never performs repairs or authorizes key retirement. Node PostgreSQL, MySQL and in-memory stores expose paged quota inventory; PHP PDO exposes matching paged inventory for both database engines.
 
 CI run 50476165157 passed all five jobs, including Node 22/24, MySQL and PostgreSQL quota tests, PHP PDO inventory/parity, PHP interop and remote-backup. Quota audit is diagnostic only; automatic repair, existing-object bootstrap/backfill, full metadata-without-quota discovery and production rollout remain out of scope.
+
+
+### Reverse quota audit (issue #138)
+Node reverse audit scans owner-scoped metadata pages and uses exact scoped quota lookups to report missing ledger entries, including deleting records. PostgreSQL metadata paging and Node PostgreSQL/MySQL/in-memory quota lookups are implemented. Synthetic unit coverage added; CI verification pending. Diagnostic only: no object existence verification, consistent snapshot, repair, PHP parity or production backfill in this iteration.
