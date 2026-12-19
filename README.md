@@ -111,3 +111,5 @@ PHP forward quota audit (#138): PHP planner CI 50485805082 passed. Added injecte
 Quota audit hardening (#138): PHP forward audit CI 50486295440 passed. Node now rejects ambiguous storage responses instead of treating them as absence, checks metadata object identity and exact UUID length. Regression tests added; CI pending. Full cross-runtime vector and authenticated object inspection remain pending.
 
 Quota audit interoperability (#138): strict absence handling CI 50486756836 passed. Added a shared synthetic vector covering all ten forward audit categories, comparing complete Node/PHP reports via PHP subprocess with timeout; wired into CI. New CI pending. Real storage adapter integration and authenticated inspection remain pending.
+
+Quota recovery integration (#138): cross-runtime forward audit CI 50486957912 passed. Added PostgreSQL quota/metadata adapters and temporary encrypted filesystem integration with actual MediaService upload, synthetic orphan reservation and fenced dry run. CI pending. Image processor is a fixture; MySQL/PHP integration and authenticated inspection remain pending.
