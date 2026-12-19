@@ -57,12 +57,14 @@ export function createMediaService({applicationId,objectStore,metadataStore,keyP
       active=keyProvider.getActiveKey();
       if(!active||!validId(active.keyId)||!Buffer.isBuffer(active.key)||active.key.length!==32)
         throw new Error('Active media key unavailable');
-      const envelope=encryptBytes(processed.bytes,{key:active.key,keyId:active.keyId,context:context(ownerId,objectId)});
-      active.key.fill(0);active=null;
+      let envelope;
+      try { envelope=encryptBytes(processed.bytes,{key:active.key,keyId:active.keyId,context:context(ownerId,objectId)}); }
+      finally { active.key.fill(0);active=null; }
       storeAttempted=true;
-      if(await objectStore.put({applicationId,objectId,envelope})!==true)
-        throw new Error('Private media object was not stored');
-      stored=true;storeAttempted=false;
+      const putResult=await objectStore.put({applicationId,objectId,envelope});
+      storeAttempted=false;
+      if(putResult!==true)throw new Error('Private media object was not stored');
+      stored=true;
       if(quotaService)await quotaService.commit({ownerId,objectId,actualBytes:sizeBytes});
       const metadata={applicationId,objectId,ownerId,mimeType:processed.mimeType,sizeBytes,
         width:processed.width,height:processed.height,keyId:envelope.keyId,createdAt,status:'active'};
