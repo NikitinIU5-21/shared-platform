@@ -226,3 +226,7 @@ Verified synthetic evidence: CI 50445990598 (worker policy), 50446167782 (Node e
 ### S3 adapter verification
 
 Node and PHP conditional object stores and injected SDK transports are implemented. Synthetic unit and cross-language wire tests passed CI 50472053907. The SDK command/stream tests use doubles; real SDK and disposable S3 endpoint qualification, IAM policy, versioning/erasure and deployment remain open. No production endpoints or credentials were used.
+
+### Durable quota adapters update
+
+PostgreSQL and MySQL Node.js quota stores now use per-scope transaction locks so concurrent reservations are serialized. MySQL uses InnoDB, binary identifier collation and a dedicated schema migration. Both database concurrency tests run against disposable CI databases. The in-memory adapter remains test-only. PHP PDO parity, lifecycle integration with MediaService, quota reconciliation after uncertain writes, and production migration/backfill are still open.
