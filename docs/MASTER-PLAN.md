@@ -226,3 +226,6 @@ Production запрещён, пока для конкретного прилож
 ### Backup Control — PHP codec (2026-12-19)
 
 Implemented experimental v1 canonical wire validation, encode/decode, seal/open, SHA-256 and scope verification. Synthetic adapter CI passed (50443027841). Experimental AES-256-GCM OpenSSL adapter and populated bidirectional Node/PHP interoperability tests are implemented; all five CI jobs passed in run 50443459813. Dedicated key provisioning, production qualification, live restore and retention/audit enforcement remain open. No Dell, REG.RU or production deployment performed.
+
+
+**Backup Control BCK2 (2026-12-19):** Experimental scoped Node/PHP key providers and authenticated versioned envelopes implemented. Rotation, revoked keys, tamper rejection and bidirectional interoperability passed all five CI jobs in [run 50444201838](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50444201838). Additional malformed-header tests are pending verification. Production key custody, durable provider lifecycle, integration with the full backup recovery workflow and live restore remain open. No Dell, REG.RU or production deployment.
