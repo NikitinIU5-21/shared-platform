@@ -9,3 +9,7 @@ Use server-owned limits, not client inputs. Limits can be reduced below current 
 Integration order: authorize, normalize image, reserve exact normalized size, write encrypted object, persist metadata, commit reservation. On uncertain persistence, retain quota until reconciliation. Deletion releases only after confirmed object and metadata deletion. Quota errors must not expose another owner's usage.
 
 Initial Node in-memory implementation passed CI 50474147287. Durable storage, lifecycle integration, PHP parity and recovery tests remain open.
+
+### Durable quota adapters update
+
+PostgreSQL and MySQL Node.js quota stores now use per-scope transaction locks so concurrent reservations are serialized. MySQL uses InnoDB, binary identifier collation and a dedicated schema migration. Both database concurrency tests run against disposable CI databases. The in-memory adapter remains test-only. PHP PDO parity, lifecycle integration with MediaService, quota reconciliation after uncertain writes, and production migration/backfill are still open.
