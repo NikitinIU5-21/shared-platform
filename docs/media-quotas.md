@@ -45,3 +45,5 @@ PHP maintenance barrier (#138): MySQL Node CI 50478638376 passed. Added dedicate
 PHP MediaService (#138): PDO barrier CI 50479050640 passed. Optional constructor barrier wraps upload/delete, reads remain available; added synthetic service exclusion tests for both databases. New CI pending. PHP quota lifecycle, Node/PHP cross-session contention and connection-loss handling remain pending.
 
 Cross-runtime maintenance (#138): PHP service integration CI 50479902814 passed. Added PostgreSQL/MySQL tests that hold Node maintenance lock, invoke PHP mutation in a separate process, require denial, then require successful entry after release. New CI pending. Reverse direction and connection loss tests remain pending; external storage fencing and repair are not implemented.
+
+Bidirectional runtime contention (#138): Node-held maintenance excluding PHP passed CI 50480047727. Added reverse tests using PHP subprocess holding maintenance until explicit stdin release, Node mutation denied then admitted after PHP exit, on both databases. New CI pending. Connection loss and external storage fencing remain unresolved.
