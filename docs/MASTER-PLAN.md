@@ -231,3 +231,7 @@ Production запрещён, пока для конкретного прилож
 
 ---
 **Последняя сверка:** 2026-12-19. Следующая сверка должна выполняться после изменения main и перед каждым новым этапом интеграции.
+
+
+### Synthetic disaster scenarios (development)
+Phase 1 composes certificate, retention gate and preservation guard with synthetic fault fixtures. No live recovery or physical deletion; durable audit and concurrency remain pending.
