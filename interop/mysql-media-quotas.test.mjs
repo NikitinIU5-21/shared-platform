@@ -55,7 +55,8 @@ test('MySQL maintenance serializes independent sessions and releases on failure'
  }finally{await pool.end();}
 });
 
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {once} from 'node:events';
 import {promisify} from 'node:util';
 test('mysql Node and PHP share maintenance lock namespace',async()=>{
  const url=new URL(process.env.TEST_MYSQL_DSN); const pool=mysql.createPool({host:url.hostname,port:Number(url.port||3306),database:url.pathname.slice(1),user:process.env.TEST_MYSQL_USER,password:process.env.TEST_MYSQL_PASSWORD,connectionLimit:4});
@@ -65,5 +66,15 @@ test('mysql Node and PHP share maintenance lock namespace',async()=>{
  try{
   await barrier.withMaintenance(id,async()=>assert.equal(await php(),'busy'));
   assert.equal(await php(),'entered');
+  const child=spawn('php',['-r',String.raw`require 'php/media-core/src/PdoMediaMaintenanceBarrier.php'; $b=new SharedPlatform\Media\PdoMediaMaintenanceBarrier(fn()=>new PDO(getenv('BARRIER_DSN'),getenv('BARRIER_USER'),getenv('BARRIER_PASSWORD'))); $b->withMaintenance(getenv('BARRIER_APP'),function(){echo "ready\n";flush();if(fgets(STDIN)===false)throw new RuntimeException('Missing release');});`],{env,stdio:['pipe','pipe','inherit']});
+  const exited=once(child,'exit');
+  try{
+   const ready=await Promise.race([once(child.stdout,'data').then(([v])=>v.toString()),exited.then(()=>{throw Error('PHP exited before ready');})]);
+   assert.equal(ready.trim(),'ready');
+   await assert.rejects(barrier.withMutation(id,()=>assert.fail()),{code:'MEDIA_MAINTENANCE_BUSY'});
+   child.stdin.end('release\n');
+   const [code]=await exited;assert.equal(code,0);
+   assert.equal(await barrier.withMutation(id,()=>true),true);
+  }finally{if(child.exitCode===null){child.kill();await exited;}}
  }finally{await pool.end();}
 });
