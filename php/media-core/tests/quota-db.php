@@ -20,3 +20,21 @@ function verifyQuota(PDO $pdo,string $app):void{
 $dsn=getenv('TEST_MYSQL_DSN');if($dsn){$pdo=new PDO($dsn,getenv('TEST_MYSQL_USER'),getenv('TEST_MYSQL_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);$sql=file_get_contents(__DIR__.'/../../../database/mysql/040_media_quotas.sql');foreach(explode(';',$sql) as $q)if(trim($q)!=='')$pdo->exec($q);verifyQuota($pdo,'php-mysql-'.bin2hex(random_bytes(8)));}
 $dsn=getenv('TEST_PG_DSN');if($dsn){$pdo=new PDO($dsn,getenv('TEST_PG_USER'),getenv('TEST_PG_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);$sql=file_get_contents(__DIR__.'/../../../database/postgresql/040_media_quotas.sql');$pdo->exec($sql);verifyQuota($pdo,'php-pg-'.bin2hex(random_bytes(8)));}
 echo "PHP PDO media quota tests passed\n";
+
+require __DIR__.'/../src/PdoMediaMaintenanceBarrier.php';
+foreach(['MYSQL','PG'] as $engine){
+ $dsn=getenv('TEST_'.$engine.'_DSN');if(!$dsn)continue;
+ $factory=fn()=>new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+ $a=new SharedPlatform\Media\PdoMediaMaintenanceBarrier($factory);
+ $b=new SharedPlatform\Media\PdoMediaMaintenanceBarrier($factory);
+ $id='php-barrier-'.bin2hex(random_bytes(8));
+ $a->withMaintenance($id,function($lease)use($b,$id){
+  if(!$lease['assertHeld']())throw new RuntimeException('Lease missing');
+  $called=false;$denied=false;
+  try{$b->withMutation($id,function()use(&$called){$called=true;});}catch(RuntimeException $e){if(!str_contains($e->getMessage(),'busy'))throw $e;$denied=true;}
+  if($called||!$denied)throw new RuntimeException('Maintenance exclusion failed');
+  $b->withMutation($id.'-other',fn()=>true);
+ });
+ if($b->withMutation($id,fn()=>42)!==42)throw new RuntimeException('Barrier release failed');
+}
+echo "PHP maintenance barrier tests passed\n";
