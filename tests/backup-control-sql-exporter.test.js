@@ -20,16 +20,17 @@ function fixture({deliveryState='leased',catalogState='recorded',overrides={},mu
   };
   for(const collection of Object.values(rows))for(const row of collection)Object.assign(row,{application_id:'sportdiary',environment:'test'});
   mutate(rows);
-  const queries=[];
+  const queries=[], releases=[];
   const db={
     async query(sql,args){
       queries.push({sql,args});
+      if(overrides.testQueryFault) overrides.testQueryFault(sql);
       if(sql.startsWith('BEGIN')||sql==='COMMIT'||sql==='ROLLBACK')return {rows:[],rowCount:0};
       const table=Object.keys(rows).find(name=>sql.includes(name));
       if(!table)return {rows:[],rowCount:0};
       return {rows:rows[table]};
     },
-    release(){}
+    release(discard){releases.push(discard);}
   };
   const input={applicationId:'sportdiary',environment:'test',snapshotId:'e'.repeat(64),generation:1,previousDigest:null,createdAt:now.getTime(),actor:'operator'};
   const calls=[];
@@ -44,7 +45,7 @@ function fixture({deliveryState='leased',catalogState='recorded',overrides={},mu
     auditReader:async()=>[],
     maxRows:100, ...overrides
   });
-  return {exporter,input,calls,queries};
+  return {exporter,input,calls,queries,releases};
 }
 test('exports a complete scoped snapshot and strips active worker lease state',async()=>{
   const f=fixture();
@@ -159,4 +160,25 @@ test('exporter output opens with the real authenticated snapshot codec',async()=
  const opened=codec.open({...f.input,bytes:sealed.bytes,digest:sealed.digest});
  assert.equal(opened.catalog[0].backupId,backupId);
  assert.equal(opened.restoreVerified,false);
+});
+
+
+test('SQL read failure rolls back and releases the client without sealing',async()=>{
+ const f=fixture({overrides:{testQueryFault(sql){if(sql.includes('shared_backup_delivery_jobs'))throw Error('synthetic read failure');}}});
+ await assert.rejects(()=>f.exporter.export(f.input),/synthetic read failure/);
+ assert.equal(f.calls.length,0);
+ assert.equal(f.queries.at(-1).sql,'ROLLBACK');
+ assert.deepEqual(f.releases,[false]);
+});
+test('failed commit never returns ciphertext and rolls back',async()=>{
+ const f=fixture({overrides:{testQueryFault(sql){if(sql==='COMMIT')throw Error('synthetic commit failure');}}});
+ await assert.rejects(()=>f.exporter.export(f.input),/synthetic commit failure/);
+ assert.equal(f.queries.at(-1).sql,'ROLLBACK');
+ assert.deepEqual(f.releases,[false]);
+});
+test('failed rollback discards the connection',async()=>{
+ const f=fixture({overrides:{testQueryFault(sql){if(sql==='ROLLBACK'||sql.includes('shared_backup_delivery_jobs'))throw Error('synthetic connection failure');}}});
+ await assert.rejects(()=>f.exporter.export(f.input),/synthetic connection failure/);
+ assert.equal(f.calls.length,0);
+ assert.deepEqual(f.releases,[true]);
 });
