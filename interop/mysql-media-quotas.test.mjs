@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import mysql from 'mysql2/promise';
+import {createMysqlMediaQuotaStore} from '../packages/media-core/mysql-quota-store.js';
+import {createMediaQuotaService} from '../packages/media-core/quotas.js';
+test('concurrent MySQL reservations cannot exceed durable quota',async()=>{
+ if(!process.env.TEST_MYSQL_DSN)throw Error('TEST_MYSQL_DSN required');
+ const pool=mysql.createPool({uri:process.env.TEST_MYSQL_DSN,user:process.env.TEST_MYSQL_USER,password:process.env.TEST_MYSQL_PASSWORD,connectionLimit:12,decimalNumbers:true});
+ const applicationId='quota-'+randomUUID();
+ try{
+  const sql=await readFile(new URL('../database/mysql/040_media_quotas.sql',import.meta.url),'utf8');
+  for(const statement of sql.split(';').map(s=>s.trim()).filter(Boolean))await pool.query(statement);
+  const store=createMysqlMediaQuotaStore(pool),q=createMediaQuotaService({store,applicationId,maxObjects:3,maxBytes:100});
+  const ids=Array.from({length:12},()=>randomUUID());
+  const results=await Promise.allSettled(ids.map(objectId=>q.reserve({ownerId:'owner',objectId,estimatedBytes:40})));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,2);
+  assert.equal(results.filter(r=>r.status==='rejected'&&r.reason.code==='MEDIA_QUOTA_EXCEEDED').length,10);
+  const id=ids[results.findIndex(r=>r.status==='fulfilled')];
+  await q.commit({ownerId:'owner',objectId:id,actualBytes:30});
+  await q.commit({ownerId:'owner',objectId:id,actualBytes:30});
+  await assert.rejects(q.commit({ownerId:'owner',objectId:id,actualBytes:31}));
+  assert.equal((await q.usage({ownerId:'owner'})).bytes,70);
+  assert.equal((await q.usage({ownerId:'Owner'})).bytes,0);
+  await q.release({ownerId:'owner',objectId:id});await q.release({ownerId:'owner',objectId:id});
+  assert.equal((await q.usage({ownerId:'owner'})).bytes,40);
+ }finally{
+  await pool.query('DELETE FROM shared_media_quota_entries WHERE application_id=?',[applicationId]);
+  await pool.query('DELETE FROM shared_media_quota_scopes WHERE application_id=?',[applicationId]);
+  await pool.end();
+ }
+});
