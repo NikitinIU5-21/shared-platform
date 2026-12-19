@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createMediaQuotaService,createInMemoryMediaQuotaStore} from '../packages/media-core/quotas.js';
+import {createMediaQuotaReverseAudit} from '../packages/media-core/quota-audit.js';
+test('reverse audit detects missing quota without modifying ledger',async()=>{
+ const ids=['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002'];
+ const quotaService=createMediaQuotaService({applicationId:'app',store:createInMemoryMediaQuotaStore()});
+ await quotaService.reserve({ownerId:'other',objectId:ids[0],estimatedBytes:10});
+ await quotaService.reserve({ownerId:'owner',objectId:ids[1],estimatedBytes:10});
+ const metadataStore={async listOwnerIdsPage({after,limit}){return ids.filter(id=>after===null||id>after).slice(0,limit);},async find(applicationId,objectId){return {applicationId,objectId,ownerId:'owner',sizeBytes:10,status:'active'};}};
+ const audit=createMediaQuotaReverseAudit({quotaService,metadataStore,authorize:async()=>true,canMaintain:async()=>true});
+ const first=await audit({ownerId:'owner',limit:1});
+ assert.equal(first.entries[0].category,'metadata_without_quota');
+ assert.equal(first.done,false);
+ const second=await audit({ownerId:'owner',after:first.nextAfter,limit:1});
+ assert.equal(second.entries[0].category,'quota_present');
+ assert.equal(second.done,true);
+ assert.equal((await quotaService.usage({ownerId:'owner'})).objects,1);
+ const denied=createMediaQuotaReverseAudit({quotaService,metadataStore,authorize:async()=>false,canMaintain:async()=>true});
+ await assert.rejects(denied({ownerId:'owner'}),/denied/);
+});
