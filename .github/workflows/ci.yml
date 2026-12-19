@@ -193,6 +193,8 @@ jobs:
           TEST_MYSQL_DSN: "mysql://127.0.0.1:3306/session_test"
           TEST_MYSQL_USER: ci_user
           TEST_MYSQL_PASSWORD: ci_only_password
+      - name: Compare Node and PHP authenticated quota verifiers
+        run: node --test interop/media-quota-verifier-wire.test.mjs
       - name: Compare Node and PHP quota audit reports
         run: node --test interop/media-quota-audit-wire.test.mjs
       - name: Test PHP reverse quota audit
