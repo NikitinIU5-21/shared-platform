@@ -1,0 +1,22 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/control-snapshot-wire.php';
+require_once __DIR__.'/../src/BackupControlSnapshotCodec.php';
+require_once __DIR__.'/../src/BackupControlKeyProvider.php';
+require_once __DIR__.'/../src/BackupControlKeyEnvelope.php';
+$version=1;$revoked=false;
+$row=static function(array $s,int $v)use(&$version,&$revoked):array{return $s+['keyId'=>'control','version'=>$v,'state'=>$v===$version?'active':($revoked?'revoked':'decrypt-only'),'key'=>str_repeat(chr($v),32)];};
+$p=new SharedPlatform\Backup\BackupControlKeyProvider(static function($s)use(&$version,$row){return $row($s,$version);},static fn($s,$id,$v)=>$row($s,$v));
+$e=new SharedPlatform\Backup\BackupControlKeyEnvelope($p);
+$codec=new SharedPlatform\Backup\BackupControlSnapshotCodec(fn($c)=>$e->encrypt($c,$c['bytes']),fn($c)=>$e->decrypt($c,$c['bytes']));
+$old=$codec->seal($valid);
+$version=2;
+$nextInput=array_replace($valid,['snapshotId'=>str_repeat('f',64),'generation'=>2,'previousDigest'=>$old['digest']]);
+$next=$codec->seal($nextInput);
+$open=static fn($s,$sealed)=>$codec->open(array_replace($s,['bytes'=>$sealed['bytes'],'digest'=>$sealed['digest']]));
+if($open($valid,$old)['generation']!==1||$open($nextInput,$next)['generation']!==2)throw new RuntimeException('Rotation recovery failed');
+$reject=static function(Closure $f):void{try{$f();}catch(RuntimeException|InvalidArgumentException){return;}throw new LogicException('Invalid snapshot accepted');};
+$bad=$old;$i=strlen($bad['bytes'])-1;$bad['bytes'][$i]=chr(ord($bad['bytes'][$i])^1);$bad['digest']=hash('sha256',$bad['bytes']);
+$reject(fn()=>$open($valid,$bad));
+$revoked=true;$reject(fn()=>$open($valid,$old));
+if($open($nextInput,$next)['generation']!==2)throw new RuntimeException('Active snapshot unavailable');

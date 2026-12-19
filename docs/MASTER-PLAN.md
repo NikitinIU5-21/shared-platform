@@ -89,7 +89,7 @@ Shared Platform — общая библиотека серверных комп�
 
 ### 3.5 Backup Core — блок 19
 
-**Есть в коде (экспериментально):** portable immutable chunk storage; filesystem/receiver/client; Linux receiver service entrypoint with strict protected config loader and restricted systemd unit template; SBK1 AES-GCM chunks; authenticated manifest; producer и per-app catalog; recovery passport codec/store/distribution; durable retry spool and workers; queued snapshot coordinator; delivery jobs; fixed-delay capture schedules (Node/PHP); SFTP/S3-compatible adapters; PostgreSQL/MySQL dump sources; Linux file/photo/config archives; retention; health alerts; passport-backed restore; recovery evidence/runbook; independent S3 passport catalog; retirement witnesses; passport delivery queue; bounded completion checkpoints.
+**Есть в коде (экспериментально):** PostgreSQL Backup Control Catalog exporter with revision-pinned trusted target registry and aggregate SQL result-byte budget + canonical encrypted snapshot codec (PR #121/#122 stacked); SHARE maintenance fence, metadata-only Audit/Preservation Holds readers and migration 039. GitHub Actions run #306 passed on 2026-12-19, including disposable PostgreSQL migration/export/concurrent-writer test with synthetic records. Это не production qualification. Остальной стек: portable immutable chunk storage; filesystem/receiver/client; Linux receiver service entrypoint with strict protected config loader and restricted systemd unit template; SBK1 AES-GCM chunks; authenticated manifest; producer и per-app catalog; recovery passport codec/store/distribution; durable retry spool and workers; queued snapshot coordinator; delivery jobs; fixed-delay capture schedules (Node/PHP); SFTP/S3-compatible adapters; PostgreSQL/MySQL dump sources; Linux file/photo/config archives; retention; health alerts; passport-backed restore; recovery evidence/runbook; independent S3 passport catalog; retirement witnesses; passport delivery queue; bounded completion checkpoints.
 
 **Открыто по roadmap:**
 - установка receiver service на отдельный Linux host и live backend qualification; authenticated TLS/tunnel, proxy limits, quotas и host-side monitoring;
@@ -216,4 +216,19 @@ Production запрещён, пока для конкретного прилож
 - [Dell GitHub Runner](../infra/dell-github-runner/README.md)
 
 ---
-**Последняя сверка:** 2026-12-18. Следующая сверка должна выполняться после изменения main и перед каждым новым этапом интеграции.
+**Последняя сверка:** 2026-12-19. Следующая сверка должна выполняться после изменения main и перед каждым новым этапом интеграции.
+
+**Backup Control SQL Exporter — fault-injection verification (2026-12-19):** GitHub Actions run [50441141390](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50441141390) passed on `d067d7187bc357d15f6baad679d629396e63d5c4`. Synthetic unit tests cover SQL read failure, failed COMMIT and failed ROLLBACK, including client release/discard and rejection of failed exports. These tests use mocked SQL connections; real connection-loss behavior and Node/PHP parity remain unqualified. PR #122 remains draft; no production deployment.
+
+**Disposable PostgreSQL fault tests (2026-12-19):** CI runs [50441328630](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50441328630) and [50441397874](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50441397874) passed. The integration test closes the test-owned exporter client and independently rolls back the barrier transaction; both cases reject export before sealing, and subsequent writer/fence acquisition succeeds. This is not a physical network partition test or production qualification. Node/PHP parity remains open.
+
+
+### Backup Control — PHP codec (2026-12-19)
+
+Implemented experimental v1 canonical wire validation, encode/decode, seal/open, SHA-256 and scope verification. Synthetic adapter CI passed (50443027841). Experimental AES-256-GCM OpenSSL adapter and populated bidirectional Node/PHP interoperability tests are implemented; all five CI jobs passed in run 50443459813. Dedicated key provisioning, production qualification, live restore and retention/audit enforcement remain open. No Dell, REG.RU or production deployment performed.
+
+
+**Backup Control BCK2 (2026-12-19):** Experimental scoped Node/PHP key providers and authenticated versioned envelopes implemented. Rotation, revoked keys, tamper rejection and bidirectional interoperability passed all five CI jobs in [run 50444201838](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50444201838). Additional malformed-header tests are pending verification. Production key custody, durable provider lifecycle, integration with the full backup recovery workflow and live restore remain open. No Dell, REG.RU or production deployment.
+
+
+**Keyed snapshot integration and retirement assessment (2026-12-19):** Node/PHP BCK2 integration with the canonical snapshot codec passed CI [50444406637](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50444406637). Node/PHP advisory retirement assessment checks reported snapshot, replica, hold and recovery-passport dependencies; incomplete or malformed inventory blocks eligibility. It never authorizes destruction. Parity tests are implemented; CI 50444527982 is pending. Trusted inventory completeness, freshness, concurrency fencing and durable key lifecycle remain external prerequisites. PR #122 is draft and stacked on #121. No production deployment.

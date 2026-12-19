@@ -40,9 +40,12 @@
     "./passport-delivery-runner": "./passport-delivery-runner.js",
     "./postgres-completion-coordinator": "./postgres-completion-coordinator.js",
     "./receiver-service": "./receiver-service.js",
-    "./control-catalog-codec": "./control-catalog-codec.js"
+    "./control-catalog-codec": "./control-catalog-codec.js",
+    "./postgres-control-exporter": "./postgres-control-exporter.js",
+    "./postgres-control-adapters": "./postgres-control-adapters.js"
   },
   "engines": {
     "node": ">=22"
   }
 }
+

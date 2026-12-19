@@ -25,17 +25,17 @@ const snapshot = codec.open({
 });
 ```
 
-The codec returns immutable ciphertext bytes, SHA-256 digest and canonical normalized metadata. The digest is an integrity locator for chain references, not an authentication mechanism; authenticity comes from the injected authenticated-encryption adapter. The cipher must use a dedicated control-recovery key, not backup chunk keys, passport keys or retirement-witness keys. Its authenticated context includes the exact application, environment, snapshot ID, generation and purpose string. Never reuse the same key/nonce pair; use a fresh AEAD nonce for every seal.
+The codec returns a copy of ciphertext bytes, SHA-256 digest and canonical normalized metadata. The digest is an integrity locator for chain references, not an authentication mechanism; authenticity comes from the injected authenticated-encryption adapter. The cipher must use a dedicated control-recovery key, not backup chunk keys, passport keys or retirement-witness keys. Its authenticated context includes the exact application, environment, snapshot ID, generation and purpose string. Never reuse the same key/nonce pair; use a fresh AEAD nonce for every seal.
 
 ## Version 1 payload
 
-Canonical JSON is encoded as a fixed-position array to avoid object-key ordering and duplicate-name ambiguity. Row collections are normalized into deterministic key order. Maximum plaintext payload is 8 MiB; maximum row count per collection is 100,000; target roster max is 32. The format includes schema version and generation-chain predecessor digest.
+Canonical JSON is encoded as a fixed-position array to avoid object-key ordering and duplicate-name ambiguity. Row collections are normalized into deterministic key order. Passport target rosters preserve source order and verified targets must be an exact prefix; other target sets are sorted. Maximum plaintext payload is 8 MiB; maximum row count per collection is 100,000; target roster max is 32. The format includes schema version and generation-chain predecessor digest.
 
 Included metadata: backup catalog states and manifest references; delivery job state and attempt counters; passport job digest and verified target checkpoints; capture schedule configuration; retention intent; historical recovery-drill policy/outcomes; hold metadata; and bounded audit references.
 
 Active lease state is not portable: leased jobs are serialized as pending and lease tokens/owners are never included. Schedule enabled state is preserved as historical configuration, but any reconstruction must restore schedules disabled. Drill outcomes are historical only and always return `restoreVerified=false` and `eligibility='unknown'`. This codec does not make a backup eligible for restore or retention deletion.
 
-The v1 schema is intentionally strict. Unknown format versions, malformed identifiers, duplicate rows, invalid foreign references, mismatched manifest IDs, invalid target bindings, malformed timestamps and non-canonical payloads fail closed. The codec does not silently drop unsupported metadata.
+The v1 schema is intentionally strict. Unknown format versions, malformed identifiers, duplicate rows, invalid foreign references, mismatched manifest IDs, invalid target bindings, malformed timestamps and non-canonical payloads fail closed. Seal requires every collection, an explicit schedule (or null), rejects unknown fields, and enforces a null predecessor only for generation 1. This is a draft v1 correction: older draft payloads with sorted passport rosters or incomplete fields are not a supported migration source.
 
 ## Important boundaries
 
@@ -47,3 +47,4 @@ The v1 schema is intentionally strict. Unknown format versions, malformed identi
 - Node/PHP cross-language compatibility vectors and codec parity are a subsequent implementation step.
 
 Tests use an in-memory AES-256-GCM adapter with synthetic data. They cover canonical ordering, scope/generation binding, ciphertext tampering, malformed relationships, duplicates and bounds. This does not qualify a live key provider or production database.
+

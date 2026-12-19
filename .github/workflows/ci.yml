@@ -73,6 +73,44 @@ jobs:
         run: |
           php -l php/backup-core/src/BackupRecoveryPassport.php
           node --test interop/backup-recovery-passport.test.mjs
+      - name: Verify BCK2 Node PHP interoperability
+        run: node --test interop/backup-control-key-envelope.test.mjs
+      - name: Verify PHP keyed snapshot codec
+        run: php php/backup-core/tests/control-keyed-codec.php
+      - name: Validate PHP control key envelope
+        run: php -l php/backup-core/src/BackupControlKeyEnvelope.php && php php/backup-core/tests/control-key-envelope.php
+      - name: Verify Node PHP key retirement parity
+        run: node --test interop/backup-control-key-retirement.test.mjs
+      - name: Validate PHP control key retirement
+        run: php -l php/backup-core/src/BackupControlKeyRetirement.php && php php/backup-core/tests/control-key-retirement.php
+      - name: Validate PHP control key provider
+        run: php -l php/backup-core/src/BackupControlKeyProvider.php && php php/backup-core/tests/control-key-provider.php
+      - name: Validate PHP control AES-GCM
+        run: php -l php/backup-core/src/BackupControlAesGcm.php && php php/backup-core/tests/control-aes-gcm.php
+      - name: Validate PHP control snapshot codec
+        run: php -l php/backup-core/src/BackupControlSnapshotCodec.php && php php/backup-core/tests/control-snapshot-codec.php
+      - name: Validate PHP control snapshot wire
+        run: php -l php/backup-core/src/BackupControlSnapshotWire.php && php php/backup-core/tests/control-snapshot-wire.php
+      - name: Validate PHP control audit
+        run: php -l php/backup-core/src/BackupControlAudit.php && php php/backup-core/tests/control-audit.php
+      - name: Validate PHP control holds
+        run: php -l php/backup-core/src/BackupControlHolds.php && php php/backup-core/tests/control-holds.php
+      - name: Validate PHP control drills
+        run: php -l php/backup-core/src/BackupControlDrills.php && php php/backup-core/tests/control-drills.php
+      - name: Validate PHP control retention
+        run: php -l php/backup-core/src/BackupControlRetention.php && php php/backup-core/tests/control-retention.php
+      - name: Validate PHP control schedule
+        run: php -l php/backup-core/src/BackupControlSchedule.php && php php/backup-core/tests/control-schedule.php
+      - name: Validate PHP control passport jobs
+        run: php -l php/backup-core/src/BackupControlPassportJobs.php && php php/backup-core/tests/control-passport-jobs.php
+      - name: Validate PHP control delivery jobs
+        run: php -l php/backup-core/src/BackupControlDeliveryJobs.php && php php/backup-core/tests/control-delivery-jobs.php
+      - name: Validate PHP control catalog
+        run: php -l php/backup-core/src/BackupControlCatalog.php && php php/backup-core/tests/control-catalog.php
+      - name: Validate PHP control snapshot header
+        run: php -l php/backup-core/src/BackupControlSnapshotHeader.php && php php/backup-core/tests/control-snapshot-header.php
+      - name: Test Node/PHP control snapshot wire serialization
+        run: node --test interop/backup-control-wire.test.mjs
       - name: Test Node/PHP authenticated backup manifest interoperability
         run: |
           php -l php/backup-core/src/BackupManifestCodec.php
@@ -280,6 +318,7 @@ jobs:
             sudo mysql --defaults-file=/etc/mysql/debian.cnf -e "CREATE DATABASE $db; GRANT ALL PRIVILEGES ON $db.* TO 'ci_user'@'%';"
           done
           node --test interop/backup-database-dumps.test.mjs
+          node --test interop/postgres-backup-control-exporter.test.mjs
           node --test interop/postgres-backup-retention.test.mjs
           node --test interop/postgres-backup-passport-jobs.test.mjs
           node --test interop/postgres-backup-completion-checkpoints.test.mjs

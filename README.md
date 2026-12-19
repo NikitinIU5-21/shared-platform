@@ -46,3 +46,23 @@ npm test
 ## Перед production
 
 Нужны: пакетная ротация записей в приложениях, backup/restore drills, подключение framework-specific middleware и durable rate-limit/audit stores в каждом приложении, экспорт/удаление данных и сроки хранения. Request-security primitives and storage contracts are available; see docs/request-security.md. Контракт key provider и ротация одного envelope реализованы в Security Core; это не заменяет secret manager или резервное восстановление. Приложения владеют бизнес-логикой, БД, ключами, провайдерскими credentials и UI.
+
+
+### Backup Control Catalog — статус разработки
+
+В [PR #122](https://github.com/NikitinIU5-21/shared-platform/pull/122) — экспериментальный PostgreSQL exporter, snapshot codec, SQL maintenance barrier и источники Audit / Preservation Holds (предлагаемая миграция 039). Проверены 20/20 targeted synthetic unit-тестов и disposable PostgreSQL integration/concurrency test; GitHub Actions run #306 прошёл полностью на Node 22/24, включая новый Exporter test. Реализованы revision-pinned trusted target registry и aggregate SQL result-byte budget; их CI-проверка ожидается. Enforcement политик удержания/аудита и Node/PHP parity остаются открытыми. Не развёртывать на production, Dell или REG.RU. См. [контракт экспортёра](docs/backup-control-sql-exporter.md) и [кодек](docs/backup-control-catalog-codec.md).
+
+**Backup Control SQL Exporter — fault-injection verification (2026-12-19):** GitHub Actions run [50441141390](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50441141390) passed on `d067d7187bc357d15f6baad679d629396e63d5c4`. Synthetic unit tests cover SQL read failure, failed COMMIT and failed ROLLBACK, including client release/discard and rejection of failed exports. These tests use mocked SQL connections; real connection-loss behavior and Node/PHP parity remain unqualified. PR #122 remains draft; no production deployment.
+
+**Disposable PostgreSQL fault tests (2026-12-19):** CI runs [50441328630](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50441328630) and [50441397874](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50441397874) passed. The integration test closes the test-owned exporter client and independently rolls back the barrier transaction; both cases reject export before sealing, and subsequent writer/fence acquisition succeeds. This is not a physical network partition test or production qualification. Node/PHP parity remains open.
+
+
+### PHP control snapshot interoperability (2026-12-19)
+
+Experimental PHP v1 wire validators, canonical encode/decode, seal/open and SHA-256 scope checks are implemented. Synthetic adapter CI passed in run 50443027841. The experimental OpenSSL AES-256-GCM adapter matches the disposable Node fixture (12-byte random IV, 16-byte tag, ciphertext; canonical scope AAD). Dedicated key provisioning remains caller-owned. Bidirectional encrypted interoperability tests now exercise all seven collections and schedule; all five CI jobs passed in run 50443459813. No production qualification, live restore, host deployment or retention/audit enforcement is implied.
+
+
+**Backup Control BCK2 (2026-12-19):** Experimental scoped Node/PHP key providers and authenticated versioned envelopes implemented. Rotation, revoked keys, tamper rejection and bidirectional interoperability passed all five CI jobs in [run 50444201838](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50444201838). Additional malformed-header tests are pending verification. Production key custody, durable provider lifecycle, integration with the full backup recovery workflow and live restore remain open. No Dell, REG.RU or production deployment.
+
+
+**Keyed snapshot integration and retirement assessment (2026-12-19):** Node/PHP BCK2 integration with the canonical snapshot codec passed CI [50444406637](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50444406637). Node/PHP advisory retirement assessment checks reported snapshot, replica, hold and recovery-passport dependencies; incomplete or malformed inventory blocks eligibility. It never authorizes destruction. Parity tests are implemented; CI 50444527982 is pending. Trusted inventory completeness, freshness, concurrency fencing and durable key lifecycle remain external prerequisites. PR #122 is draft and stacked on #121. No production deployment.
