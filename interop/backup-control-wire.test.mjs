@@ -27,6 +27,15 @@ test('Node and PHP exchange authenticated control snapshots',()=>{
  }});
  const scope={applicationId:'synthetic/quote"back\\slash',environment:'test',snapshotId:'a'.repeat(64),generation:1};
  const snapshot={...scope,schemaVersion:39,previousDigest:null,createdAt:1,catalog:[],deliveryJobs:[],passportJobs:[],schedule:null,retention:[],drills:[],holds:[],audit:[]};
+ const b='b'.repeat(64),m='c'.repeat(64),d='d'.repeat(64);
+ snapshot.catalog=[{backupId:b,state:'recorded',manifestId:m,targets:['z','a'],createdAt:1,updatedAt:2}];
+ snapshot.deliveryJobs=[{backupId:b,manifestId:m,state:'leased',attempts:1,nextAttemptAt:3}];
+ snapshot.passportJobs=[{backupId:b,manifestId:m,passportDigest:d,targets:['z','a'],verifiedTargets:['z'],state:'pending',attempts:1,nextAttemptAt:3}];
+ snapshot.schedule={revision:1,profileId:d,enabled:true,intervalSeconds:300,nextRunAt:4};
+ snapshot.retention=[{backupId:b,manifestId:m,targets:['z','a'],startedAt:1,finishedAt:null}];
+ snapshot.drills=[{backupId:b,drillId:d,manifestId:m,policyId:d,requiredChecks:['z','a'],state:'passed',startedAt:1,finishedAt:2}];
+ snapshot.holds=[{backupId:b,holdId:d,reasonCode:'synthetic',createdAt:1,active:true}];
+ snapshot.audit=[{eventId:d,eventType:'synthetic',occurredAt:1,actorRef:null}];
  const sealed=codec.seal(snapshot);
  const php=JSON.parse(execFileSync('php',['-r',String.raw`
  foreach(['SnapshotHeader','Catalog','DeliveryJobs','PassportJobs','Schedule','Retention','Drills','Holds','Audit','SnapshotWire','SnapshotCodec','AesGcm'] as $name)require 'php/backup-core/src/BackupControl'.$name.'.php';
