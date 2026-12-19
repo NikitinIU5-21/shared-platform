@@ -177,8 +177,8 @@ jobs:
           sudo mysql --defaults-file=/etc/mysql/debian.cnf -e "CREATE DATABASE session_test; CREATE USER 'ci_user'@'%' IDENTIFIED BY 'ci_only_password'; GRANT ALL PRIVILEGES ON session_test.* TO 'ci_user'@'%';"
           pg_isready -h 127.0.0.1 -p 5432
           mysqladmin ping -h 127.0.0.1
-      - name: Install disposable PostgreSQL test driver
-        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3
+      - name: Install disposable database test drivers
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3 mysql2@3.15.3
       - name: Test PostgreSQL session adapter
         run: node --test interop/postgres-sessions.test.mjs
         env:
@@ -187,8 +187,6 @@ jobs:
         run: node --test interop/postgres-accounts.test.mjs
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
-      - name: Install disposable MySQL test driver
-        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund mysql2@3.15.3
       - name: Test MySQL media quota concurrency
         run: node --test interop/mysql-media-quotas.test.mjs
         env:
