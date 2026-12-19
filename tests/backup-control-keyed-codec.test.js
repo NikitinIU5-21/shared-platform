@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {createBackupControlSnapshotCodec} from '../packages/backup-core/control-catalog-codec.js';
+import {createControlKeyProvider} from '../packages/backup-core/control-key-provider.js';
+import {createControlKeyEnvelope} from '../packages/backup-core/control-key-envelope.js';
+test('canonical snapshots recover through BCK2 after key rotation',()=>{
+ const input={schemaVersion:39,applicationId:'synthetic',environment:'test',snapshotId:'a'.repeat(64),generation:1,previousDigest:null,createdAt:1,catalog:[],deliveryJobs:[],passportJobs:[],schedule:null,retention:[],drills:[],holds:[],audit:[]};
+ let version=1,revoked=false;
+ const row=(s,v)=>({...s,keyId:'control',version:v,state:v===version?'active':revoked?'revoked':'decrypt-only',key:Buffer.alloc(32,v)});
+ const provider=createControlKeyProvider({active:s=>row(s,version),resolve:(s,id,v)=>row(s,v)});
+ const codec=createBackupControlSnapshotCodec({cipher:createControlKeyEnvelope({provider})});
+ const old=codec.seal(input);
+ assert.equal(old.bytes.subarray(0,4).toString(),'BCK2');
+ version=2;
+ const next=codec.seal({...input,snapshotId:'b'.repeat(64),generation:2,previousDigest:old.digest});
+ assert.equal(codec.open({...input,bytes:old.bytes,digest:old.digest}).generation,1);
+ assert.equal(codec.open({...input,snapshotId:'b'.repeat(64),generation:2,bytes:next.bytes,digest:next.digest}).generation,2);
+ const bad=Buffer.from(old.bytes);bad[bad.length-1]^=1;
+ assert.throws(()=>codec.open({...input,bytes:bad,digest:createHash('sha256').update(bad).digest('hex')}));
+ revoked=true;
+ assert.throws(()=>codec.open({...input,bytes:old.bytes,digest:old.digest}));
+ assert.equal(codec.open({...input,snapshotId:'b'.repeat(64),generation:2,bytes:next.bytes,digest:next.digest}).generation,2);
+});
