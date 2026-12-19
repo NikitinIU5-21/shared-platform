@@ -62,7 +62,7 @@ final class PdoMediaQuotaStore
   $after=$r['afterObjectId']??null;$limit=$r['limit'];
   $sql='SELECT object_id,size_bytes,state FROM shared_media_quota_entries WHERE application_id=? AND owner_id=?';$args=[$r['applicationId'],$r['ownerId']];
   if($after!==null){$sql.=' AND object_id>?';$args[]=$after;}
-  $sql.=' ORDER BY object_id LIMIT ?';$args[]=$limit+1;
+  $sql.=' ORDER BY object_id LIMIT '.($limit+1);
   $s=$this->pdo->prepare($sql);$s->execute($args);
   $rows=$s->fetchAll(\PDO::FETCH_ASSOC);$page=array_slice($rows,0,$limit);$entries=[];
   foreach($page as $row){
