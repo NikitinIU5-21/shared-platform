@@ -113,3 +113,5 @@ Quota audit hardening (#138): PHP forward audit CI 50486295440 passed. Node now 
 Quota audit interoperability (#138): strict absence handling CI 50486756836 passed. Added a shared synthetic vector covering all ten forward audit categories, comparing complete Node/PHP reports via PHP subprocess with timeout; wired into CI. New CI pending. Real storage adapter integration and authenticated inspection remain pending.
 
 Quota recovery integration (#138): cross-runtime forward audit CI 50486957912 passed. Added PostgreSQL quota/metadata adapters and temporary encrypted filesystem integration with actual MediaService upload, synthetic orphan reservation and fenced dry run. CI pending. Image processor is a fixture; MySQL/PHP integration and authenticated inspection remain pending.
+
+PHP recovery integration (#138): Node PostgreSQL/filesystem CI 50493991273 passed. Added PHP PDO MySQL/PostgreSQL and encrypted filesystem dry-run integration for legacy metadata without quota, checking estimated bytes and unchanged usage. CI pending. PHP upload quota lifecycle and authenticated audit remain pending; image processor is synthetic.
