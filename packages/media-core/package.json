@@ -22,7 +22,8 @@
     "./quotas": "./quotas.js",
     "./mysql-quota-store": "./mysql-quota-store.js",
     "./postgres-quota-store": "./postgres-quota-store.js",
-    "./quota-audit": "./quota-audit.js"
+    "./quota-audit": "./quota-audit.js",
+    "./maintenance-barrier": "./maintenance-barrier.js"
   },
   "engines": {
     "node": ">=22"
