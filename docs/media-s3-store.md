@@ -13,3 +13,7 @@ Application-local adapter; injected S3 transport and application-owned credentia
 - Transport must support conditional writes and bounded reads; unsupported providers fail qualification.
 - Synthetic unit tests and disposable S3-compatible integration tests only. No Dell, REG.RU or production.
 - Node and PHP adapters must share key derivation and envelope semantics. No production qualification until real provider compatibility and lifecycle review.
+
+### S3 adapter verification
+
+Node and PHP conditional object stores and injected SDK transports are implemented. Synthetic unit and cross-language wire tests passed CI 50472053907. The SDK command/stream tests use doubles; real SDK and disposable S3 endpoint qualification, IAM policy, versioning/erasure and deployment remain open. No production endpoints or credentials were used.
