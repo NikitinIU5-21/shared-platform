@@ -197,6 +197,12 @@ jobs:
         run: node --test interop/media-quota-verifier-wire.test.mjs
       - name: Compare Node and PHP quota audit reports
         run: node --test interop/media-quota-audit-wire.test.mjs
+      - name: Compare Node and PHP recovery reports
+        run: node --test interop/media-quota-recovery-wire.test.mjs
+        env:
+          TEST_PG_DSN: "pgsql:host=127.0.0.1;port=5432;dbname=session_test"
+          TEST_PG_USER: ci_user
+          TEST_PG_PASSWORD: ci_only_password
       - name: Test PHP reverse quota audit
         run: php php/media-core/tests/quota-reverse-audit.php
       - name: Test PHP PDO media quota parity (MySQL and PostgreSQL)
