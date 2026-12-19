@@ -35,6 +35,7 @@ test('real JPEG removes synthetic GPS metadata',async()=>{
 });
 test('real animated WebP is rejected',async()=>{
  const pixels=Buffer.alloc(24*32*3,120);
+ pixels.fill(220,24*16*3);
  const bytes=await sharp(pixels,{raw:{width:24,height:32,channels:3,pageHeight:16}}).webp({delay:[100,100],loop:0}).toBuffer();
  assert.equal((await sharp(bytes).metadata()).pages,2);
  await assert.rejects(process({...opts,bytes,sourceMimeType:'image/webp'}));
