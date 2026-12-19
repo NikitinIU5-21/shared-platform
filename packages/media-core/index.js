@@ -25,7 +25,7 @@ export function createMediaService({applicationId,objectStore,metadataStore,keyP
     !metadataStore||!['insert','find','markDeleting','delete'].every(k=>typeof metadataStore[k]==='function')||
     !keyProvider||typeof keyProvider.getActiveKey!=='function'||typeof keyProvider.getKey!=='function'||
     typeof processImage!=='function'||typeof authorize!=='function'||typeof now!=='function'||
-    (quotaService!==undefined&&(!quotaService||!['reserve','commit','release','usage'].every(k=>typeof quotaService[k]==='function')))||
+    (quotaService!==undefined&&(!quotaService||quotaService.applicationId!==applicationId||!['reserve','commit','release','usage'].every(k=>typeof quotaService[k]==='function')))||
     !Number.isInteger(maxInputBytes)||maxInputBytes<12||maxInputBytes>10*1024*1024||
     !Number.isInteger(maxOutputBytes)||maxOutputBytes<12||maxOutputBytes>10*1024*1024||
     !Number.isInteger(maxDimension)||maxDimension<1||maxDimension>20000||
