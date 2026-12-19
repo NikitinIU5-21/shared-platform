@@ -230,3 +230,5 @@ Node and PHP conditional object stores and injected SDK transports are implement
 ### Durable quota adapters update
 
 PostgreSQL and MySQL Node.js quota stores now use per-scope transaction locks so concurrent reservations are serialized. MySQL uses InnoDB, binary identifier collation and a dedicated schema migration. Both database concurrency tests run against disposable CI databases. The in-memory adapter remains test-only. PHP PDO parity, lifecycle integration with MediaService, quota reconciliation after uncertain writes, and production migration/backfill are still open.
+
+PHP PDO quota parity is now implemented for MySQL and PostgreSQL with the same reserve/commit/release/usage contract. The CI database job installs both Node drivers together, applies repeatable schema migrations, exercises Node concurrency against both engines, and checks PHP PDO semantics against both. Awaiting CI confirmation; PHP concurrency stress and lifecycle wiring remain outstanding.
