@@ -46,3 +46,6 @@ npm test
 ## Перед production
 
 Нужны: пакетная ротация записей в приложениях, backup/restore drills, подключение framework-specific middleware и durable rate-limit/audit stores в каждом приложении, экспорт/удаление данных и сроки хранения. Request-security primitives and storage contracts are available; see docs/request-security.md. Контракт key provider и ротация одного envelope реализованы в Security Core; это не заменяет secret manager или резервное восстановление. Приложения владеют бизнес-логикой, БД, ключами, провайдерскими credentials и UI.
+
+### Media image normalization (draft PR #137)
+Experimental injected Sharp adapter for Node and Imagick adapter for PHP; synthetic codec tests in CI. Initial Node codec CI passed; GPS stripping verified separately. Animated WebP fixture correction and PHP qualification remain pending. Production deployment requires isolated resource-limited workers and restrictive codec policy. See `docs/media-image-processor.md`.
