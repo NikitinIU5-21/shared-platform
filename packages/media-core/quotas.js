@@ -1,7 +1,7 @@
 const validId=v=>typeof v==='string'&&v.length>=1&&v.length<=256&&!/[\x00-\x20\x7f]/.test(v);
 function positive(v){return Number.isSafeInteger(v)&&v>0;}
 export function createMediaQuotaService({store,applicationId,maxObjects=1000,maxBytes=1024*1024*1024}={}){
- if(!store||!['reserve','commit','release','usage'].every(k=>typeof store[k]==='function')||!validId(applicationId)||!positive(maxObjects)||!positive(maxBytes))throw new TypeError('Invalid media quota configuration');
+ if(!store||!['reserve','commit','release','usage','listEntries'].every(k=>typeof store[k]==='function')||!validId(applicationId)||!positive(maxObjects)||!positive(maxBytes))throw new TypeError('Invalid media quota configuration');
  return Object.freeze({
   applicationId,
   async reserve({ownerId,objectId,estimatedBytes}={}){
@@ -22,6 +22,17 @@ export function createMediaQuotaService({store,applicationId,maxObjects=1000,max
    const r=await store.release({applicationId,ownerId,objectId});
    if(r!==true)throw new Error('Media quota release failed');
    return true;
+  },
+  async listEntries({ownerId,afterObjectId=null,limit=50}={}){
+   if(!validId(ownerId)||(afterObjectId!==null&&!validId(afterObjectId))||!Number.isInteger(limit)||limit<1||limit>200)throw new TypeError('Invalid media quota inventory page');
+   const r=await store.listEntries({applicationId,ownerId,afterObjectId,limit});
+   if(!r||!Array.isArray(r.entries)||r.entries.length>limit||typeof r.done!=='boolean'||(r.done?r.nextAfter!==null:(!validId(r.nextAfter)||r.entries.length!==limit||r.entries.at(-1)?.objectId!==r.nextAfter)))throw new Error('Invalid quota inventory result');
+   let previous=afterObjectId;
+   const entries=r.entries.map(row=>{
+    if(!row||!validId(row.objectId)||!positive(row.sizeBytes)||!['reserved','committed'].includes(row.state)||(previous!==null&&row.objectId<=previous))throw new Error('Invalid quota inventory row');
+    previous=row.objectId;return {...row};
+   });
+   return {entries,done:r.done,nextAfter:r.nextAfter};
   },
   async usage({ownerId}={}){
    if(!validId(ownerId))throw new TypeError('Invalid media quota owner');
