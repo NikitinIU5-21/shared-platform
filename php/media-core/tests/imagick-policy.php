@@ -18,4 +18,12 @@ foreach(['GIF','TIFF','BMP'] as $format){
     ensure($rejected);
 }
 $im->clear();
+foreach(['JPEG','PNG','WEBP'] as $format){
+    $allowed=new Imagick();$allowed->newImage(16,16,new ImagickPixel('red'));
+    $allowed->setImageFormat($format);
+    $bytes=$allowed->getImageBlob();
+    $decoded=new Imagick();$decoded->readImageBlob($bytes);
+    ensure($decoded->getImageWidth()===16 && $decoded->getImageHeight()===16);
+    $allowed->clear();$decoded->clear();
+}
 echo "Effective worker policy checks passed\n";
