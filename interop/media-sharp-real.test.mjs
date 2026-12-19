@@ -26,3 +26,16 @@ test('real codec rejects malformed or oversized input',async()=>{
   await assert.rejects(process({...opts,sourceMimeType:'image/jpeg',...request}));
  }
 });
+
+test('real JPEG removes synthetic GPS metadata',async()=>{
+ const bytes=await source().withExifMerge({GPS:{GPSLatitudeRef:'N',GPSLatitude:'1/1 2/1 3/1',GPSLongitudeRef:'E',GPSLongitude:'4/1 5/1 6/1'}}).jpeg().toBuffer();
+ assert.ok((await sharp(bytes).metadata()).exif);
+ const result=await process({...opts,bytes,sourceMimeType:'image/jpeg'});
+ assert.equal((await sharp(result.bytes).metadata()).exif,undefined);
+});
+test('real animated WebP is rejected',async()=>{
+ const pixels=Buffer.alloc(24*32*3,120);
+ const bytes=await sharp(pixels,{raw:{width:24,height:32,channels:3,pageHeight:16}}).webp({delay:[100,100],loop:0}).toBuffer();
+ assert.equal((await sharp(bytes).metadata()).pages,2);
+ await assert.rejects(process({...opts,bytes,sourceMimeType:'image/webp'}));
+});
