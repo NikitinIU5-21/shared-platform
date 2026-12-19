@@ -219,4 +219,6 @@ Production запрещён, пока для конкретного прилож
 **Последняя сверка:** 2026-12-18. Следующая сверка должна выполняться после изменения main и перед каждым новым этапом интеграции.
 
 ### Media image normalization (draft PR #137)
-Experimental injected Sharp adapter for Node and Imagick adapter for PHP; synthetic codec tests in CI. Initial Node codec CI passed; GPS stripping verified separately. Animated WebP fixture correction and PHP qualification remain pending. Production deployment requires isolated resource-limited workers and restrictive codec policy. See `docs/media-image-processor.md`.
+Experimental injected Sharp adapter for Node and Imagick adapter for PHP; synthetic codec tests in CI. Node and PHP synthetic codec and encrypted lifecycle tests passed (CI 50446167782 and 50446288492). Restrictive PHP worker policy and permitted/denied encoder checks passed. Production deployment requires isolated resource-limited workers and restrictive codec policy. See `docs/media-image-processor.md`.
+
+Verified synthetic evidence: CI 50445990598 (worker policy), 50446167782 (Node encrypted lifecycle), 50446288492 (PHP encrypted lifecycle). Tests use in-memory storage, not production. Dedicated worker deployment, OS isolation, dependency review and real storage qualification remain open.
