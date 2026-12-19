@@ -30,3 +30,6 @@ The isolated retention integration fixture exercises concurrent duplicate insert
 
 ## Phase 6 — audited recovery wrapper
 The optional createAuditedBackupRecovery wrapper records started before invoking restore, rejects duplicate attempt starts, records failed or staged, and never claims verified recovery. A failed final audit requires reconciliation of the attempt and any staged files before retrying with a new attempt ID. The wrapper does not automatically clean successfully staged files or integrate retention; those remain caller responsibilities. No atomic transaction spans filesystem and audit database.
+
+## Phase 7 — retention audit hook
+Optional recordAudit on createPostgresBackupRetention records a selected apply candidate before the preservation guard and records completed, blocked or failed. Supply a unique attemptId for each reconciled apply attempt. Preview, idle and busy without a selected candidate are not logged. Use a separate audit pool with available connections while the retention lock is held. A final audit failure does not roll back physical deletion or the durable retirement ledger. Reconcile before retry. Recovery and retention must use distinct attempt IDs. Integration tests remain pending.

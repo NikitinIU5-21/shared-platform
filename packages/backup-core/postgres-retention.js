@@ -14,13 +14,14 @@ WHERE c.application_id=$1 AND c.environment=$2 AND c.state='recorded'
   AND j.state='completed' AND r.finished_at IS NULL
 ORDER BY c.created_at DESC,c.backup_id DESC LIMIT 1001`;
 
-export function createPostgresBackupRetention({pool,manifestCodec,authorize,canExpire,restoreVerified,stores,retirementWitness,preservationGuard}={}) {
+export function createPostgresBackupRetention({pool,manifestCodec,authorize,canExpire,restoreVerified,stores,retirementWitness,preservationGuard,recordAudit}={}) {
   check(typeof pool?.connect==='function' && typeof manifestCodec?.open==='function');
   check([authorize,canExpire,restoreVerified].every(f=>typeof f==='function'));
   check(retirementWitness===undefined||typeof retirementWitness?.record==='function');
   check(typeof preservationGuard==='function','A transactional preservation guard is required for retention');
+  check(recordAudit===undefined||typeof recordAudit==='function');
   const adapters=new Map(Object.entries(stores??{}));
-  return async function tick({applicationId,environment,actor,keepLast,keepDays,apply=false}={}) {
+  return async function tick({applicationId,environment,actor,keepLast,keepDays,apply=false,attemptId,actorRef}={}) {
     check(id(applicationId,256) && id(environment,128) && valid(keepLast,999) && valid(keepDays,36500) && typeof apply==='boolean');
     const base={applicationId,environment,actor};
     const gate=async extra=>{
@@ -77,7 +78,15 @@ export function createPostgresBackupRetention({pool,manifestCodec,authorize,canE
         objectsPerTarget:manifest.chunkCount+1};
       await gate(info);
       if(!apply) return {...summary,status:'preview'};
-      return await preservationGuard(db,info,async()=>{
+      const auditScope={...base,backupId:info.backupId,attemptId,actorRef};
+      if(recordAudit){
+        check(typeof attemptId==='string'&&/^[a-f0-9]{64}$/.test(attemptId));
+        const start=await recordAudit({...auditScope,outcome:'started'});
+        if(start?.status!=='recorded')throw Error('Retention attempt already started; reconcile before retry');
+      }
+      let result;
+      try{
+      result=await preservationGuard(db,info,async()=>{
         for(const target of targets) {
           check(typeof adapters.get(target)?.removeVerified==='function');
           await gate({...info,target});
@@ -115,6 +124,12 @@ export function createPostgresBackupRetention({pool,manifestCodec,authorize,canE
         check(done.rowCount===1);
         return {...summary,status:'expired'};
       });
+      }catch(error){
+        if(recordAudit){try{await recordAudit({...auditScope,outcome:'failed'});}catch(auditError){throw new AggregateError([error,auditError],'Retention failed and audit unavailable');}}
+        throw error;
+      }
+      if(recordAudit){try{await recordAudit({...auditScope,outcome:result.status==='expired'?'completed':'blocked'});}catch(error){throw new Error('Retention outcome audit unavailable; reconcile attempt',{cause:error});}}
+      return result;
     } finally {
       // Destroy the session on unlock failure to avoid leaking a session-scoped lock.
       let discard=true;
