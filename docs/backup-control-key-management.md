@@ -1,6 +1,6 @@
 # Backup Control key management — draft contract
 
-Status: experimental Node/PHP implementation; interoperability CI pending; no deployment or real keys.
+Status: experimental Node/PHP implementation; interoperability CI passed; no deployment or real keys.
 
 ## Provider
 
@@ -43,6 +43,9 @@ array [applicationId, environment, snapshotId, generation, purpose].
 The existing snapshot codec computes the digest over the entire encrypted envelope.
 Malformed headers are rejected before key lookup. No legacy fallback.
 Node provider tests passed in CI 50443811012; PHP provider CI 50444046865 passed.
-PHP envelope and bidirectional interoperability tests are implemented but CI remains pending.
+PHP envelope and bidirectional interoperability tests passed CI 50444201838.
 Provider callbacks must transfer independently owned key material; PHP copy-on-write
 and runtime internals prevent guaranteed erasure of all copies.
+
+
+**Backup Control BCK2 (2026-12-19):** Experimental scoped Node/PHP key providers and authenticated versioned envelopes implemented. Rotation, revoked keys, tamper rejection and bidirectional interoperability passed all five CI jobs in [run 50444201838](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50444201838). Additional malformed-header tests are pending verification. Production key custody, durable provider lifecycle, integration with the full backup recovery workflow and live restore remain open. No Dell, REG.RU or production deployment.
