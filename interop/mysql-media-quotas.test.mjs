@@ -34,3 +34,23 @@ test('concurrent MySQL reservations cannot exceed durable quota',async()=>{
   await pool.end();
  }
 });
+
+import {createMysqlMediaMaintenanceBarrier} from '../packages/media-core/mysql-maintenance-barrier.js';
+test('MySQL maintenance serializes independent sessions and releases on failure',async()=>{
+ const url=new URL(process.env.TEST_MYSQL_DSN);
+ const pool=mysql.createPool({host:url.hostname,port:Number(url.port||3306),database:url.pathname.slice(1),user:process.env.TEST_MYSQL_USER,password:process.env.TEST_MYSQL_PASSWORD,connectionLimit:5});
+ const a=createMysqlMediaMaintenanceBarrier(pool),b=createMysqlMediaMaintenanceBarrier(pool),id='barrier-'+randomUUID();
+ try{
+  await a.withMutation(id,async lease=>{
+   assert.equal(await lease.assertHeld(),true);
+   await assert.rejects(b.withMutation(id,()=>assert.fail()),{code:'MEDIA_MAINTENANCE_BUSY'});
+   await assert.rejects(b.withMaintenance(id,()=>assert.fail()),{code:'MEDIA_MAINTENANCE_BUSY'});
+  });
+  await a.withMaintenance(id,async()=>{
+   await assert.rejects(b.withMutation(id,()=>assert.fail()),{code:'MEDIA_MAINTENANCE_BUSY'});
+   await b.withMutation(id+'-other',()=>true);
+  });
+  await assert.rejects(a.withMaintenance(id,()=>{throw Error('synthetic failure');}),/synthetic failure/);
+  assert.equal(await b.withMutation(id,()=>true),true);
+ }finally{await pool.end();}
+});
