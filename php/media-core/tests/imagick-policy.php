@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 function ensure(bool $ok):void{if(!$ok)throw new RuntimeException('Image worker policy not effective');}
+foreach(['MEMORY','MAP','DISK','THREAD'] as $name){
+    $limit=Imagick::getResourceLimit(constant('Imagick::RESOURCETYPE_'.$name));
+    echo $name.'='.$limit.PHP_EOL;
+}
 ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_MEMORY)<=256*1024*1024);
 ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_MAP)<=256*1024*1024);
 ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_DISK)===0);
