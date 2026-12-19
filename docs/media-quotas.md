@@ -69,3 +69,5 @@ Quota recovery integration (#138): cross-runtime forward audit CI 50486957912 pa
 PHP recovery integration (#138): Node PostgreSQL/filesystem CI 50493991273 passed. Added PHP PDO MySQL/PostgreSQL and encrypted filesystem dry-run integration for legacy metadata without quota, checking estimated bytes and unchanged usage. CI pending. PHP upload quota lifecycle and authenticated audit remain pending; image processor is synthetic.
 
 Authenticated quota inspection (#138): PHP real adapter CI 50494495797 passed. Added standalone Node verifier for scoped AES-GCM authentication and plaintext size, denying pending rotation and returning no plaintext or repair authority. Synthetic tamper/size/authorization tests added; CI pending. Not yet wired to planner; PHP parity and fenced integration remain pending.
+
+PHP authenticated quota inspection (#138): Node verifier CI 50494789320 passed. PHP verifier and synthetic tamper, size and authorization tests added; CI pending. PHP memory cleanup is best effort, not guaranteed erasure. Cross-runtime ciphertext vectors and planner wiring remain pending.
