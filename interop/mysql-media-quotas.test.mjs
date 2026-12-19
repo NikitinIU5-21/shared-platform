@@ -7,7 +7,7 @@ import {createMysqlMediaQuotaStore} from '../packages/media-core/mysql-quota-sto
 import {createMediaQuotaService} from '../packages/media-core/quotas.js';
 test('concurrent MySQL reservations cannot exceed durable quota',async()=>{
  if(!process.env.TEST_MYSQL_DSN)throw Error('TEST_MYSQL_DSN required');
- const pool=mysql.createPool({uri:process.env.TEST_MYSQL_DSN,user:process.env.TEST_MYSQL_USER,password:process.env.TEST_MYSQL_PASSWORD,connectionLimit:12,decimalNumbers:true});
+ const url=new URL(process.env.TEST_MYSQL_DSN);\n const pool=mysql.createPool({host:url.hostname,port:Number(url.port||3306),database:url.pathname.slice(1),user:process.env.TEST_MYSQL_USER,password:process.env.TEST_MYSQL_PASSWORD,connectionLimit:12,decimalNumbers:true});
  const applicationId='quota-'+randomUUID();
  try{
   const sql=await readFile(new URL('../database/mysql/040_media_quotas.sql',import.meta.url),'utf8');
