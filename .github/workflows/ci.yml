@@ -75,6 +75,8 @@ jobs:
           node --test interop/backup-recovery-passport.test.mjs
       - name: Verify BCK2 Node PHP interoperability
         run: node --test interop/backup-control-key-envelope.test.mjs
+      - name: Verify PHP keyed snapshot codec
+        run: php php/backup-core/tests/control-keyed-codec.php
       - name: Validate PHP control key envelope
         run: php -l php/backup-core/src/BackupControlKeyEnvelope.php && php php/backup-core/tests/control-key-envelope.php
       - name: Validate PHP control key provider
