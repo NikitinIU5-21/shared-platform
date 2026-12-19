@@ -23,6 +23,13 @@ export function createMediaQuotaService({store,applicationId,maxObjects=1000,max
    if(r!==true)throw new Error('Media quota release failed');
    return true;
   },
+  async findEntry({ownerId,objectId}={}){
+   if(!validId(ownerId)||!validId(objectId)||typeof store.findEntry!=='function')throw new TypeError('Invalid quota lookup');
+   const r=await store.findEntry({applicationId,ownerId,objectId});
+   if(r===null)return null;
+   if(!r||r.objectId!==objectId||!positive(r.sizeBytes)||!['reserved','committed'].includes(r.state))throw new Error('Invalid quota lookup result');
+   return {objectId,sizeBytes:r.sizeBytes,state:r.state};
+  },
   async listEntries({ownerId,afterObjectId=null,limit=50}={}){
    if(!validId(ownerId)||(afterObjectId!==null&&!validId(afterObjectId))||!Number.isInteger(limit)||limit<1||limit>200)throw new TypeError('Invalid media quota inventory page');
    const r=await store.listEntries({applicationId,ownerId,afterObjectId,limit});
@@ -59,6 +66,10 @@ export function createInMemoryMediaQuotaStore(){
    r.bytes=actualBytes;r.reserved=false;return true;
   },
   async release({applicationId,ownerId,objectId}){rows.delete(key(applicationId,ownerId,objectId));return true;},
+  async findEntry({applicationId,ownerId,objectId}){
+   const r=rows.get(key(applicationId,ownerId,objectId));
+   return r?{objectId,sizeBytes:r.bytes,state:r.reserved?'reserved':'committed'}:null;
+  },
   async listEntries({applicationId,ownerId,afterObjectId=null,limit=50}){
    const prefix=applicationId+'\0'+ownerId+'\0';
    const entries=[...rows.entries()].filter(([rk])=>rk.startsWith(prefix)).map(([rk,r])=>({objectId:rk.slice(prefix.length),sizeBytes:r.bytes,state:r.reserved?'reserved':'committed'})).filter(r=>afterObjectId===null||r.objectId>afterObjectId).sort((a,b)=>a.objectId<b.objectId?-1:a.objectId>b.objectId?1:0);
