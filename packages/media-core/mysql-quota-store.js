@@ -46,7 +46,10 @@ export function createMysqlMediaQuotaStore(pool){
   },
   async listEntries({applicationId,ownerId,afterObjectId=null,limit=50}={}){
    if(!validId(applicationId)||!validId(ownerId)||(afterObjectId!==null&&!validId(afterObjectId))||!Number.isInteger(limit)||limit<1||limit>200)throw new TypeError('Invalid quota inventory page');
-   const [rows]=await pool.execute('SELECT object_id,size_bytes,state FROM shared_media_quota_entries WHERE application_id=? AND owner_id=? AND (? IS NULL OR object_id>?) ORDER BY object_id LIMIT ?',[applicationId,ownerId,afterObjectId,afterObjectId,limit+1]);
+   let sql='SELECT object_id,size_bytes,state FROM shared_media_quota_entries WHERE application_id=? AND owner_id=?',args=[applicationId,ownerId];
+   if(afterObjectId!==null){sql+=' AND object_id>?';args.push(afterObjectId);}
+   sql+=' ORDER BY object_id LIMIT ?';args.push(limit+1);
+   const [rows]=await pool.execute(sql,args);
    const page=rows.slice(0,limit),entries=page.map(row=>{
     const sizeBytes=safe(row.size_bytes);
     if(!validId(row.object_id)||!positive(sizeBytes)||!['reserved','committed'].includes(row.state))throw new Error('Invalid quota inventory row');
