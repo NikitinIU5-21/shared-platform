@@ -101,3 +101,15 @@ $audit=new SharedPlatform\Media\MediaQuotaAudit('app',fn()=>['entries'=>$rows,'d
 $r=$audit->run(['ownerId'=>'owner']);
 mediaCheck(array_column($r['entries'],'category')===['reservation_commit_pending','orphan_quota_entry','missing_object']);
 mediaCheck($r['repairPerformed']===false&&$r['retirementAuthorized']===false);
+
+require __DIR__.'/../src/MediaQuotaObjectVerifier.php';
+$ctx=['applicationId'=>'app','ownerId'=>'owner','objectId'=>'object'];
+$key=str_repeat(chr(42),32);$plain='synthetic';
+$env=SharedPlatform\Security\Envelope::encrypt($plain,$key,'test',$ctx);
+$meta=$ctx+['keyId'=>'test','status'=>'active','sizeBytes'=>strlen($plain)];
+$v=new SharedPlatform\Media\MediaQuotaObjectVerifier('app',function()use(&$meta){return $meta;},function()use(&$env){return $env;},fn()=>$key,fn($s)=>$s['actor']==='admin');
+$req=['ownerId'=>'owner','objectId'=>'object','actor'=>'admin'];
+mediaCheck($v->verify($req)['authenticated']===true);
+mediaReject(fn()=>$v->verify(array_replace($req,['actor'=>'guest'])));
+$meta['sizeBytes']++;mediaReject(fn()=>$v->verify($req));$meta['sizeBytes']--;
+$env['tag']=base64_encode(str_repeat(chr(0),16));mediaReject(fn()=>$v->verify($req));
