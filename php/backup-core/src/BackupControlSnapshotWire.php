@@ -3,6 +3,12 @@ declare(strict_types=1);
 namespace SharedPlatform\Backup;
 final class BackupControlSnapshotWire
 {
+    public const MAX_PLAINTEXT_BYTES=8388608;
+    public static function encode(array $v):string{
+        $json=json_encode(self::normalize($v),JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+        if(strlen($json)>self::MAX_PLAINTEXT_BYTES)throw new \InvalidArgumentException('Snapshot plaintext too large');
+        return $json;
+    }
     public static function normalize(array $v):array{
         $fields=['formatVersion','schemaVersion','applicationId','environment','snapshotId','generation','previousDigest','createdAt','catalog','deliveryJobs','passportJobs','schedule','retention','drills','holds','audit'];
         if(array_diff(array_keys($v),$fields))throw new \InvalidArgumentException('Unknown snapshot field');
