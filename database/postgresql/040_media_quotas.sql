@@ -1,10 +1,10 @@
 BEGIN;
-CREATE TABLE shared_media_quota_scopes (
+CREATE TABLE IF NOT EXISTS shared_media_quota_scopes (
  application_id varchar(256) COLLATE "C" NOT NULL,
  owner_id varchar(256) COLLATE "C" NOT NULL,
  PRIMARY KEY(application_id,owner_id)
 );
-CREATE TABLE shared_media_quota_entries (
+CREATE TABLE IF NOT EXISTS shared_media_quota_entries (
  application_id varchar(256) COLLATE "C" NOT NULL,
  owner_id varchar(256) COLLATE "C" NOT NULL,
  object_id varchar(256) COLLATE "C" NOT NULL,
