@@ -19,3 +19,10 @@ PHP adapter: `SharedPlatform\\Media\\ImagickMediaProcessor::process`, supplied a
 PHP header and pixel checks do not replace process-level resource limits. Before deployment require a dedicated worker with restrictive ImageMagick policy (only JPEG/PNG/WebP coders, no delegates or external reads), bounded memory, disk, CPU and wall time, and independent metadata inspection. No production use approved.
 
 Verified synthetic evidence: CI 50445990598 (worker policy), 50446167782 (Node encrypted lifecycle), 50446288492 (PHP encrypted lifecycle). Tests use in-memory storage, not production. Dedicated worker deployment, OS isolation, dependency review and real storage qualification remain open.
+
+
+### Media quota lifecycle integration
+
+MediaService can now accept an optional quota service. It rejects quota services scoped to a different application, reserves the exact normalized image size before encrypted persistence, commits the charge after a confirmed object write, and releases only after confirmed object deletion. Definite storage failures release the reservation; uncertain write outcomes retain it for reconciliation. Deletion keeps the metadata tombstone until quota release and metadata cleanup complete, allowing safe retries.
+
+Added lifecycle regression coverage for quota enforcement, deletion release, definite write failure cleanup, cross-application isolation and uncertain write retention. In-memory commit semantics now match durable adapters (same-size retries are idempotent; conflicting retries fail). PostgreSQL and MySQL adapters are exported as package subpaths. CI verification is pending for this iteration; no deployment or production data is involved.
