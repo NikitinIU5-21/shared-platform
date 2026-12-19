@@ -79,6 +79,8 @@ jobs:
         run: php php/backup-core/tests/control-keyed-codec.php
       - name: Validate PHP control key envelope
         run: php -l php/backup-core/src/BackupControlKeyEnvelope.php && php php/backup-core/tests/control-key-envelope.php
+      - name: Validate PHP control key retirement
+        run: php -l php/backup-core/src/BackupControlKeyRetirement.php && php php/backup-core/tests/control-key-retirement.php
       - name: Validate PHP control key provider
         run: php -l php/backup-core/src/BackupControlKeyProvider.php && php php/backup-core/tests/control-key-provider.php
       - name: Validate PHP control AES-GCM
