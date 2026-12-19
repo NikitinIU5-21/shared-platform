@@ -44,3 +44,13 @@ test('quota audit rechecks authorization and never mutates on denial',async()=>{
  await assert.rejects(denied({ownerId:'owner'}),/denied/);
  assert.equal((await f.quotaService.usage({ownerId:'owner'})).objects,1);
 });
+
+test('uncertain storage response is never classified as absence',async()=>{
+ const f=fixture();await f.quotaService.reserve({ownerId:'owner',objectId:'a',estimatedBytes:10});
+ for(const value of [undefined,false,{},[]]){
+  const audit=createMediaQuotaAudit({quotaService:f.quotaService,metadataStore:{find:()=>null},objectStore:{get:()=>value},authorize:()=>true,canMaintain:()=>true});
+  await assert.rejects(audit({ownerId:'owner'}),/Uncertain storage response/);
+ }
+ const audit=createMediaQuotaAudit({quotaService:f.quotaService,metadataStore:{find:()=>({applicationId:'app',ownerId:'owner',objectId:'other',status:'active',sizeBytes:10})},objectStore:{get:()=>({version:1})},authorize:()=>true,canMaintain:()=>true});
+ assert.equal((await audit({ownerId:'owner'})).entries[0].category,'owner_mismatch');
+});
