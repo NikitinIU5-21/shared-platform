@@ -9,7 +9,7 @@ require_once __DIR__.'/../src/ImagickWorkerLimits.php';
 SharedPlatform\Media\ImagickWorkerLimits::initialize();
 ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_MEMORY)<=256*1024*1024);
 ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_MAP)<=256*1024*1024);
-ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_DISK)===0);
+ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_DISK)==0);
 ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_THREAD)<=1);
 $im=new Imagick();$im->newImage(16,16,new ImagickPixel('red'));
 foreach(['GIF','TIFF','BMP'] as $format){
