@@ -49,3 +49,6 @@ and runtime internals prevent guaranteed erasure of all copies.
 
 
 **Backup Control BCK2 (2026-12-19):** Experimental scoped Node/PHP key providers and authenticated versioned envelopes implemented. Rotation, revoked keys, tamper rejection and bidirectional interoperability passed all five CI jobs in [run 50444201838](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50444201838). Additional malformed-header tests are pending verification. Production key custody, durable provider lifecycle, integration with the full backup recovery workflow and live restore remain open. No Dell, REG.RU or production deployment.
+
+
+**Keyed snapshot integration and retirement assessment (2026-12-19):** Node/PHP BCK2 integration with the canonical snapshot codec passed CI [50444406637](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50444406637). Node/PHP advisory retirement assessment checks reported snapshot, replica, hold and recovery-passport dependencies; incomplete or malformed inventory blocks eligibility. It never authorizes destruction. Parity tests are implemented; CI 50444527982 is pending. Trusted inventory completeness, freshness, concurrency fencing and durable key lifecycle remain external prerequisites. PR #122 is draft and stacked on #121. No production deployment.
