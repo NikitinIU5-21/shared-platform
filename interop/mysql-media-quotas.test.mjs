@@ -26,6 +26,8 @@ test('concurrent MySQL reservations cannot exceed durable quota',async()=>{
   assert.equal((await q.usage({ownerId:'Owner'})).bytes,0);
   await q.release({ownerId:'owner',objectId:id});await q.release({ownerId:'owner',objectId:id});
   assert.equal((await q.usage({ownerId:'owner'})).bytes,40);
+  const page=await q.listEntries({ownerId:'owner',limit:1});
+  assert.equal(page.done,true);assert.equal(page.entries.length,1);assert.equal(page.entries[0].state,'reserved');assert.equal(page.entries[0].sizeBytes,40);
  }finally{
   await pool.query('DELETE FROM shared_media_quota_entries WHERE application_id=?',[applicationId]);
   await pool.query('DELETE FROM shared_media_quota_scopes WHERE application_id=?',[applicationId]);
