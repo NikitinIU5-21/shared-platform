@@ -20,7 +20,8 @@
     "./s3-store": "./s3-store.js",
     "./s3-sdk-transport": "./s3-sdk-transport.js",
     "./quotas": "./quotas.js",
-    "./mysql-quota-store": "./mysql-quota-store.js"
+    "./mysql-quota-store": "./mysql-quota-store.js",
+    "./postgres-quota-store": "./postgres-quota-store.js"
   },
   "engines": {
     "node": ">=22"
