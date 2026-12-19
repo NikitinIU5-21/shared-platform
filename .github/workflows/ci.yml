@@ -187,6 +187,14 @@ jobs:
         run: node --test interop/postgres-accounts.test.mjs
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
+      - name: Install disposable MySQL test driver
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund mysql2@3.15.3
+      - name: Test MySQL media quota concurrency
+        run: node --test interop/mysql-media-quotas.test.mjs
+        env:
+          TEST_MYSQL_DSN: "mysql://127.0.0.1:3306/session_test"
+          TEST_MYSQL_USER: ci_user
+          TEST_MYSQL_PASSWORD: ci_only_password
       - name: Test PostgreSQL media quota concurrency
         run: node --test interop/postgres-media-quotas.test.mjs
         env:
