@@ -81,6 +81,28 @@ test('PostgreSQL control exporter captures a complete encrypted snapshot under a
     assert.equal(opened.eligibility,'unknown');
     assert.equal(Object.hasOwn(sealed,'snapshot'),false);
 
+    // Fault injection is limited to clients created by this disposable test.
+    // Ending the export connection during a reader must reject the export.
+    let sealCalls=0;
+    const faultExporter=createPostgresBackupControlExporter({
+      pool,codec:{seal(snapshot){sealCalls++;return codec.seal(snapshot);}},
+      authorize:async()=>true,withMaintenanceBarrier:withBarrier,
+      schemaRegistry:{readVersion:async()=>39},
+      targetRegistry:{readSnapshot:async()=>({revision:'synthetic-v1',targets:['local','offsite']})},
+      holdsReader:async(db)=>{
+        await db.end();
+        return [];
+      },auditReader:readPostgresControlAudit
+    });
+    await assert.rejects(()=>faultExporter.export({...scope,...ids}));
+    assert.equal(sealCalls,0);
+    // A subsequent writer must not be blocked by a leaked maintenance fence.
+    const probe=await pool.connect();
+    try {
+      await probe.query("SET lock_timeout='500ms'");
+      await probe.query('UPDATE shared_backup_catalog SET updated_at=updated_at WHERE application_id=$1 AND environment=$2 AND backup_id=$3',[scope.applicationId,scope.environment,backupId]);
+    } finally { probe.release(true); }
+
     // SHARE locks must prevent a concurrent writer until the barrier callback exits.
     await withBarrier(scope,async fence=>{
       assert.equal(await fence.assertHeld(),true);
