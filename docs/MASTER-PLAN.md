@@ -232,3 +232,10 @@ Node and PHP conditional object stores and injected SDK transports are implement
 PostgreSQL and MySQL Node.js quota stores now use per-scope transaction locks so concurrent reservations are serialized. MySQL uses InnoDB, binary identifier collation and a dedicated schema migration. Both database concurrency tests run against disposable CI databases. The in-memory adapter remains test-only. PHP PDO parity, lifecycle integration with MediaService, quota reconciliation after uncertain writes, and production migration/backfill are still open.
 
 PHP PDO quota parity is now implemented for MySQL and PostgreSQL with the same reserve/commit/release/usage contract. The CI database job installs both Node drivers together, applies repeatable schema migrations, exercises Node concurrency against both engines, and checks PHP PDO semantics against both. Awaiting CI confirmation; PHP concurrency stress and lifecycle wiring remain outstanding.
+
+
+### Media quota lifecycle integration
+
+MediaService can now accept an optional quota service. It rejects quota services scoped to a different application, reserves the exact normalized image size before encrypted persistence, commits the charge after a confirmed object write, and releases only after confirmed object deletion. Definite storage failures release the reservation; uncertain write outcomes retain it for reconciliation. Deletion keeps the metadata tombstone until quota release and metadata cleanup complete, allowing safe retries.
+
+Added lifecycle regression coverage for quota enforcement, deletion release, definite write failure cleanup, cross-application isolation and uncertain write retention. In-memory commit semantics now match durable adapters (same-size retries are idempotent; conflicting retries fail). PostgreSQL and MySQL adapters are exported as package subpaths. CI verification is pending for this iteration; no deployment or production data is involved.
