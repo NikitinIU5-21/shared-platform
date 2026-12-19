@@ -55,6 +55,15 @@ final class PdoMediaQuotaStore
   if(!self::id($r['objectId']??null))throw new \InvalidArgumentException('Invalid quota object');
   return $this->transaction($r,function(array $scope)use($r):bool{$s=$this->pdo->prepare('DELETE FROM shared_media_quota_entries WHERE application_id=? AND owner_id=? AND object_id=?');$s->execute([...$scope,$r['objectId']]);return true;});
  }
+ public function findEntry(array $r):?array{
+  foreach(['applicationId','ownerId','objectId'] as $k)if(!self::id($r[$k]??null))throw new \InvalidArgumentException('Invalid quota lookup');
+  $s=$this->pdo->prepare('SELECT object_id,size_bytes,state FROM shared_media_quota_entries WHERE application_id=? AND owner_id=? AND object_id=?');
+  $s->execute([$r['applicationId'],$r['ownerId'],$r['objectId']]);$row=$s->fetch(\PDO::FETCH_ASSOC);
+  if($row===false)return null;
+  $size=filter_var($row['size_bytes'],FILTER_VALIDATE_INT);
+  if($row['object_id']!==$r['objectId']||!self::positive($size)||!in_array($row['state'],['reserved','committed'],true))throw new \RuntimeException('Invalid quota lookup row');
+  return ['objectId'=>$row['object_id'],'sizeBytes'=>$size,'state'=>$row['state']];
+ }
  public function listEntries(array $r):array{
   if(!self::id($r['applicationId']??null)||!self::id($r['ownerId']??null)||
    (($r['afterObjectId']??null)!==null&&!self::id($r['afterObjectId']))||
