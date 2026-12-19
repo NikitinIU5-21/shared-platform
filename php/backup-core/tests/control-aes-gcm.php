@@ -5,6 +5,7 @@ require_once __DIR__.'/../src/BackupControlSnapshotCodec.php';
 require_once __DIR__.'/../src/BackupControlAesGcm.php';
 use SharedPlatform\Backup\BackupControlSnapshotCodec as Codec;
 use SharedPlatform\Backup\BackupControlAesGcm as Cipher;
+use SharedPlatform\Backup\BackupControlSnapshotWire as Wire;
 $cipher=new Cipher(str_repeat('a',32));
 $codec=new Codec($cipher->encrypt(...),$cipher->decrypt(...));
 $s=$codec->seal($valid);
