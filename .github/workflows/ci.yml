@@ -65,6 +65,12 @@ jobs:
       - run: |
           php -v
           php -r 'exit(PHP_VERSION_ID >= 80200 && extension_loaded("openssl") ? 0 : 1);'
+      - name: Test PHP image codec
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y php-imagick
+          php -l php/media-core/src/ImagickMediaProcessor.php
+          php php/media-core/tests/imagick-processor.php
       - name: Validate root Composer distribution and PSR-4 autoload
         run: |
           composer validate --no-check-publish
