@@ -103,6 +103,29 @@ test('PostgreSQL control exporter captures a complete encrypted snapshot under a
       await probe.query('UPDATE shared_backup_catalog SET updated_at=updated_at WHERE application_id=$1 AND environment=$2 AND backup_id=$3',[scope.applicationId,scope.environment,backupId]);
     } finally { probe.release(true); }
 
+    // Independently remove the real transaction-level fence while keeping
+    // the export connection alive. Only the test-owned barrier is affected.
+    let barrierClient;
+    const trackedBarrier=createPostgresControlMaintenanceBarrier({pool:{
+      async connect(){barrierClient=await pool.connect();return barrierClient;}
+    }});
+    let lostFenceSeals=0;
+    const lostFenceExporter=createPostgresBackupControlExporter({
+      pool,codec:{seal(snapshot){lostFenceSeals++;return codec.seal(snapshot);}},
+      authorize:async()=>true,withMaintenanceBarrier:trackedBarrier,
+      schemaRegistry:{readVersion:async()=>39},
+      targetRegistry:{readSnapshot:async()=>({revision:'synthetic-v1',targets:['local','offsite']})},
+      holdsReader:async(db,request)=>{
+        const rows=await readPostgresPreservationHolds(db,request);
+        await barrierClient.query('ROLLBACK');
+        return rows;
+      },auditReader:readPostgresControlAudit
+    });
+    await assert.rejects(()=>lostFenceExporter.export({...scope,...ids}),/Maintenance barrier lost/);
+    assert.equal(lostFenceSeals,0);
+    // Verify that the pool and fence can be reused after the rejected export.
+    await withBarrier(scope,async fence=>assert.equal(await fence.assertHeld(),true));
+
     // SHARE locks must prevent a concurrent writer until the barrier callback exits.
     await withBarrier(scope,async fence=>{
       assert.equal(await fence.assertHeld(),true);
