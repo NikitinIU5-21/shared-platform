@@ -1,0 +1,15 @@
+<?php
+declare(strict_types=1);
+function ensure(bool $ok):void{if(!$ok)throw new RuntimeException('Image worker policy not effective');}
+ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_MEMORY)<=256*1024*1024);
+ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_MAP)<=256*1024*1024);
+ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_DISK)===0);
+ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_THREAD)<=1);
+$im=new Imagick();$im->newImage(16,16,new ImagickPixel('red'));
+foreach(['GIF','TIFF','BMP'] as $format){
+    $rejected=false;
+    try{$im->setImageFormat($format);$im->getImageBlob();}catch(ImagickException){$rejected=true;}
+    ensure($rejected);
+}
+$im->clear();
+echo "Effective worker policy checks passed\n";
