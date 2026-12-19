@@ -73,3 +73,19 @@ test('postgres Node and PHP share maintenance lock namespace',async()=>{
   }finally{if(child.exitCode===null){child.kill();await exited;}}
  }finally{await pool.end();}
 });
+
+test('postgres lost maintenance session cannot report success',async()=>{
+ const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL,max:4});
+ const id='loss-'+randomUUID();let connection;
+ const wrapped={connect:async()=>{connection=await pool.connect();return connection;}};
+ const barrier=createPostgresMediaMaintenanceBarrier(wrapped);
+ try{
+  await assert.rejects(barrier.withMaintenance(id,async lease=>{
+   assert.equal(await lease.assertHeld(),true);
+   await connection.end();
+   return 'must not succeed';
+  }));
+  const fresh=createPostgresMediaMaintenanceBarrier(pool);
+  assert.equal(await fresh.withMutation(id,()=>true),true);
+ }finally{await pool.end();}
+});
