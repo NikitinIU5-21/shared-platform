@@ -1,6 +1,6 @@
 # Backup Control key management — draft contract
 
-Status: design only; no deployment or real keys.
+Status: experimental Node/PHP implementation; interoperability CI pending; no deployment or real keys.
 
 ## Provider
 
@@ -33,3 +33,16 @@ Legacy decoding is an explicitly selected migration path.
 Synthetic tests: rotation, old snapshot recovery, wrong scope/version, unknown and
 revoked key, tampered header/tag/body, malformed bounds, Node/PHP parity.
 Production KMS, key custody, deletion approval and live restore are not included.
+
+## BCK2 binary layout
+Four ASCII magic bytes BCK2, one unsigned key-ID length byte (1–64),
+eight-byte unsigned big-endian key version (1–9007199254740991),
+ASCII key ID, 12-byte random IV, 16-byte GCM tag, ciphertext (1–8388608 bytes).
+AAD is the exact header through key ID followed by UTF-8 JSON of the positional
+array [applicationId, environment, snapshotId, generation, purpose].
+The existing snapshot codec computes the digest over the entire encrypted envelope.
+Malformed headers are rejected before key lookup. No legacy fallback.
+Node provider tests passed in CI 50443811012; PHP provider CI 50444046865 passed.
+PHP envelope and bidirectional interoperability tests are implemented but CI remains pending.
+Provider callbacks must transfer independently owned key material; PHP copy-on-write
+and runtime internals prevent guaranteed erasure of all copies.
