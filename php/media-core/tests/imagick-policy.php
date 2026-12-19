@@ -5,6 +5,8 @@ foreach(['MEMORY','MAP','DISK','THREAD'] as $name){
     $limit=Imagick::getResourceLimit(constant('Imagick::RESOURCETYPE_'.$name));
     echo $name.'='.$limit.PHP_EOL;
 }
+require_once __DIR__.'/../src/ImagickWorkerLimits.php';
+SharedPlatform\Media\ImagickWorkerLimits::initialize();
 ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_MEMORY)<=256*1024*1024);
 ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_MAP)<=256*1024*1024);
 ensure(Imagick::getResourceLimit(Imagick::RESOURCETYPE_DISK)===0);
