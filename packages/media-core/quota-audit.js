@@ -60,7 +60,7 @@ export function createMediaQuotaReverseAudit({quotaService,metadataStore,authori
    const m=await metadataStore.find(applicationId,objectId);
    if(!m||m.applicationId!==applicationId||m.ownerId!==ownerId||m.objectId!==objectId||!positive(m.sizeBytes)||!['active','deleting'].includes(m.status))throw new Error('Metadata inventory changed or invalid');
    const q=await quotaService.findEntry({ownerId,objectId});
-   entries.push({objectId,category:q?'quota_present':m.status==='deleting'?'deleting_without_quota':'metadata_without_quota'});
+   entries.push({objectId,metadataSizeBytes:m.sizeBytes,category:q?'quota_present':m.status==='deleting'?'deleting_without_quota':'metadata_without_quota'});
   }
   await gate();
   const done=ids.length<=limit;
