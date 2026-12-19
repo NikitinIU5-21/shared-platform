@@ -65,6 +65,8 @@ jobs:
       - run: |
           php -v
           php -r 'exit(PHP_VERSION_ID >= 80200 && extension_loaded("openssl") ? 0 : 1);'
+      - name: Verify Node PHP S3 wire compatibility
+        run: node --test interop/media-s3-wire.test.mjs
       - name: Verify PHP S3 SDK transport
         run: php -l php/media-core/src/S3SdkTransport.php && php php/media-core/tests/s3-sdk-transport.php
       - name: Verify PHP S3 media store
