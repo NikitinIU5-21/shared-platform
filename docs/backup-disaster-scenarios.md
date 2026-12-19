@@ -27,3 +27,6 @@ Use createPostgresBackupDisasterAudit with migration 040 and an authorized pool.
 
 ## Phase 5 — PostgreSQL audit integration
 The isolated retention integration fixture exercises concurrent duplicate inserts, actor conflict, distinct outcomes and attempts, and reads persisted rows. Automatic orchestration remains pending. Audit rows are append-only and retained in the disposable CI database.
+
+## Phase 6 — audited recovery wrapper
+The optional createAuditedBackupRecovery wrapper records started before invoking restore, rejects duplicate attempt starts, records failed or staged, and never claims verified recovery. A failed final audit requires reconciliation of the attempt and any staged files before retrying with a new attempt ID. The wrapper does not automatically clean successfully staged files or integrate retention; those remain caller responsibilities. No atomic transaction spans filesystem and audit database.
