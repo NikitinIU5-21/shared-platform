@@ -18,3 +18,6 @@ Next phases: real isolated CI database concurrency, replica loss, manifest corru
 
 ## Phase 2 — restore faults
 The existing real restore composition fixture now also corrupts the stored manifest, withdraws the data key, and retries after restoring dependencies. It asserts empty staging after failures and exact recovered bytes on retry. Primary replica outage and guard interruption are already exercised by this fixture. This is not a process-kill or live database recovery test.
+
+## Phase 3 — PostgreSQL concurrency
+Tests exercise recovery versus retention exclusion, duplicate recovery denial, interruption retry and retired backup denial. Durable disaster audit remains pending.
