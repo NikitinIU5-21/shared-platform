@@ -250,3 +250,5 @@ CI run 50476165157 passed all five jobs, including Node 22/24, MySQL and Postgre
 
 ### Reverse quota audit (issue #138)
 Node reverse audit scans owner-scoped metadata pages and uses exact scoped quota lookups to report missing ledger entries, including deleting records. PostgreSQL metadata paging and Node PostgreSQL/MySQL/in-memory quota lookups are implemented. Synthetic unit coverage added; CI verification pending. Diagnostic only: no object existence verification, consistent snapshot, repair, PHP parity or production backfill in this iteration.
+
+PHP reverse quota audit (#138): owner-scoped PDO metadata paging, exact PDO quota lookup and read-only reverse audit with authorization checkpoints implemented. Synthetic PHP audit and database lookup tests wired into CI. PHP CI confirmation pending; maintenance fencing and repair remain unimplemented.
