@@ -17,6 +17,7 @@ import {createKeyProvider} from '../packages/security-core/key-provider.js';
 
 import {createBackupRetirementWitness,createIndependentBackupRecoveryGuard} from '../packages/backup-core/retirement-witness.js';
 import {createPostgresRetirementReplication} from '../packages/backup-core/postgres-retirement-replication.js';
+import {createPostgresBackupRecoveryGuard} from '../packages/backup-core/postgres-recovery-guard.js';
 import {createPostgresBackupRetention} from '../packages/backup-core/postgres-retention.js';
 import {withPostgresPreservationGuard,createPostgresPreservationHoldStore} from '../packages/backup-core/postgres-control-adapters.js';
 import {createPostgresBackupRecoveryEvidence} from '../packages/backup-core/postgres-recovery-evidence.js';
@@ -100,6 +101,14 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     // separately in backup-database-dumps.test.mjs.
     const report=await evidence.begin(latest);
     await evidence.finish({...latest,...report,results:requiredChecks.map(checkId=>({checkId,passed:true}))});
+    const recoveryGuard=createPostgresBackupRecoveryGuard({pool,authorize});
+    await recoveryGuard(latest,async assertActive=>{
+      await assertActive();
+      assert.equal((await tick({...policy,apply:true})).status,'busy');
+      await assert.rejects(recoveryGuard(latest,async()=>assert.fail('duplicate recovery entered')),/busy/);
+    });
+    await assert.rejects(recoveryGuard(latest,async()=>{throw Error('synthetic interruption');}),/synthetic interruption/);
+    assert.equal(await recoveryGuard(latest,async()=>true),true);
     const preview=await tick(policy);
     assert.equal(preview.status,'preview');
     assert.equal(preview.backupId,oldest.backupId);
@@ -124,6 +133,7 @@ test('retention previews, protects, fences concurrent ticks and resumes partial 
     const expired=await tick({...policy,apply:true});
     assert.equal(expired.status,'expired');
     assert.equal(expired.resume,true);
+    await assert.rejects(recoveryGuard(oldest,async()=>assert.fail('retired recovery entered')),/retiring or retired/);
     assert.equal((await readdir(rootDir)).length,6);
     assert.equal((await tick({...policy,apply:true})).status,'idle');
     assert.equal((await pool.query('SELECT 1 FROM shared_backup_retry_spool WHERE application_id=$1 AND backup_id=$2',[base.applicationId,oldest.backupId])).rowCount,0);
