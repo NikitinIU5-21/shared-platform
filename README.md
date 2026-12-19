@@ -121,3 +121,5 @@ Authenticated quota inspection (#138): PHP real adapter CI 50494495797 passed. A
 PHP authenticated quota inspection (#138): Node verifier CI 50494789320 passed. PHP verifier and synthetic tamper, size and authorization tests added; CI pending. PHP memory cleanup is best effort, not guaranteed erasure. Cross-runtime ciphertext vectors and planner wiring remain pending.
 
 PHP verifier integration (#138): retained existing closure-based verifier; added real PDO/filesystem tests on both SQL engines for valid ciphertext, denied actor, deterministic tag corruption and restored ciphertext. CI pending. No planner wiring or repair authority; PHP buffer clearing remains best effort.
+
+Quota verifier interoperability (#138): added bidirectional Node/PHP AES-GCM ciphertext verification with matching scoped reports and deterministic tag corruption rejection, wired into CI. CI pending; planner integration remains pending. Synthetic keys only.
