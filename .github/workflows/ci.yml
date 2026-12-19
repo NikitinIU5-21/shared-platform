@@ -73,6 +73,8 @@ jobs:
         run: |
           php -l php/backup-core/src/BackupRecoveryPassport.php
           node --test interop/backup-recovery-passport.test.mjs
+      - name: Validate PHP control passport jobs
+        run: php -l php/backup-core/src/BackupControlPassportJobs.php && php php/backup-core/tests/control-passport-jobs.php
       - name: Validate PHP control delivery jobs
         run: php -l php/backup-core/src/BackupControlDeliveryJobs.php && php php/backup-core/tests/control-delivery-jobs.php
       - name: Validate PHP control catalog
