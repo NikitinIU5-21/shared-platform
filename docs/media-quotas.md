@@ -17,6 +17,6 @@ Deletion flow is: authorize, mark metadata deleting (honouring preservation hold
 
 - Node PostgreSQL and MySQL stores use per-scope transaction locks; concurrent reservations are tested against disposable CI databases.
 - PHP PDO adapter implements the same reserve/commit/release/usage contract for MySQL and PostgreSQL.
-- Node MediaService lifecycle tests cover quota enforcement, deletion release, definite write failure cleanup, cross-application isolation and uncertain write retention.
+- Node MediaService lifecycle tests cover quota enforcement, deletion release, definite write failure cleanup, cross-application isolation and uncertain write retention. All five jobs in CI run 50475577420 passed (Node 22, Node 24, PHP interop, database integration and remote-backup).
 - In-memory adapter tests assert commit idempotency and reject conflicting retries.
 - No production migration, existing-object backfill, automatic reconciliation worker, PHP MediaService lifecycle integration or PHP concurrency stress is approved yet.
