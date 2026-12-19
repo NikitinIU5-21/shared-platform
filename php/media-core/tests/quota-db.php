@@ -92,3 +92,12 @@ foreach(['MYSQL','PG'] as $engine){
  mediaCheck($r['repairAuthorized']===false&&$r['candidates'][2]['disposition']==='protected');
  mediaReject(fn()=>$planner->run(['ownerId'=>'owner','actor'=>'guest']));
 }
+
+require __DIR__.'/../src/MediaQuotaAudit.php';
+$rows=[['objectId'=>'a','state'=>'reserved','sizeBytes'=>40],['objectId'=>'b','state'=>'committed','sizeBytes'=>20],['objectId'=>'c','state'=>'committed','sizeBytes'=>10]];
+$audit=new SharedPlatform\Media\MediaQuotaAudit('app',fn()=>['entries'=>$rows,'done'=>true,'nextAfter'=>null],
+ fn($app,$id)=>$id==='b'?null:['applicationId'=>$app,'ownerId'=>'owner','objectId'=>$id,'sizeBytes'=>$id==='a'?40:10,'status'=>'active'],
+ fn($app,$id)=>$id==='a'?['version'=>1]:null,fn()=>true,fn()=>true);
+$r=$audit->run(['ownerId'=>'owner']);
+mediaCheck(array_column($r['entries'],'category')===['reservation_commit_pending','orphan_quota_entry','missing_object']);
+mediaCheck($r['repairPerformed']===false&&$r['retirementAuthorized']===false);
