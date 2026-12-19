@@ -73,6 +73,8 @@ jobs:
         run: |
           php -l php/backup-core/src/BackupRecoveryPassport.php
           node --test interop/backup-recovery-passport.test.mjs
+      - name: Validate PHP control drills
+        run: php -l php/backup-core/src/BackupControlDrills.php && php php/backup-core/tests/control-drills.php
       - name: Validate PHP control retention
         run: php -l php/backup-core/src/BackupControlRetention.php && php php/backup-core/tests/control-retention.php
       - name: Validate PHP control schedule
