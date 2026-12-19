@@ -60,3 +60,6 @@ npm test
 ### PHP control snapshot interoperability (2026-12-19)
 
 Experimental PHP v1 wire validators, canonical encode/decode, seal/open and SHA-256 scope checks are implemented. Synthetic adapter CI passed in run 50443027841. The experimental OpenSSL AES-256-GCM adapter matches the disposable Node fixture (12-byte random IV, 16-byte tag, ciphertext; canonical scope AAD). Dedicated key provisioning remains caller-owned. Bidirectional encrypted interoperability tests now exercise all seven collections and schedule; all five CI jobs passed in run 50443459813. No production qualification, live restore, host deployment or retention/audit enforcement is implied.
+
+
+**Backup Control BCK2 (2026-12-19):** Experimental scoped Node/PHP key providers and authenticated versioned envelopes implemented. Rotation, revoked keys, tamper rejection and bidirectional interoperability passed all five CI jobs in [run 50444201838](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50444201838). Additional malformed-header tests are pending verification. Production key custody, durable provider lifecycle, integration with the full backup recovery workflow and live restore remain open. No Dell, REG.RU or production deployment.
