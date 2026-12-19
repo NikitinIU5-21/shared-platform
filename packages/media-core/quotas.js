@@ -42,6 +42,7 @@ export function createInMemoryMediaQuotaStore(){
   },
   async commit({applicationId,ownerId,objectId,actualBytes,maxBytes}){
    const k=key(applicationId,ownerId,objectId),r=rows.get(k);if(!r)return false;
+   if(!r.reserved)return r.bytes===actualBytes;
    let bytes=0;for(const [rk,v] of rows)if(rk.startsWith(applicationId+'\0'+ownerId+'\0')&&rk!==k)bytes+=v.bytes;
    if(bytes+actualBytes>maxBytes)return false;
    r.bytes=actualBytes;r.reserved=false;return true;
