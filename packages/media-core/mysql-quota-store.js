@@ -44,6 +44,14 @@ export function createMysqlMediaQuotaStore(pool){
    if(!validId(r.objectId))throw new TypeError('Invalid quota object');
    return locked(r,async(db,s)=>{await db.execute('DELETE FROM shared_media_quota_entries WHERE application_id=? AND owner_id=? AND object_id=?',[...s,r.objectId]);return true;});
   },
+  async findEntry({applicationId,ownerId,objectId}={}){
+   if(!validId(applicationId)||!validId(ownerId)||!validId(objectId))throw new TypeError('Invalid quota lookup');
+   const [rows]=await pool.execute('SELECT object_id,size_bytes,state FROM shared_media_quota_entries WHERE application_id=? AND owner_id=? AND object_id=?',[applicationId,ownerId,objectId]);
+   if(!rows.length)return null;
+   const row=rows[0],sizeBytes=Number(row.size_bytes);
+   if(row.object_id!==objectId||!positive(sizeBytes)||!['reserved','committed'].includes(row.state))throw new Error('Invalid quota lookup row');
+   return {objectId,sizeBytes,state:row.state};
+  },
   async listEntries({applicationId,ownerId,afterObjectId=null,limit=50}={}){
    if(!validId(applicationId)||!validId(ownerId)||(afterObjectId!==null&&!validId(afterObjectId))||!Number.isInteger(limit)||limit<1||limit>200)throw new TypeError('Invalid quota inventory page');
    let sql='SELECT object_id,size_bytes,state FROM shared_media_quota_entries WHERE application_id=? AND owner_id=?',args=[applicationId,ownerId];
