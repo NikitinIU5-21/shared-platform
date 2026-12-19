@@ -59,3 +59,5 @@ Quota recovery estimates (#138): initial Node dry-run CI 50484636068 passed. Add
 PHP recovery planner (#138): Node estimates CI 50485173687 passed. Added PHP advisory planner with injected audit readers, PDO maintenance barrier, authorization, hold checks and conservative byte estimates; synthetic tests for both databases added. CI pending. PHP forward audit adapter and full cross-runtime parity remain pending; no repair execution.
 
 PHP forward quota audit (#138): PHP planner CI 50485805082 passed. Added injected quota/metadata/object readers, scoped authorization, strict null absence, cursor checks and diagnostic classifications; synthetic tests added, CI pending. Object presence is not cryptographic authenticity. Node strict response parity and real adapter integration remain pending.
+
+Quota audit hardening (#138): PHP forward audit CI 50486295440 passed. Node now rejects ambiguous storage responses instead of treating them as absence, checks metadata object identity and exact UUID length. Regression tests added; CI pending. Full cross-runtime vector and authenticated object inspection remain pending.
