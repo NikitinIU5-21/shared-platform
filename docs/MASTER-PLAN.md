@@ -217,3 +217,5 @@ Production запрещён, пока для конкретного прилож
 
 ---
 **Последняя сверка:** 2026-12-19. Следующая сверка должна выполняться после изменения main и перед каждым новым этапом интеграции.
+
+**Backup Control SQL Exporter — fault-injection verification (2026-12-19):** GitHub Actions run [50441141390](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50441141390) passed on `d067d7187bc357d15f6baad679d629396e63d5c4`. Synthetic unit tests cover SQL read failure, failed COMMIT and failed ROLLBACK, including client release/discard and rejection of failed exports. These tests use mocked SQL connections; real connection-loss behavior and Node/PHP parity remain unqualified. PR #122 remains draft; no production deployment.
