@@ -42,6 +42,16 @@ export function createPostgresMediaQuotaStore(pool){
    if(!validId(r.objectId))throw new TypeError('Invalid quota object');
    return locked(r,async(db,s)=>{await db.query('DELETE FROM shared_media_quota_entries WHERE application_id=$1 AND owner_id=$2 AND object_id=$3',[...s,r.objectId]);return true;});
   },
+  async listEntries({applicationId,ownerId,afterObjectId=null,limit=50}={}){
+   if(!validId(applicationId)||!validId(ownerId)||(afterObjectId!==null&&!validId(afterObjectId))||!Number.isInteger(limit)||limit<1||limit>200)throw new TypeError('Invalid quota inventory page');
+   const {rows}=await pool.query('SELECT object_id,size_bytes,state FROM shared_media_quota_entries WHERE application_id=$1 AND owner_id=$2 AND ($3::varchar IS NULL OR object_id>$3) ORDER BY object_id LIMIT $4',[applicationId,ownerId,afterObjectId,limit+1]);
+   const page=rows.slice(0,limit),entries=page.map(row=>{
+    const sizeBytes=Number(row.size_bytes);
+    if(!validId(row.object_id)||!positive(sizeBytes)||!['reserved','committed'].includes(row.state))throw new Error('Invalid quota inventory row');
+    return {objectId:row.object_id,sizeBytes,state:row.state};
+   });
+   return {entries,done:rows.length<=limit,nextAfter:rows.length>limit?page.at(-1).object_id:null};
+  },
   async usage(r){return locked(r,usage);}
  });
 }
