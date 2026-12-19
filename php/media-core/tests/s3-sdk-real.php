@@ -1,0 +1,30 @@
+<?php
+declare(strict_types=1);
+require $argv[1];
+require __DIR__.'/../src/S3SdkTransport.php';
+use Aws\S3\S3Client;
+use Aws\MockHandler;
+use Aws\Result;
+use Aws\S3\Exception\S3Exception;
+use GuzzleHttp\Psr7\Utils;
+use GuzzleHttp\Psr7\Response;
+function check(bool $ok):void{if(!$ok)throw new RuntimeException('SDK assertion failed');}
+$mock=new MockHandler();
+$client=new S3Client(['version'=>'latest','region'=>'us-east-1','credentials'=>['key'=>'synthetic','secret'=>'synthetic'],'handler'=>$mock,'retries'=>0]);
+$t=new SharedPlatform\Media\S3SdkTransport($client,'private-test');
+$mock->append(new Result([]));
+check($t->put(['key'=>'fixture','body'=>'abc','ifNoneMatch'=>'*']));
+check($mock->getLastRequest()->getHeaderLine('If-None-Match')==='*');
+check($mock->getLastRequest()->getHeaderLine('x-amz-acl')==='');
+$mock->append(new Result([]));
+check($t->put(['key'=>'fixture','body'=>'def','ifMatch'=>'"etag"']));
+check($mock->getLastRequest()->getHeaderLine('If-Match')==='"etag"');
+$mock->append(new Result(['Body'=>Utils::streamFor('abc'),'ETag'=>'"etag"','ContentLength'=>3]));
+check($t->get(['key'=>'fixture','maxBytes'=>3])===['body'=>'abc','etag'=>'"etag"']);
+$mock->append(new S3Exception('missing',$client->getCommand('GetObject',['Bucket'=>'private-test','Key'=>'fixture']),['code'=>'NoSuchKey','response'=>new Response(404)]));
+check($t->get(['key'=>'fixture','maxBytes'=>3])===null);
+$mock->append(new S3Exception('collision',$client->getCommand('PutObject',['Bucket'=>'private-test','Key'=>'fixture']),['code'=>'PreconditionFailed','response'=>new Response(412)]));
+check(!$t->put(['key'=>'fixture','body'=>'abc','ifNoneMatch'=>'*']));
+$mock->append(new Result([]));
+check($t->delete(['key'=>'fixture']));
+echo "Actual PHP AWS SDK contract passed\n";
