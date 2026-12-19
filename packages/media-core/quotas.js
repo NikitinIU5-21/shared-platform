@@ -3,6 +3,7 @@ function positive(v){return Number.isSafeInteger(v)&&v>0;}
 export function createMediaQuotaService({store,applicationId,maxObjects=1000,maxBytes=1024*1024*1024}={}){
  if(!store||!['reserve','commit','release','usage'].every(k=>typeof store[k]==='function')||!validId(applicationId)||!positive(maxObjects)||!positive(maxBytes))throw new TypeError('Invalid media quota configuration');
  return Object.freeze({
+  applicationId,
   async reserve({ownerId,objectId,estimatedBytes}={}){
    if(!validId(ownerId)||!validId(objectId)||!positive(estimatedBytes)||estimatedBytes>maxBytes)throw new TypeError('Invalid media quota reservation');
    const r=await store.reserve({applicationId,ownerId,objectId,estimatedBytes,maxObjects,maxBytes});
