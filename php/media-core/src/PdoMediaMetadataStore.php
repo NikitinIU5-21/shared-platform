@@ -79,6 +79,14 @@ final class PdoMediaMetadataStore implements MediaMetadataStore
             throw $e;
         }
     }
+    public function listOwnerIdsPage(array $scope):array
+    {
+        $app=$scope['applicationId']??null;$owner=$scope['ownerId']??null;$after=$scope['after']??null;$limit=$scope['limit']??null;
+        if(!self::validId($app)||!self::validId($owner)||($after!==null&&!self::validObjectId($after))||!is_int($limit)||$limit<1||$limit>201)throw new \InvalidArgumentException('Invalid owner inventory page');
+        $sql='SELECT object_id FROM shared_media_objects WHERE application_id=? AND owner_id=?';$args=[$app,$owner];
+        if($after!==null){$sql.=' AND object_id>?';$args[]=$after;}
+        return $this->run($sql.' ORDER BY object_id LIMIT '.$limit,$args)->fetchAll(\PDO::FETCH_COLUMN);
+    }
     public function listIdsPage(array $scope):array
     {
         $app=$scope['applicationId']??null;$after=$scope['after']??null;$limit=$scope['limit']??null;
