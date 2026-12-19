@@ -17,7 +17,8 @@
     "./postgres-inventory-checkpoint": "./postgres-inventory-checkpoint.js",
     "./postgres-rotation-store": "./postgres-rotation-store.js",
     "./sharp-processor": "./sharp-processor.js",
-    "./s3-store": "./s3-store.js"
+    "./s3-store": "./s3-store.js",
+    "./s3-sdk-transport": "./s3-sdk-transport.js"
   },
   "engines": {
     "node": ">=22"
