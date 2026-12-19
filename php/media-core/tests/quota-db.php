@@ -9,6 +9,8 @@ function verifyQuota(PDO $pdo,string $app):void{
  if(!$store->commit(['applicationId'=>$app,'ownerId'=>$owner,'objectId'=>$id,'actualBytes'=>35,'maxBytes'=>100]))throw new RuntimeException('Commit failed');
  if(!$store->commit(['applicationId'=>$app,'ownerId'=>$owner,'objectId'=>$id,'actualBytes'=>35,'maxBytes'=>100]))throw new RuntimeException('Idempotent commit failed');
  if($store->commit(['applicationId'=>$app,'ownerId'=>$owner,'objectId'=>$id,'actualBytes'=>36,'maxBytes'=>100]))throw new RuntimeException('Conflicting commit accepted');
+ if($store->findEntry(['applicationId'=>$app,'ownerId'=>$owner,'objectId'=>$id])!==['objectId'=>$id,'sizeBytes'=>35,'state'=>'committed'])throw new RuntimeException('Exact quota lookup failed');
+ if($store->findEntry(['applicationId'=>$app,'ownerId'=>'Owner','objectId'=>$id])!==null)throw new RuntimeException('Quota lookup isolation failed');
  $u=$store->usage(['applicationId'=>$app,'ownerId'=>$owner]);if($u!==['objects'=>1,'bytes'=>35])throw new RuntimeException('Usage mismatch');
  $page=$store->listEntries(['applicationId'=>$app,'ownerId'=>$owner,'limit'=>1]);if($page['done']!==true||count($page['entries'])!==1||$page['entries'][0]!==['objectId'=>$id,'sizeBytes'=>35,'state'=>'committed'])throw new RuntimeException('Quota inventory mismatch');
  if($store->usage(['applicationId'=>$app,'ownerId'=>'Owner'])!==['objects'=>0,'bytes'=>0])throw new RuntimeException('Owner isolation failed');
