@@ -25,7 +25,8 @@
     "./quota-audit": "./quota-audit.js",
     "./maintenance-barrier": "./maintenance-barrier.js",
     "./postgres-maintenance-barrier": "./postgres-maintenance-barrier.js",
-    "./mysql-maintenance-barrier": "./mysql-maintenance-barrier.js"
+    "./mysql-maintenance-barrier": "./mysql-maintenance-barrier.js",
+    "./quota-recovery-plan": "./quota-recovery-plan.js"
   },
   "engines": {
     "node": ">=22"
