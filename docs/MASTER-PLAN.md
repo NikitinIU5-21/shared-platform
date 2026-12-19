@@ -222,3 +222,7 @@ Production запрещён, пока для конкретного прилож
 Experimental injected Sharp adapter for Node and Imagick adapter for PHP; synthetic codec tests in CI. Node and PHP synthetic codec and encrypted lifecycle tests passed (CI 50446167782 and 50446288492). Restrictive PHP worker policy and permitted/denied encoder checks passed. Production deployment requires isolated resource-limited workers and restrictive codec policy. See `docs/media-image-processor.md`.
 
 Verified synthetic evidence: CI 50445990598 (worker policy), 50446167782 (Node encrypted lifecycle), 50446288492 (PHP encrypted lifecycle). Tests use in-memory storage, not production. Dedicated worker deployment, OS isolation, dependency review and real storage qualification remain open.
+
+### S3 adapter verification
+
+Node and PHP conditional object stores and injected SDK transports are implemented. Synthetic unit and cross-language wire tests passed CI 50472053907. The SDK command/stream tests use doubles; real SDK and disposable S3 endpoint qualification, IAM policy, versioning/erasure and deployment remain open. No production endpoints or credentials were used.
