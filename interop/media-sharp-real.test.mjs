@@ -40,3 +40,25 @@ test('real animated WebP is rejected',async()=>{
  assert.equal((await sharp(bytes).metadata()).pages,2);
  await assert.rejects(process({...opts,bytes,sourceMimeType:'image/webp'}));
 });
+
+test('real codec integrates with encrypted media lifecycle',async()=>{
+  const {createMediaService}=await import('@nikitiniu5-21/media-core');
+  const {createKeyProvider}=await import('@nikitiniu5-21/security-core/key-provider');
+  const objects=new Map(),rows=new Map();
+  const service=createMediaService({applicationId:'demo-app',
+    keyProvider:createKeyProvider({activeKeyId:'media-k1',resolveKey:()=>Buffer.alloc(32,49)}),
+    processImage:createSharpImageProcessor({sharp}),
+    authorize:async({actorId,ownerId})=>actorId===ownerId,
+    objectStore:{async put({objectId,envelope}){objects.set(objectId,structuredClone(envelope));return true;},async get({objectId}){return objects.get(objectId)??null;},async delete({objectId}){objects.delete(objectId);return true;}},
+    metadataStore:{async insert(r){rows.set(r.objectId,{...r});return true;},async find(app,id){return rows.get(id)??null;},async markDeleting({objectId}){rows.get(objectId).status='deleting';return true;},async delete({objectId}){rows.delete(objectId);return true;}}
+  });
+  const bytes=await sharp({create:{width:24,height:16,channels:3,background:'red'}}).jpeg().withMetadata({orientation:6}).toBuffer();
+  const meta=await service.upload({actorId:'user-1',ownerId:'user-1',bytes});
+  assert.equal(await service.get({actorId:'user-2',objectId:meta.objectId}),null);
+  const read=await service.get({actorId:'user-1',objectId:meta.objectId});
+  const decoded=await sharp(read.bytes).metadata();
+  assert.equal(decoded.width,16);assert.equal(decoded.height,24);assert.equal(decoded.exif,undefined);
+  assert.equal(JSON.stringify(objects.get(meta.objectId)).includes(read.bytes.toString('base64')),false);
+  assert.equal(await service.delete({actorId:'user-1',objectId:meta.objectId}),true);
+  assert.equal(objects.size,0);assert.equal(rows.size,0);
+});
