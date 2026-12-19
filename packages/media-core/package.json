@@ -15,7 +15,17 @@
     "./paged-inventory": "./paged-inventory.js",
     "./inventory-campaign": "./inventory-campaign.js",
     "./postgres-inventory-checkpoint": "./postgres-inventory-checkpoint.js",
-    "./postgres-rotation-store": "./postgres-rotation-store.js"
+    "./postgres-rotation-store": "./postgres-rotation-store.js",
+    "./sharp-processor": "./sharp-processor.js",
+    "./s3-store": "./s3-store.js",
+    "./s3-sdk-transport": "./s3-sdk-transport.js",
+    "./quotas": "./quotas.js",
+    "./mysql-quota-store": "./mysql-quota-store.js",
+    "./postgres-quota-store": "./postgres-quota-store.js",
+    "./quota-audit": "./quota-audit.js",
+    "./maintenance-barrier": "./maintenance-barrier.js",
+    "./postgres-maintenance-barrier": "./postgres-maintenance-barrier.js",
+    "./mysql-maintenance-barrier": "./mysql-maintenance-barrier.js"
   },
   "engines": {
     "node": ">=22"

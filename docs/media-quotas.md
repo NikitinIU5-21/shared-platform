@@ -1,0 +1,51 @@
+
+# Media quota accounting
+
+Quota scope is application ID plus owner ID. Count reserved and committed objects, including objects pending deletion. Charge normalized plaintext bytes, not encrypted storage overhead; physical storage and backup capacity are separate limits.
+
+A durable adapter must serialize all mutations for the same scope using a database transaction and a locked scope row. A reservation is keyed by scope and object ID. Reserve checks count and bytes atomically; commit adjusts the reserved size within the limit and is idempotent for the same committed size. A committed object cannot be resized through commit. Release is idempotent, but the caller must confirm deletion or absence before releasing. Unknown write outcomes must retain the reservation until reconciliation. No automatic expiration may release a possibly stored object.
+
+Use server-owned limits, not client inputs. Limits can be reduced below current usage; reject new reservations without deleting existing objects. A deployment must bootstrap existing metadata under a write barrier before enforcing quotas. PostgreSQL and MySQL adapters share binary identifier semantics. The in-memory implementation is a single-process test fixture only.
+
+## MediaService lifecycle
+
+When a quota service is injected, MediaService verifies that its application ID matches the media application. Upload flow is: authorize, normalize image, reserve exact normalized size, encrypt and write object, commit quota, then persist metadata. If the object write returns a definite failure, release the reservation. If the write outcome is uncertain, retain the reservation for reconciliation. If a later step fails, delete the object first and release quota only after deletion is confirmed; otherwise retain the charge.
+
+Deletion flow is: authorize, mark metadata deleting (honouring preservation holds), delete the object, release quota, then remove the metadata tombstone. If quota release or metadata deletion fails, the deleting tombstone remains so a retry can safely finish; object deletion and quota release are idempotent. Quota errors do not disclose another owner's usage.
+
+## Verification
+
+- Node PostgreSQL and MySQL stores use per-scope transaction locks; concurrent reservations are tested against disposable CI databases.
+- PHP PDO adapter implements the same reserve/commit/release/usage contract for MySQL and PostgreSQL.
+- Node MediaService lifecycle tests cover quota enforcement, deletion release, definite write failure cleanup, cross-application isolation and uncertain write retention. All five jobs in CI run 50475577420 passed (Node 22, Node 24, PHP interop, database integration and remote-backup).
+- In-memory adapter tests assert commit idempotency and reject conflicting retries.
+- No production migration, existing-object backfill, automatic reconciliation worker, PHP MediaService lifecycle integration or PHP concurrency stress is approved yet.
+
+
+### Quota audit and paged inventory
+
+Added read-only `quota-audit` reporting with bounded owner-scoped pagination. It compares quota rows with media metadata and object existence, classifying consistent entries, pending commits/deletions, orphan quota entries, orphan objects, missing objects, owner mismatches and size mismatches. It rechecks authorization and maintenance permission and never performs repairs or authorizes key retirement. Node PostgreSQL, MySQL and in-memory stores expose paged quota inventory; PHP PDO exposes matching paged inventory for both database engines.
+
+CI run 50476165157 passed all five jobs, including Node 22/24, MySQL and PostgreSQL quota tests, PHP PDO inventory/parity, PHP interop and remote-backup. Quota audit is diagnostic only; automatic repair, existing-object bootstrap/backfill, full metadata-without-quota discovery and production rollout remain out of scope.
+
+
+### Reverse quota audit (issue #138)
+Node reverse audit scans owner-scoped metadata pages and uses exact scoped quota lookups to report missing ledger entries, including deleting records. PostgreSQL metadata paging and Node PostgreSQL/MySQL/in-memory quota lookups are implemented. Synthetic unit coverage added; CI verification pending. Diagnostic only: no object existence verification, consistent snapshot, repair, PHP parity or production backfill in this iteration.
+
+PHP reverse quota audit (#138): owner-scoped PDO metadata paging, exact PDO quota lookup and read-only reverse audit with authorization checkpoints implemented. Synthetic PHP audit and database lookup tests wired into CI. PHP CI confirmation pending; maintenance fencing and repair remain unimplemented.
+
+Maintenance barrier (#138): PHP reverse audit CI 50477311833 passed. Added single-process shared mutation/exclusive maintenance reference adapter, optional Node upload/delete wiring and synthetic exclusion tests. CI pending. This is not a distributed fence; all writers must share the same adapter. Rotation, PHP writers, durable fencing and repair are not covered. Do not enable production repair.
+
+PostgreSQL maintenance barrier (#138): local barrier CI 50477869464 passed. Added cooperative session advisory shared/exclusive locks, lock ownership checks and cross-session integration tests in existing quota CI. New CI pending. Dedicated session connections required; transaction pooling unsupported. Connection loss can release locks before external object operations finish; this is not a storage fencing token. No repair, MySQL/PHP parity or production deployment yet.
+
+MySQL maintenance barrier (#138): PostgreSQL CI 50478508328 passed. Added session-bound GET_LOCK adapter with exclusive serialization of mutations and maintenance per application, ownership checks and cross-session synthetic tests. New CI pending. All writers must use the same database server and lock namespace; connection loss is not external storage fencing. PHP parity and repair remain pending.
+
+PHP maintenance barrier (#138): MySQL Node CI 50478638376 passed. Added dedicated nonpersistent PDO session adapter for PostgreSQL and MySQL using the same hash namespace as Node, and synthetic database exclusion tests. CI pending. Cross-runtime contention tests, PHP MediaService wiring and external storage fencing remain pending; no repair enabled.
+
+PHP MediaService (#138): PDO barrier CI 50479050640 passed. Optional constructor barrier wraps upload/delete, reads remain available; added synthetic service exclusion tests for both databases. New CI pending. PHP quota lifecycle, Node/PHP cross-session contention and connection-loss handling remain pending.
+
+Cross-runtime maintenance (#138): PHP service integration CI 50479902814 passed. Added PostgreSQL/MySQL tests that hold Node maintenance lock, invoke PHP mutation in a separate process, require denial, then require successful entry after release. New CI pending. Reverse direction and connection loss tests remain pending; external storage fencing and repair are not implemented.
+
+Bidirectional runtime contention (#138): Node-held maintenance excluding PHP passed CI 50480047727. Added reverse tests using PHP subprocess holding maintenance until explicit stdin release, Node mutation denied then admitted after PHP exit, on both databases. New CI pending. Connection loss and external storage fencing remain unresolved.
+
+Maintenance session loss (#138): bidirectional Node/PHP contention CI 50480563692 passed. Added Node PostgreSQL/MySQL tests that close the actual lock-holding connection inside maintenance, require rejection rather than success, and verify reacquisition. New CI pending. This tests connection closure, not network partition or cancellation of already-issued external storage writes; PHP loss tests and safe repair remain pending.

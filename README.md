@@ -46,3 +46,56 @@ npm test
 ## Перед production
 
 Нужны: пакетная ротация записей в приложениях, backup/restore drills, подключение framework-specific middleware и durable rate-limit/audit stores в каждом приложении, экспорт/удаление данных и сроки хранения. Request-security primitives and storage contracts are available; see docs/request-security.md. Контракт key provider и ротация одного envelope реализованы в Security Core; это не заменяет secret manager или резервное восстановление. Приложения владеют бизнес-логикой, БД, ключами, провайдерскими credentials и UI.
+
+### Media image normalization (draft PR #137)
+Experimental injected Sharp adapter for Node and Imagick adapter for PHP; synthetic codec tests in CI. Node and PHP synthetic codec and encrypted lifecycle tests passed (CI 50446167782 and 50446288492). Restrictive PHP worker policy and permitted/denied encoder checks passed. Production deployment requires isolated resource-limited workers and restrictive codec policy. See `docs/media-image-processor.md`.
+
+Verified synthetic evidence: CI 50445990598 (worker policy), 50446167782 (Node encrypted lifecycle), 50446288492 (PHP encrypted lifecycle). Tests use in-memory storage, not production. Dedicated worker deployment, OS isolation, dependency review and real storage qualification remain open.
+
+### S3 adapter verification
+
+Node and PHP conditional object stores and injected SDK transports are implemented. Synthetic unit and cross-language wire tests passed CI 50472053907. The SDK command/stream tests use doubles; real SDK and disposable S3 endpoint qualification, IAM policy, versioning/erasure and deployment remain open. No production endpoints or credentials were used.
+
+### Durable quota adapters update
+
+PostgreSQL and MySQL Node.js quota stores now use per-scope transaction locks so concurrent reservations are serialized. MySQL uses InnoDB, binary identifier collation and a dedicated schema migration. Both database concurrency tests run against disposable CI databases. The in-memory adapter remains test-only. PHP PDO parity, lifecycle integration with MediaService, quota reconciliation after uncertain writes, and production migration/backfill are still open.
+
+PHP PDO quota parity is now implemented for MySQL and PostgreSQL with the same reserve/commit/release/usage contract. The CI database job installs both Node drivers together, applies repeatable schema migrations, exercises Node concurrency against both engines, and checks PHP PDO semantics against both. Awaiting CI confirmation; PHP concurrency stress and lifecycle wiring remain outstanding.
+
+
+### Media quota lifecycle integration
+
+MediaService can now accept an optional quota service. It rejects quota services scoped to a different application, reserves the exact normalized image size before encrypted persistence, commits the charge after a confirmed object write, and releases only after confirmed object deletion. Definite storage failures release the reservation; uncertain write outcomes retain it for reconciliation. Deletion keeps the metadata tombstone until quota release and metadata cleanup complete, allowing safe retries.
+
+Added lifecycle regression coverage for quota enforcement, deletion release, definite write failure cleanup, cross-application isolation and uncertain write retention. In-memory commit semantics now match durable adapters (same-size retries are idempotent; conflicting retries fail). PostgreSQL and MySQL adapters are exported as package subpaths. CI run 50475577420 passed all five jobs (Node 22, Node 24, PHP interop, database integration and remote-backup). No deployment or production data is involved.
+
+
+### Quota audit and paged inventory
+
+Added read-only `quota-audit` reporting with bounded owner-scoped pagination. It compares quota rows with media metadata and object existence, classifying consistent entries, pending commits/deletions, orphan quota entries, orphan objects, missing objects, owner mismatches and size mismatches. It rechecks authorization and maintenance permission and never performs repairs or authorizes key retirement. Node PostgreSQL, MySQL and in-memory stores expose paged quota inventory; PHP PDO exposes matching paged inventory for both database engines.
+
+CI run 50476165157 passed all five jobs, including Node 22/24, MySQL and PostgreSQL quota tests, PHP PDO inventory/parity, PHP interop and remote-backup. Quota audit is diagnostic only; automatic repair, existing-object bootstrap/backfill, full metadata-without-quota discovery and production rollout remain out of scope.
+
+
+### Reverse quota audit (issue #138)
+Node reverse audit scans owner-scoped metadata pages and uses exact scoped quota lookups to report missing ledger entries, including deleting records. PostgreSQL metadata paging and Node PostgreSQL/MySQL/in-memory quota lookups are implemented. Synthetic unit coverage added; CI verification pending. Diagnostic only: no object existence verification, consistent snapshot, repair, PHP parity or production backfill in this iteration.
+
+PHP reverse quota audit (#138): owner-scoped PDO metadata paging, exact PDO quota lookup and read-only reverse audit with authorization checkpoints implemented. Synthetic PHP audit and database lookup tests wired into CI. PHP CI confirmation pending; maintenance fencing and repair remain unimplemented.
+
+Maintenance barrier (#138): PHP reverse audit CI 50477311833 passed. Added single-process shared mutation/exclusive maintenance reference adapter, optional Node upload/delete wiring and synthetic exclusion tests. CI pending. This is not a distributed fence; all writers must share the same adapter. Rotation, PHP writers, durable fencing and repair are not covered. Do not enable production repair.
+
+PostgreSQL maintenance barrier (#138): local barrier CI 50477869464 passed. Added cooperative session advisory shared/exclusive locks, lock ownership checks and cross-session integration tests in existing quota CI. New CI pending. Dedicated session connections required; transaction pooling unsupported. Connection loss can release locks before external object operations finish; this is not a storage fencing token. No repair, MySQL/PHP parity or production deployment yet.
+
+MySQL maintenance barrier (#138): PostgreSQL CI 50478508328 passed. Added session-bound GET_LOCK adapter with exclusive serialization of mutations and maintenance per application, ownership checks and cross-session synthetic tests. New CI pending. All writers must use the same database server and lock namespace; connection loss is not external storage fencing. PHP parity and repair remain pending.
+
+PHP maintenance barrier (#138): MySQL Node CI 50478638376 passed. Added dedicated nonpersistent PDO session adapter for PostgreSQL and MySQL using the same hash namespace as Node, and synthetic database exclusion tests. CI pending. Cross-runtime contention tests, PHP MediaService wiring and external storage fencing remain pending; no repair enabled.
+
+PHP MediaService (#138): PDO barrier CI 50479050640 passed. Optional constructor barrier wraps upload/delete, reads remain available; added synthetic service exclusion tests for both databases. New CI pending. PHP quota lifecycle, Node/PHP cross-session contention and connection-loss handling remain pending.
+
+Cross-runtime maintenance (#138): PHP service integration CI 50479902814 passed. Added PostgreSQL/MySQL tests that hold Node maintenance lock, invoke PHP mutation in a separate process, require denial, then require successful entry after release. New CI pending. Reverse direction and connection loss tests remain pending; external storage fencing and repair are not implemented.
+
+Bidirectional runtime contention (#138): Node-held maintenance excluding PHP passed CI 50480047727. Added reverse tests using PHP subprocess holding maintenance until explicit stdin release, Node mutation denied then admitted after PHP exit, on both databases. New CI pending. Connection loss and external storage fencing remain unresolved.
+
+Maintenance session loss (#138): bidirectional Node/PHP contention CI 50480563692 passed. Added Node PostgreSQL/MySQL tests that close the actual lock-holding connection inside maintenance, require rejection rather than success, and verify reacquisition. New CI pending. This tests connection closure, not network partition or cancellation of already-issued external storage writes; PHP loss tests and safe repair remain pending.
+
+PHP maintenance lock loss (#138): Node connection closure CI 50480762521 passed. Added PHP tests explicitly releasing the held advisory lock during maintenance, requiring rejection and successful reacquisition on both databases. CI pending. This simulates lock loss, not PHP connection termination or network partition. External storage fencing and repair remain pending.
