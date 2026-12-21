@@ -119,3 +119,58 @@ foreach($targets as $target){
     }
 }
 echo "MySQL and PostgreSQL media metadata stores passed\n";
+
+foreach(['PdoMediaQuotaStore','PdoMediaMaintenanceBarrier','MediaQuotaAudit','MediaQuotaReverseAudit','MediaQuotaRecoveryPlan','MediaQuotaObjectVerifier','MediaQuotaRepair'] as $class)require_once __DIR__.'/../src/'.$class.'.php';
+foreach($targets as $target){
+ $factory=fn()=>new PDO($target['dsn'],$target['user'],$target['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
+ $pdo=$factory();$app='audit-'.bin2hex(random_bytes(8));$owner='owner';
+ $root=sys_get_temp_dir().'/quota-audit-'.bin2hex(random_bytes(8));
+ $files=new SharedPlatform\Media\FilesystemMediaObjectStore($root);
+ $meta=new PdoMediaMetadataStore($pdo);$quota=new SharedPlatform\Media\PdoMediaQuotaStore($pdo);
+ $barrier=new SharedPlatform\Media\PdoMediaMaintenanceBarrier($factory);
+ $bytes=hex2bin('89504e470d0a1a0a000102030405');
+ $keys=new SharedPlatform\Security\KeyProvider('test',fn()=>str_repeat(chr(42),32));
+ $service=new SharedPlatform\Media\MediaService($app,$files,$meta,$keys,fn()=>['bytes'=>$bytes,'mimeType'=>'image/png','width'=>1,'height'=>1,'reencoded'=>true,'metadataRemoved'=>true],fn()=>true,maintenanceBarrier:$barrier);
+ $live=null;
+ try{
+  $live=$service->upload($owner,$owner,$bytes);
+  $verify=new SharedPlatform\Media\MediaQuotaObjectVerifier($app,fn($a,$id)=>$meta->find($a,$id),fn($a,$id)=>$files->get($a,$id),fn($id)=>$keys->getKey($id),fn($s)=>$s['actor']==='admin');
+  $request=['ownerId'=>$owner,'objectId'=>$live['objectId'],'actor'=>'admin'];
+  metadataCheck($verify->verify($request)['authenticated']===true);
+  $denied=false;try{$verify->verify(array_merge($request,['actor'=>'guest']));}catch(RuntimeException $e){$denied=true;}metadataCheck($denied);
+  $envelope=$files->get($app,$live['objectId']);
+  $bad=$envelope;$tag=base64_decode($bad['tag'],true);$tag[0]=chr(ord($tag[0])^1);$bad['tag']=base64_encode($tag);
+  metadataCheck($files->replace($app,$live['objectId'],$bad));
+  $rejected=false;try{$verify->verify($request);}catch(Throwable $e){$rejected=true;}finally{metadataCheck($files->replace($app,$live['objectId'],$envelope));}
+  metadataCheck($rejected);
+  metadataCheck($verify->verify($request)['authenticated']===true);
+  $audit=new SharedPlatform\Media\MediaQuotaAudit($app,fn($s)=>$quota->listEntries($s),fn($a,$id)=>$meta->find($a,$id),fn($a,$id)=>$files->get($a,$id),fn()=>true,fn()=>true);
+  $reverse=new SharedPlatform\Media\MediaQuotaReverseAudit($app,fn($s)=>$meta->listOwnerIdsPage($s),fn($a,$id)=>$meta->find($a,$id),fn($s)=>$quota->findEntry($s),fn()=>true,fn()=>true);
+  $plan=new SharedPlatform\Media\MediaQuotaRecoveryPlan($app,$barrier,fn($r)=>$audit->run($r),fn($r)=>$reverse->run($r),fn()=>true,fn()=>false,fn($r)=>$verify->verify($r));
+  $r=$plan->run(['ownerId'=>$owner,'actor'=>'admin']);
+  metadataCheck($r['candidates'][0]['authenticated']===true&&$r['repairAuthorized']===false);
+  metadataCheck($files->replace($app,$live['objectId'],$bad));
+  $failed=false;try{$plan->run(['ownerId'=>$owner,'actor'=>'admin']);}catch(Throwable $e){$failed=true;}finally{metadataCheck($files->replace($app,$live['objectId'],$envelope));}
+  metadataCheck($failed);
+  metadataCheck(count($r['candidates'])===1&&$r['candidates'][0]['category']==='metadata_without_quota');
+  metadataCheck($r['estimate']['potentialBytes']===strlen($bytes)&&$r['repairPerformed']===false);
+  metadataCheck($quota->usage(['applicationId'=>$app,'ownerId'=>$owner])===['objects'=>0,'bytes'=>0]);
+  metadataCheck($service->get($owner,$live['objectId'])!==null);
+  $events=[];$auditAvailable=false;
+  $repair=new SharedPlatform\Media\MediaQuotaRepair($app,$barrier,$quota,fn($r)=>$verify->verify($r),fn($r)=>$r['actor']==='admin',fn()=>false,audit:function($event)use(&$events,&$auditAvailable){if(!$auditAvailable)return false;$events[]=$event['phase'];return true;});
+  $req=$request+['approved'=>true];
+  $denied=false;try{$repair->run($request);}catch(RuntimeException $e){$denied=true;}metadataCheck($denied);
+  $failed=false;try{$repair->run($req);}catch(RuntimeException $e){$failed=str_contains($e->getMessage(),'audit unavailable');}metadataCheck($failed);
+  metadataCheck($quota->usage(['applicationId'=>$app,'ownerId'=>$owner])===['objects'=>0,'bytes'=>0]);
+  $auditAvailable=true;
+  metadataCheck($repair->run($req)['changed']===true);
+  metadataCheck($repair->run($req)['changed']===false);
+  metadataCheck($events===['started','committed']);
+  metadataCheck($quota->usage(['applicationId'=>$app,'ownerId'=>$owner])===['objects'=>1,'bytes'=>strlen($bytes)]);
+  metadataCheck($quota->release(['applicationId'=>$app,'ownerId'=>$owner,'objectId'=>$live['objectId']]));
+ }finally{
+  if($live!==null)$service->delete($owner,$live['objectId']);
+  $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
+  foreach($it as $entry){if($entry->isDir())rmdir($entry->getPathname());else unlink($entry->getPathname());}rmdir($root);
+ }
+}

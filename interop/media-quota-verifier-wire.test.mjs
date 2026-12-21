@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {encryptBytes} from '../packages/security-core/index.js';
+import {createQuotaObjectVerifier} from '../packages/media-core/quota-object-verifier.js';
+test('quota verifiers authenticate ciphertext across runtimes',async()=>{
+ const context={applicationId:'app',ownerId:'owner',objectId:'object'};
+ const key=Buffer.alloc(32,42),bytes=Buffer.from('synthetic quota vector');
+ const metadata={...context,keyId:'test',status:'active',sizeBytes:bytes.length};
+ const php=(mode,envelope)=>JSON.parse(execFileSync('php',['-r',String.raw`require 'php/security-core/src/Envelope.php'; require 'php/media-core/src/MediaQuotaObjectVerifier.php'; $v=json_decode(stream_get_contents(STDIN),true,512,JSON_THROW_ON_ERROR); $key=base64_decode($v['key']); if($v['mode']==='encrypt'){echo json_encode(SharedPlatform\Security\Envelope::encrypt(base64_decode($v['bytes']),$key,'test',$v['context']));}else{$verify=new SharedPlatform\Media\MediaQuotaObjectVerifier('app',fn()=>$v['metadata'],fn()=>$v['envelope'],fn()=>$key,fn()=>true);try{echo json_encode($verify->verify($v['context']));}catch(Throwable $e){echo json_encode(['rejected'=>true]);}}`],{input:JSON.stringify({mode,envelope,context,metadata,key:key.toString('base64'),bytes:bytes.toString('base64')}),encoding:'utf8',timeout:10000}));
+ const expected={...context,sizeBytes:bytes.length,authenticated:true,repairAuthorized:false};
+ let envelope=php('encrypt');
+ const verify=createQuotaObjectVerifier({applicationId:'app',metadataStore:{find:()=>metadata},objectStore:{get:()=>envelope},keyProvider:{getKey:()=>Buffer.from(key)},authorize:()=>true});
+ assert.deepEqual(await verify(context),expected);
+ const node=encryptBytes(bytes,{key,keyId:'test',context});
+ assert.deepEqual(php('verify',node),expected);
+ const corrupt=e=>{const tag=Buffer.from(e.tag,'base64');tag[0]^=1;return {...e,tag:tag.toString('base64')};};
+ envelope=corrupt(envelope);await assert.rejects(verify(context));
+ assert.deepEqual(php('verify',corrupt(node)),{rejected:true});
+});

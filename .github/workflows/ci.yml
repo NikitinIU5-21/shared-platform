@@ -21,6 +21,12 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm test
+      - name: Test media quota accounting
+        run: node --test tests/media-quotas.test.js
+      - name: Test real image codec
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund sharp@0.34.5
+          node --test interop/media-sharp-real.test.mjs
   remote-backup:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -47,6 +53,7 @@ jobs:
             -o "Subsystem=sftp internal-sftp" -o ForceCommand=internal-sftp -o DisableForwarding=yes \
             -o "PidFile=$RUNNER_TEMP/backup-sshd.pid"
           trap 'sudo kill "$(cat "$RUNNER_TEMP/backup-sshd.pid")"' EXIT
+          node --test interop/media-s3-sdk-real.test.mjs
           node --test interop/backup-remote-stores.test.mjs || { sudo cat "$RUNNER_TEMP/sshd.log"; exit 1; }
   php-interop:
     runs-on: ubuntu-latest
@@ -61,6 +68,31 @@ jobs:
       - run: |
           php -v
           php -r 'exit(PHP_VERSION_ID >= 80200 && extension_loaded("openssl") ? 0 : 1);'
+      - name: Verify Node PHP S3 wire compatibility
+        run: node --test interop/media-s3-wire.test.mjs
+      - name: Test actual PHP AWS SDK
+        run: |
+          SDK_DIR=$(mktemp -d)
+          composer --working-dir="$SDK_DIR" require aws/aws-sdk-php:^3.337 --no-interaction --no-progress --no-scripts --no-plugins
+          php php/media-core/tests/s3-sdk-real.php "$SDK_DIR/vendor/autoload.php"
+      - name: Verify PHP S3 SDK transport
+        run: php -l php/media-core/src/S3SdkTransport.php && php php/media-core/tests/s3-sdk-transport.php
+      - name: Verify PHP S3 media store
+        run: php -l php/media-core/src/S3MediaObjectStore.php && php php/media-core/tests/s3-store.php
+      - name: Test PHP image codec
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y php-imagick
+          php -l php/media-core/src/ImagickMediaProcessor.php
+          php php/media-core/tests/imagick-processor.php
+          # Disposable CI runner only: avoid conflicting distribution policy overrides.
+          for policy in /etc/ImageMagick-*/policy.xml; do
+            test -f "$policy" || continue
+            sudo install -m 0644 php/media-core/config/policy.xml "$policy"
+          done
+          MAGICK_CONFIGURE_PATH="$PWD/php/media-core/config" php php/media-core/tests/imagick-policy.php
+          MAGICK_CONFIGURE_PATH="$PWD/php/media-core/config" php php/media-core/tests/imagick-processor.php
+          MAGICK_CONFIGURE_PATH="$PWD/php/media-core/config" php php/media-core/tests/imagick-lifecycle.php
       - name: Validate root Composer distribution and PSR-4 autoload
         run: |
           composer validate --no-check-publish
@@ -145,14 +177,48 @@ jobs:
           sudo mysql --defaults-file=/etc/mysql/debian.cnf -e "CREATE DATABASE session_test; CREATE USER 'ci_user'@'%' IDENTIFIED BY 'ci_only_password'; GRANT ALL PRIVILEGES ON session_test.* TO 'ci_user'@'%';"
           pg_isready -h 127.0.0.1 -p 5432
           mysqladmin ping -h 127.0.0.1
-      - name: Install disposable PostgreSQL test driver
-        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3
+      - name: Install disposable database test drivers
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3 mysql2@3.15.3
       - name: Test PostgreSQL session adapter
         run: node --test interop/postgres-sessions.test.mjs
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
       - name: Test PostgreSQL account and encrypted profile adapter
         run: node --test interop/postgres-accounts.test.mjs
+        env:
+          TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
+      - name: Test MySQL media quota concurrency
+        run: node --test interop/mysql-media-quotas.test.mjs
+        env:
+          TEST_MYSQL_DSN: "mysql://127.0.0.1:3306/session_test"
+          TEST_MYSQL_USER: ci_user
+          TEST_MYSQL_PASSWORD: ci_only_password
+      - name: Compare Node and PHP authenticated quota verifiers
+        run: node --test interop/media-quota-verifier-wire.test.mjs
+      - name: Compare Node and PHP quota audit reports
+        run: node --test interop/media-quota-audit-wire.test.mjs
+      - name: Compare Node and PHP recovery reports
+        run: node --test interop/media-quota-recovery-wire.test.mjs
+        env:
+          TEST_PG_DSN: "pgsql:host=127.0.0.1;port=5432;dbname=session_test"
+          TEST_PG_USER: ci_user
+          TEST_PG_PASSWORD: ci_only_password
+      - name: Test PHP reverse quota audit
+        run: php php/media-core/tests/quota-reverse-audit.php
+      - name: Test PHP PDO media quota parity (MySQL and PostgreSQL)
+        run: |
+          php -l php/media-core/src/PdoMediaQuotaStore.php
+          php -l php/media-core/tests/quota-db.php
+          php php/media-core/tests/quota-db.php
+        env:
+          TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=3306;dbname=session_test;charset=utf8mb4"
+          TEST_MYSQL_USER: ci_user
+          TEST_MYSQL_PASSWORD: ci_only_password
+          TEST_PG_DSN: "pgsql:host=127.0.0.1;port=5432;dbname=session_test"
+          TEST_PG_USER: ci_user
+          TEST_PG_PASSWORD: ci_only_password
+      - name: Test PostgreSQL media quota concurrency
+        run: node --test interop/postgres-media-quotas.test.mjs
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
       - name: Test PostgreSQL media metadata store

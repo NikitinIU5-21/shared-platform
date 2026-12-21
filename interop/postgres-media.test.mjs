@@ -92,3 +92,36 @@ test('PostgreSQL media metadata store is app-scoped and deletion is idempotent',
     }finally{await rm(root,{recursive:true,force:true});}
   }finally{await pool.end();}
 });
+
+test('quota audit reads real PostgreSQL metadata and encrypted filesystem objects',async()=>{
+ const {createPostgresMediaQuotaStore}=await import('../packages/media-core/postgres-quota-store.js');
+ const {createMediaQuotaService}=await import('../packages/media-core/quotas.js');
+ const {createMediaQuotaAudit,createMediaQuotaReverseAudit}=await import('../packages/media-core/quota-audit.js');
+ const {createPostgresMediaMaintenanceBarrier}=await import('../packages/media-core/postgres-maintenance-barrier.js');
+ const {createQuotaRecoveryPlan}=await import('../packages/media-core/quota-recovery-plan.js');
+ if(!process.env.TEST_PG_URL)throw Error('TEST_PG_URL required');
+ const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL});
+ const root=await mkdtemp(join(tmpdir(),'media-quota-audit-'));
+ const applicationId='audit-'+randomUUID(),ownerId='owner';
+ try{
+  await pool.query(await readFile(new URL('../database/postgresql/040_media_quotas.sql',import.meta.url),'utf8'));
+  const metadataStore=createPostgresMediaMetadataStore(pool),objectStore=createFilesystemMediaObjectStore({rootDir:root});
+  const quotaService=createMediaQuotaService({applicationId,store:createPostgresMediaQuotaStore(pool)});
+  const barrier=createPostgresMediaMaintenanceBarrier(pool);
+  const bytes=Buffer.from('89504e470d0a1a0a000102030405','hex');
+  const service=createMediaService({applicationId,metadataStore,objectStore,quotaService,maintenanceBarrier:barrier,keyProvider:createKeyProvider({activeKeyId:'test',resolveKey:()=>Buffer.alloc(32,42)}),processImage:async()=>({bytes,mimeType:'image/png',width:1,height:1,reencoded:true,metadataRemoved:true}),authorize:()=>true});
+  const live=await service.upload({actorId:ownerId,ownerId,bytes});
+  const orphan=randomUUID();
+  await quotaService.reserve({ownerId,objectId:orphan,estimatedBytes:10});
+  const cfg={quotaService,metadataStore,objectStore,authorize:()=>true,canMaintain:()=>true};
+  const audit=createMediaQuotaAudit(cfg),reverseAudit=createMediaQuotaReverseAudit(cfg);
+  const planner=createQuotaRecoveryPlan({applicationId,barrier,audit,reverseAudit,authorize:()=>true,hasHold:()=>false});
+  const report=await planner({ownerId,actor:'admin'});
+  assert.deepEqual(report.candidates.map(c=>[c.objectId,c.category]),[[orphan,'orphan_quota_entry']]);
+  assert.equal(report.repairPerformed,false);
+  assert.equal((await quotaService.usage({ownerId})).objects,2);
+  assert.ok(await objectStore.get({applicationId,objectId:live.objectId}));
+  await service.delete({actorId:ownerId,objectId:live.objectId});
+  await quotaService.release({ownerId,objectId:orphan});
+ }finally{await rm(root,{recursive:true,force:true});await pool.end();}
+});
