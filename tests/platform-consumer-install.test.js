@@ -15,7 +15,17 @@ test('a separate consumer installs private local tarballs and runs public API pi
   const consumer=await mkdtemp(join(tmpdir(),'platform-consumer-'));
   const artifacts=join(consumer,'artifacts');
   const cache=join(consumer,'npm-cache');
-  const run=(command,args)=>execFileSync(command,args,{cwd:consumer,encoding:'utf8',timeout:90_000,maxBuffer:4*1024*1024});
+  // A nested Node test runner must not inherit the parent's IPC/worker context.
+  const env={...process.env};
+  delete env.NODE_TEST_CONTEXT;
+  const run=(command,args)=>execFileSync(command,args,{cwd:consumer,env,encoding:'utf8',timeout:90_000,maxBuffer:4*1024*1024});
+  const runPilots=()=>{
+    const output=run(process.execPath,['--test','--test-reporter=tap',...pilotTests]);
+    assert.match(output,/^# tests 3\s*$/m);
+    assert.match(output,/^# pass 3\s*$/m);
+    assert.match(output,/^# fail 0\s*$/m);
+    assert.match(output,/^# skipped 0\s*$/m);
+  };
   const npmRun=(args)=>run(npm,[...args,'--ignore-scripts','--offline','--no-audit','--no-fund','--cache',cache]);
   try{
     await mkdir(artifacts);
@@ -31,8 +41,7 @@ test('a separate consumer installs private local tarballs and runs public API pi
     await writeFile(join(consumer,'package.json'),JSON.stringify({name:'synthetic-consumer',version:'0.0.0',private:true,type:'module',dependencies},null,2));
     npmRun(['install','--workspaces=false']);
     for(const path of pilotTests)await copyFile(join(root,'tests',path),join(consumer,path));
-    const output=run(process.execPath,['--test',...pilotTests]);
-    assert.match(output,/# fail 0/);
+    runPilots();
     // Verify that this consumer has its own reproducible lockfile.
     const lock=JSON.parse(await readFile(join(consumer,'package-lock.json'),'utf8'));
     for(const name of Object.keys(dependencies)){
@@ -43,6 +52,6 @@ test('a separate consumer installs private local tarballs and runs public API pi
       assert.ok(pkg.integrity);
     }
     npmRun(['ci','--workspaces=false']);
-    assert.match(run(process.execPath,['--test',...pilotTests]),/# fail 0/);
+    runPilots();
   }finally{await rm(consumer,{recursive:true,force:true});}
 });
