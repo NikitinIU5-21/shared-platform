@@ -156,11 +156,16 @@ foreach($targets as $target){
   metadataCheck($r['estimate']['potentialBytes']===strlen($bytes)&&$r['repairPerformed']===false);
   metadataCheck($quota->usage(['applicationId'=>$app,'ownerId'=>$owner])===['objects'=>0,'bytes'=>0]);
   metadataCheck($service->get($owner,$live['objectId'])!==null);
-  $repair=new SharedPlatform\Media\MediaQuotaRepair($app,$barrier,$quota,fn($r)=>$verify->verify($r),fn($r)=>$r['actor']==='admin',fn()=>false);
+  $events=[];$auditAvailable=false;
+  $repair=new SharedPlatform\Media\MediaQuotaRepair($app,$barrier,$quota,fn($r)=>$verify->verify($r),fn($r)=>$r['actor']==='admin',fn()=>false,audit:function($event)use(&$events,&$auditAvailable){if(!$auditAvailable)return false;$events[]=$event['phase'];return true;});
   $req=$request+['approved'=>true];
   $denied=false;try{$repair->run($request);}catch(RuntimeException $e){$denied=true;}metadataCheck($denied);
+  $failed=false;try{$repair->run($req);}catch(RuntimeException $e){$failed=str_contains($e->getMessage(),'audit unavailable');}metadataCheck($failed);
+  metadataCheck($quota->usage(['applicationId'=>$app,'ownerId'=>$owner])===['objects'=>0,'bytes'=>0]);
+  $auditAvailable=true;
   metadataCheck($repair->run($req)['changed']===true);
   metadataCheck($repair->run($req)['changed']===false);
+  metadataCheck($events===['started','committed']);
   metadataCheck($quota->usage(['applicationId'=>$app,'ownerId'=>$owner])===['objects'=>1,'bytes'=>strlen($bytes)]);
   metadataCheck($quota->release(['applicationId'=>$app,'ownerId'=>$owner,'objectId'=>$live['objectId']]));
  }finally{
