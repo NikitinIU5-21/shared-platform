@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace SharedPlatform\Media;
 final class MediaQuotaRepair{
- public function __construct(private string $applicationId,private PdoMediaMaintenanceBarrier $barrier,private PdoMediaQuotaStore $quota,private \Closure $verifyObject,private \Closure $authorize,private \Closure $hasHold,private int $maxObjects=1000,private int $maxBytes=1073741824){
+ public function __construct(private string $applicationId,private PdoMediaMaintenanceBarrier $barrier,private PdoMediaQuotaStore $quota,private \Closure $verifyObject,private \Closure $authorize,private \Closure $hasHold,private int $maxObjects=1000,private int $maxBytes=1073741824,private ?\Closure $audit=null){
   if(!self::id($applicationId)||$maxObjects<1||$maxBytes<1||$maxObjects>9007199254740991||$maxBytes>9007199254740991)throw new \InvalidArgumentException('Invalid repair configuration');
  }
  private static function id(mixed $v):bool{return is_string($v)&&preg_match('/\A[\x21-\x7e]{1,256}\z/',$v)===1;}
@@ -21,9 +21,16 @@ final class MediaQuotaRepair{
    $check();$q=$this->quota->findEntry($context);
    if($q!==null&&($q['sizeBytes']!==$size||$q['objectId']!==$context['objectId']||!in_array($q['state'],['reserved','committed'],true)))throw new \RuntimeException('Quota conflict');
    $check();if(($q['state']??null)==='committed')return $context+['changed'=>false,'state'=>'committed'];
+   if($this->audit===null)throw new \RuntimeException('Repair audit writer required');
+   if(($this->audit)($scope+['phase'=>'started'])!==true)throw new \RuntimeException('Repair audit unavailable');
+   try{
+   $check();
    if($q===null&&$this->quota->reserve($context+['estimatedBytes'=>$size,'maxObjects'=>$this->maxObjects,'maxBytes'=>$this->maxBytes])!==true)throw new \RuntimeException('Reservation failed');
    $check();if($this->quota->commit($context+['actualBytes'=>$size,'maxBytes'=>$this->maxBytes])!==true)throw new \RuntimeException('Commit failed');
-   $check();return $context+['changed'=>true,'state'=>'committed'];
+   $check();
+   if(($this->audit)($scope+['phase'=>'committed'])!==true)throw new \RuntimeException('Repair audit unavailable');
+   return $context+['changed'=>true,'state'=>'committed'];
+   }catch(\Throwable $e){try{($this->audit)($scope+['phase'=>'outcome_unknown']);}catch(\Throwable){}throw $e;}
   });
  }
 }
