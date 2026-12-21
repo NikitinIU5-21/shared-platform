@@ -1,7 +1,8 @@
 // Trusted server-side operation; no deletion, no bulk repair.
 const id=v=>typeof v==='string'&&v.length>=1&&v.length<=256&&!/[^\x21-\x7e]/.test(v);
-export function createQuotaRepair({applicationId,barrier,quotaService,verifyObject,authorize,hasHold}={}){
+export function createQuotaRepair({applicationId,barrier,quotaService,verifyObject,authorize,hasHold,audit}={}){
  if(!id(applicationId)||quotaService?.applicationId!==applicationId||typeof barrier?.withMaintenance!=='function'||![verifyObject,authorize,hasHold,quotaService.findEntry,quotaService.reserve,quotaService.commit].every(f=>typeof f==='function'))throw new TypeError('Invalid quota repair configuration');
+ if(audit!==undefined&&typeof audit!=='function')throw new TypeError('Invalid audit writer');
  return async ({ownerId,objectId,actor,approved=false}={})=>{
   if(!id(ownerId)||!id(objectId)||approved!==true)throw Error('Explicit repair approval required');
   const scope={applicationId,ownerId,objectId,actor,action:'media_quota_repair'};
@@ -17,6 +18,11 @@ export function createQuotaRepair({applicationId,barrier,quotaService,verifyObje
    if(q!==null&&(q.sizeBytes!==v.sizeBytes||q.objectId!==objectId||!['reserved','committed'].includes(q.state)))throw Error('Quota conflict');
    await check();
    if(q?.state==='committed')return {applicationId,ownerId,objectId,changed:false,state:'committed'};
+   if(!audit)throw Error('Repair audit writer required');
+   const event={applicationId,ownerId,objectId,action:'media_quota_repair',actor};
+   if(await audit({...event,phase:'started'})!==true)throw Error('Repair audit unavailable');
+   try{
+   await check();
    if(q===null){
     if(await quotaService.reserve({ownerId,objectId,estimatedBytes:v.sizeBytes})!==true)throw Error('Reservation failed');
    }
@@ -24,7 +30,9 @@ export function createQuotaRepair({applicationId,barrier,quotaService,verifyObje
    await check();
    if(await quotaService.commit({ownerId,objectId,actualBytes:v.sizeBytes})!==true)throw Error('Commit failed');
    await check();
+   if(await audit({...event,phase:'committed'})!==true)throw Error('Repair audit unavailable');
    return {applicationId,ownerId,objectId,changed:true,state:'committed'};
+   }catch(error){try{await audit({...event,phase:'outcome_unknown'});}catch{}throw error;}
   });
  };
 }
