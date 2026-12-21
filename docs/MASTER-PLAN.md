@@ -30,9 +30,15 @@ Shared Platform — общая библиотека серверных комп�
 | Media Core | Private encrypted objects, metadata adapters, ACL hook, lifecycle/rotation/inventory | Production image codec, S3 adapter, AV/CDR, quotas/thumbnails, app endpoints и drills | Частично готов |
 | Backup Core (roadmap 0.45, block 19) | Большой набор Node/PHP контрактов, producer, encrypted chunks, catalog, retry, schedules, remote stores, passport, restore/retention/evidence | Receiver deployment, live backend qualification, control-catalog replication, scheduler/monitor deployment, recovery drills | Реализован экспериментально; эксплуатация открыта |
 | Dell GitHub Runner | Bootstrap script и инструкция | Сделать целевой репозиторий private, установить и безопасно проверить runner, адаптировать CI jobs | Подготовлен, не установлен |
-| Pilot / adoption | Roadmap 0.5 | Тестовое приложение, затем отдельные пилоты существующих приложений | Не начат |
+| Pilot / adoption | Roadmap 0.5; PR #140 / issue #139 | Базовые синтетические сценарии пяти модулей прошли CI; отдельная установка npm-архивов в проверке | Начат, только тестовая среда |
 
 **Правило чтения статусов:** «реализован» означает наличие кода/контрактов и тестов в репозитории, но не означает, что сервис развёрнут, подключён к реальным провайдерам, прошёл независимый аудит или допущен к production.
+
+### Синтетический пилот v0.1.0 (ветка PR #140, 2026-12-21)
+
+Подтверждённые проверки: auth/PostgreSQL [50892409410](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50892409410), media/PostgreSQL + disk [50892539991](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50892539991), notification/PostgreSQL [50892743956](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50892743956), backup producer + stages/mirror [50893386293](https://github.com/NikitinIU5-21/shared-platform/actions/runs/50893386293). Security primitives включены в базовый smoke. Результаты относятся к ветке пилота, не к опубликованному релизу.
+
+Следующий критерий: независимая offline-установка пяти приватных npm-архивов, повтор тестов публичных API, проверка lockfile. [Инструкция потребителю](consumer-quickstart.md) и [ограничения](v0.1.0-pilot.md). Это не полный end-to-end HTTP продукт, не проверка реальных провайдеров или восстановления БД и не допуск в production.
 
 ## 3. Детальный статус по блокам
 
