@@ -92,3 +92,28 @@ test('PostgreSQL media metadata store is app-scoped and deletion is idempotent',
     }finally{await rm(root,{recursive:true,force:true});}
   }finally{await pool.end();}
 });
+
+test('v0.1.0 pilot: private media survives adapter restart',async()=>{
+ if(!process.env.TEST_PG_URL)throw Error('TEST_PG_URL required');
+ const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL});
+ const root=await mkdtemp(join(tmpdir(),'pilot-media-'));
+ const applicationId='pilot-media-'+randomUUID(),ownerId='synthetic-owner';
+ const key=Buffer.alloc(32,42);
+ const bytes=Buffer.from('89504e470d0a1a0a000102030405','hex');
+ // Contract fixture only: this is not a real image decoder.
+ const processImage=async()=>({bytes:Buffer.from(bytes),mimeType:'image/png',width:1,height:1,reencoded:true,metadataRemoved:true});
+ const service=app=>createMediaService({applicationId:app,objectStore:createFilesystemMediaObjectStore({rootDir:root}),metadataStore:createPostgresMediaMetadataStore(pool),keyProvider:createKeyProvider({activeKeyId:'pilot-key',resolveKey:id=>id==='pilot-key'?key:null}),processImage,authorize:c=>c.actorId===c.ownerId});
+ let uploaded;
+ try{
+  uploaded=await service(applicationId).upload({actorId:ownerId,ownerId,bytes});
+  const restarted=service(applicationId);
+  assert.deepEqual((await restarted.get({actorId:ownerId,objectId:uploaded.objectId})).bytes,bytes);
+  assert.equal(await restarted.get({actorId:'other',objectId:uploaded.objectId}),null);
+  assert.equal(await service(applicationId+'-other').get({actorId:ownerId,objectId:uploaded.objectId}),null);
+  assert.equal(await restarted.delete({actorId:ownerId,objectId:uploaded.objectId}),true);
+  assert.equal(await restarted.get({actorId:ownerId,objectId:uploaded.objectId}),null);
+ }finally{
+  try{if(uploaded)await service(applicationId).delete({actorId:ownerId,objectId:uploaded.objectId});}
+  finally{key.fill(0);await pool.end();await rm(root,{recursive:true,force:true});}
+ }
+});

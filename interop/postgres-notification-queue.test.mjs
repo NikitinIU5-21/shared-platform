@@ -485,3 +485,33 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
 
   }finally{await pool.end();}
 });
+
+test('v0.1.0 pilot: notification queue survives reconstruction and isolates applications',async()=>{
+ if(!process.env.TEST_PG_URL)throw Error('TEST_PG_URL required');
+ const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL});
+ const app='pilot-notify-'+randomUUID(),key=Buffer.alloc(32,42),lookup=Buffer.alloc(32,43);
+ const queue=applicationId=>createNotificationQueue({store:createPostgresNotificationQueueStore(pool),applicationId,activeKeyId:'pilot-key',getEncryptionKey:id=>id==='pilot-key'?key:null,lookupKey:lookup,providerScopes:{email:'pilot-smtp'},minIntervalMs:{email:1000}});
+ const service=createNotificationService({applicationName:'Pilot',transports:{}});
+ const input={idempotencyKey:'pilot-event',ownerId:'synthetic-owner',message:service.prepare({channel:'email',to:'pilot@example.invalid',kind:'password_changed'})};
+ try{
+  const first=await queue(app).enqueue(input);
+  const restarted=queue(app);
+  const duplicate=await restarted.enqueue(input);
+  assert.equal(duplicate.duplicate,true);
+  assert.equal(duplicate.jobId,first.jobId);
+  assert.equal(await queue(app+'-other').claim(),null);
+  const messages=[];
+  const worker=createNotificationWorker({queue:restarted,transports:{email:async m=>{messages.push(m);return true;}}});
+  assert.equal((await worker.runOnce()).status,'sent');
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].destination,'pilot@example.invalid');
+  assert.deepEqual(await worker.runOnce(),{processed:false});
+  const history=await queue(app).listHistory({ownerId:'synthetic-owner'});
+  assert.equal(history.items.length,1);
+  assert.equal(history.items[0].jobId,first.jobId);
+  assert.equal(history.items[0].status,'sent');
+ }finally{
+  try{await pool.query('DELETE FROM shared_notification_jobs WHERE application_id=$1',[app]);await pool.query('DELETE FROM shared_notification_rate_limits WHERE application_id=$1',[app]);}
+  finally{key.fill(0);lookup.fill(0);await pool.end();}
+ }
+});

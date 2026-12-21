@@ -668,3 +668,39 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
 
   }finally{await pool.end();}
 });
+
+test('v0.1.0 pilot: persistent login, restart and application isolation',async()=>{
+ if(!process.env.TEST_PG_URL)throw Error('TEST_PG_URL required');
+ const {createSessionService}=await import('@nikitiniu5-21/auth-core/sessions');
+ const app='pilot-'+randomUUID(),other=app+'-other';
+ let pool=new pg.Pool({connectionString:process.env.TEST_PG_URL});
+ try{
+  const store=createPostgresAccountStore(pool);
+  const registration=createAccountRegistration({store,applicationId:app,policy:{mode:'open',allowAdminCreation:false}});
+  const input={login:'pilot.user',password:'Synthetic pilot passphrase 2026'};
+  const created=await registration.register(input,{channel:'self'});
+  assert.equal(created.created,true);
+  const auth=createPasswordLogin({store,applicationId:app});
+  assert.equal((await auth.login(input)).authenticated,false);
+  assert.equal(await auth.activate(created.account.subjectId,{administratorAuthorized:false}),false);
+  assert.equal(await auth.activate(created.account.subjectId,{administratorAuthorized:true}),true);
+  const signed=await auth.login(input);
+  assert.equal(signed.authenticated,true);
+  await pool.end();
+  pool=new pg.Pool({connectionString:process.env.TEST_PG_URL});
+  const sessionStore=createPostgresSessionStore(pool);
+  const service=createSessionService({store:sessionStore,applicationId:app});
+  const foreign=createSessionService({store:sessionStore,applicationId:other});
+  assert.equal((await service.verify(signed.token)).subjectId,created.account.subjectId);
+  assert.equal(await foreign.verify(signed.token),null);
+  await foreign.revoke(signed.token);
+  assert.ok(await service.verify(signed.token));
+  await service.revoke(signed.token);
+  assert.equal(await service.verify(signed.token),null);
+ }finally{
+  try{
+   await pool.query('DELETE FROM shared_auth_sessions WHERE application_id=$1',[app]);
+   await pool.query('DELETE FROM shared_auth_accounts WHERE application_id=$1',[app]);
+  }finally{await pool.end();}
+ }
+});
