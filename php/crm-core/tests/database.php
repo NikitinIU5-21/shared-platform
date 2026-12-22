@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService'] as $class)require __DIR__.'/../src/'.$class.'.php';
+foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService','PdoAssignmentStore','AssignmentService'] as $class)require __DIR__.'/../src/'.$class.'.php';
 require __DIR__.'/../../security-core/src/Envelope.php';
 use SharedPlatform\Crm\ContactPointCodec;
 use SharedPlatform\Crm\PdoContactPointStore;
@@ -14,7 +14,7 @@ foreach(['PG','MYSQL'] as $engine){
  if(!$dsn)throw new RuntimeException('Missing test DSN '.$engine);
  $db=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
  $schema=$engine==='PG'?'postgresql':'mysql';
- foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
+ foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
  $app='crm-php-'.bin2hex(random_bytes(12));$ctx=['workspaceId'=>'studio-a','actorId'=>'staff'];
  $store=new PdoContactStore($db);$crm=new ContactService($app,$store,fn($s)=>$s['actorId']==='staff');
  try{
@@ -49,9 +49,19 @@ foreach(['PG','MYSQL'] as $engine){
    try{$links->link($ctx,$second['id'],$account,$proof);throw new LogicException('Expected unique link collision');}catch(PDOException $e){check(in_array((string)$e->getCode(),['23505','23000'],true));}
   }
   check($links->link($ctx,$second['id'],'account-b','proof-b')['accountId']==='account-b');
+  $assign=new \SharedPlatform\Crm\AssignmentService($app,new \SharedPlatform\Crm\PdoAssignmentStore($db),$auth);
+  $db->prepare('INSERT INTO crm_staff_memberships(application_id,workspace_id,staff_id,active) VALUES(?,?,?,true)')->execute([$app,'studio-a','teacher']);
+  $db->prepare('INSERT INTO crm_staff_memberships(application_id,workspace_id,staff_id,active) VALUES(?,?,?,true)')->execute([$app,'studio-b','foreign-teacher']);
+  denied(fn()=>$assign->set($ctx,$c['id'],'foreign-teacher',0));
+  denied(fn()=>$assign->set(array_replace($ctx,['actorId'=>'guest']),$c['id'],'teacher',0));
+  check($assign->set($ctx,$c['id'],'teacher',0)['revision']===1);
+  denied(fn()=>$assign->set($ctx,$c['id'],null,0));
+  check($assign->set($ctx,$c['id'],null,1)['revision']===2);
+  $db->prepare('UPDATE crm_staff_memberships SET active=false WHERE application_id=? AND workspace_id=? AND staff_id=?')->execute([$app,'studio-a','teacher']);
+  denied(fn()=>$assign->set($ctx,$c['id'],'teacher',2));
   check($crm->archive($ctx,$c['id'],2)['status']==='archived');
   check($points->get($ctx,$c['id'],$p['pointId'],'email')===null);
   check(count($crm->list($ctx)['entries'])===2);
- }finally{foreach(['crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
+ }finally{foreach(['crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
  echo "CRM $engine passed\n";
 }
