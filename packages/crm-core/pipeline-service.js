@@ -19,6 +19,18 @@ export function createPipelineService({applicationId,store,authorize}){
    if(!stages.some(s=>s.outcome==='open'))throw Error('CRM open stage required');
    return store.createPipeline(await scope(ctx,'pipeline.create',{pipelineId:randomUUID(),title:title(input.title),stages}));
   },
+  async updatePipeline(ctx,pipelineId,expectedRevision,input){
+   if(typeof store.updatePipeline!=='function')throw Error('CRM pipeline update store required');
+   if(!Number.isSafeInteger(expectedRevision)||expectedRevision<1||expectedRevision>=Number.MAX_SAFE_INTEGER)throw Error('Invalid CRM pipeline revision');
+   if(typeof input.active!=='boolean'||!Array.isArray(input.stages)||input.stages.length<1||input.stages.length>100)throw Error('Invalid CRM pipeline configuration');
+   const stages=Object.freeze(input.stages.map((s,position)=>{
+    if(typeof s.active!=='boolean'||!['open','won','lost'].includes(s.outcome))throw Error('Invalid CRM stage configuration');
+    return Object.freeze({stageId:s.stageId===null?randomUUID():id(s.stageId),title:title(s.title),position,outcome:s.outcome,active:s.active});
+   }));
+   if(new Set(stages.map(s=>s.stageId)).size!==stages.length)throw Error('Duplicate CRM stage');
+   if(input.active&&!stages.some(s=>s.active&&s.outcome==='open'))throw Error('CRM active open stage required');
+   return store.updatePipeline(await scope(ctx,'pipeline.update',{pipelineId:id(pipelineId),expectedRevision,title:title(input.title),active:input.active,stages}));
+  },
   async createDeal(ctx,contactId,pipelineId,stageId){
    return store.createDeal(await scope(ctx,'deal.create',{dealId:randomUUID(),contactId:id(contactId),pipelineId:id(pipelineId),stageId:id(stageId)}));
   },
