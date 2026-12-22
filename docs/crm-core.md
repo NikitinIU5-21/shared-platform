@@ -1,0 +1,31 @@
+# CRM Core — initial contract
+
+Status: proposed, pre-release. Issue #144; first consumer MyVocalDiary #142.
+
+## Boundaries
+CRM owns contacts, organizations, assignments, pipelines, activities, tags and tasks. Auth owns accounts and credentials; Calendar owns bookings and recurrence; Billing owns monetary records and entitlements. No central service. Each application owns its database and configuration.
+
+## Entities
+Every record has applicationId and workspaceId; identifiers are opaque, immutable and scoped. A workspace represents a solo professional or organization, not an authentication role.
+- Contact: id, displayName, status (active/archived), optional verified account link, revision, createdAt, updatedAt.
+- ContactPoint: contactId, kind, encrypted value, verification state; no plaintext in audit.
+- Assignment: contactId, staff accountId, role; many-to-many.
+- Pipeline and Stage: configurable names, stable IDs, ordering; Deal references contact and stage.
+- Activity: contactId, actorId, type, timestamp, optional protected notes.
+- Task: assigneeId, contactId, dueAt, status, revision.
+- Tag: workspace-scoped label; contact-tag relation.
+
+## Initial service contract
+createContact, getContact, updateContact, archiveContact, listContacts. Server supplies trusted application/workspace/actor context. Explicit authorization on every operation; deny by default. Storage adapters must enforce scope, unique identifiers and optimistic concurrency. List uses bounded cursor pagination and deterministic ordering. Archive is not physical deletion. Account linking requires separate verified authorization, never automatic matching by phone/email.
+
+## Safety
+Audit mutations with actor, operation, scoped record ID and outcome; no contact details in logs. Durable adapters must atomically persist mutation and audit/outbox or fail closed. Use Security Core for protected fields. No automatic deletion or cross-workspace search. Retention and export require separate authorization and hold checks. Notification integration via scoped event/outbox, not direct delivery inside transaction.
+
+## Delivery sequence
+1. Node contract and in-memory synthetic fixture, scope and concurrency tests.
+2. PostgreSQL/MySQL migrations after checking existing open PR migration numbers; PHP parity.
+3. Account links, assignments, pipelines, tasks and activities.
+4. Integration with Calendar/Billing and backup coverage.
+5. Independent consumer installation and final CI.
+
+No real data, deployment, external services or production approval. In-memory adapter is not production storage. Exact APIs and schema remain subject to review.
