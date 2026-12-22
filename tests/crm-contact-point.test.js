@@ -13,8 +13,13 @@ test('CRM protected contact point authorization and binding',async()=>{
  assert.equal(await codec.open(r,envelope),value);
  assert.notEqual((await codec.seal(r,value,'fixture-key')).iv,envelope.iv);
  const before=reads;
- await assert.rejects(codec.open({...r,actorId:'guest'},envelope),/denied/);
+ await assert.rejects(codec.seal({...r,applicationId:'app-b'},value,'fixture-key'),/application mismatch/);
+ await assert.rejects(codec.open({...r,applicationId:'app-b'},envelope),/application mismatch/);
  assert.equal(reads,before);
+ assert.equal(await codec.open({...r,applicationId:'app-a'},envelope),value);
+ const afterMatch=reads;
+ await assert.rejects(codec.open({...r,actorId:'guest'},envelope),/denied/);
+ assert.equal(reads,afterMatch);
  for(const patch of [{workspaceId:'studio-b'},{contactId:'contact-b'},{pointId:'point-b'},{kind:'phone'}])await assert.rejects(codec.open({...r,...patch},envelope));
  await assert.rejects(make('app-b').open(r,envelope));
  const tag=Buffer.from(envelope.tag,'base64');tag[0]^=1;
