@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService'] as $class)require __DIR__.'/../src/'.$class.'.php';
+foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService'] as $class)require __DIR__.'/../src/'.$class.'.php';
 require __DIR__.'/../../security-core/src/Envelope.php';
 use SharedPlatform\Crm\ContactPointCodec;
 use SharedPlatform\Crm\PdoContactPointStore;
@@ -14,7 +14,7 @@ foreach(['PG','MYSQL'] as $engine){
  if(!$dsn)throw new RuntimeException('Missing test DSN '.$engine);
  $db=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
  $schema=$engine==='PG'?'postgresql':'mysql';
- foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
+ foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
  $app='crm-php-'.bin2hex(random_bytes(12));$ctx=['workspaceId'=>'studio-a','actorId'=>'staff'];
  $store=new PdoContactStore($db);$crm=new ContactService($app,$store,fn($s)=>$s['actorId']==='staff');
  try{
@@ -41,9 +41,17 @@ foreach(['PG','MYSQL'] as $engine){
   $q->execute([$app,$ctx['workspaceId'],$p['pointId'],$ctx['actorId']]);
   try{$points->update($ctx,$c['id'],$p['pointId'],'email',2,'rollback@example.invalid');throw new LogicException('Expected audit collision');}catch(PDOException $e){check(in_array((string)$e->getCode(),['23505','23000'],true));}
   check($points->get($ctx,$c['id'],$p['pointId'],'email')['value']==='new@example.invalid');
+  $links=new \SharedPlatform\Crm\AccountLinkService($app,new \SharedPlatform\Crm\PdoAccountLinkStore($db),$auth,fn($s)=>$s+['verified'=>true]);
+  $second=$crm->create($ctx,['displayName'=>'Second synthetic']);
+  denied(fn()=>$links->link(array_replace($ctx,['actorId'=>'guest']),$c['id'],'account-a','proof-a'));
+  check($links->link($ctx,$c['id'],'account-a','proof-a')['accountId']==='account-a');
+  foreach([['account-a','proof-b'],['account-b','proof-a']] as [$account,$proof]){
+   try{$links->link($ctx,$second['id'],$account,$proof);throw new LogicException('Expected unique link collision');}catch(PDOException $e){check(in_array((string)$e->getCode(),['23505','23000'],true));}
+  }
+  check($links->link($ctx,$second['id'],'account-b','proof-b')['accountId']==='account-b');
   check($crm->archive($ctx,$c['id'],2)['status']==='archived');
   check($points->get($ctx,$c['id'],$p['pointId'],'email')===null);
-  check(count($crm->list($ctx)['entries'])===1);
- }finally{foreach(['crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
+  check(count($crm->list($ctx)['entries'])===2);
+ }finally{foreach(['crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
  echo "CRM $engine passed\n";
 }
