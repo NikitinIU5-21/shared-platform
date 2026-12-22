@@ -12,3 +12,5 @@ CREATE TABLE IF NOT EXISTS crm_contact_points (
  PRIMARY KEY(application_id,workspace_id,point_id),
  FOREIGN KEY(application_id,workspace_id,contact_id) REFERENCES crm_contacts(application_id,workspace_id,contact_id) ON DELETE RESTRICT
 );
+
+CREATE INDEX IF NOT EXISTS crm_contact_points_contact_idx ON crm_contact_points(application_id,workspace_id,contact_id);
