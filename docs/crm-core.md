@@ -38,3 +38,7 @@ Contact points use opaque UUIDs, kind (email, phone, telegram, other), verificat
 
 ## Adapter status
 Node PostgreSQL integration passed CI 51042620430; subsequent MySQL, PHP PDO and Node/PHP wire tests are written and wired into CI but not yet verified. PR #145 remains draft. No numbered migrations or deployment.
+
+## Protected contact persistence checkpoint
+
+Node.js PostgreSQL/MySQL adapters and PHP PDO service/store are implemented. CI run 51099896224 at de91b6127ad439bd648fdc03d788331269e4d3a1 completed all five jobs successfully. Shared-schema test files execute sequentially to avoid concurrent DDL races; concurrent mutation checks remain enabled. This is synthetic test evidence, not production approval. Remaining: cross-runtime protected persistence, scoped key lifecycle, account linking, assignments, pipelines, activities, tasks, package exports and release review.
