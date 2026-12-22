@@ -29,3 +29,6 @@ Audit mutations with actor, operation, scoped record ID and outcome; no contact 
 5. Independent consumer installation and final CI.
 
 No real data, deployment, external services or production approval. In-memory adapter is not production storage. Exact APIs and schema remain subject to review.
+
+## Implementation progress
+Node contact service and synthetic memory adapter implemented; lifecycle tests written, CI not yet verified. Private workspace package @nikitiniu5-21/crm-core declared. Draft PostgreSQL and MySQL contact schemas live under packages/crm-core/schema; not numbered migrations and not applied. SQL adapters must enforce scoped queries, revision CAS, UTC timestamps, and transactional audit before production use. Display names are currently plaintext; protected field storage and retention are pending.
