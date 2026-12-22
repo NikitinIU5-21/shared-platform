@@ -207,6 +207,7 @@ jobs:
           php -l php/auth-core/tests/accounts-mysql.php
           php -l php/notification-core/tests/queue-mysql.php
           php php/auth-core/tests/mysql.php
+          php php/crm-core/tests/database.php
           php php/auth-core/tests/accounts-mysql.php
           php php/notification-core/tests/queue-mysql.php
           php php/security-core/tests/key-inventory-mysql.php
