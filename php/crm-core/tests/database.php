@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
-foreach(['ContactStore','ContactService','PdoContactStore'] as $class)require __DIR__.'/../src/'.$class.'.php';
+foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService'] as $class)require __DIR__.'/../src/'.$class.'.php';
+require __DIR__.'/../../security-core/src/Envelope.php';
+use SharedPlatform\Crm\ContactPointCodec;
+use SharedPlatform\Crm\PdoContactPointStore;
+use SharedPlatform\Crm\ContactPointService;
 use SharedPlatform\Crm\ContactService;
 use SharedPlatform\Crm\PdoContactStore;
 function check(bool $ok):void{if(!$ok)throw new RuntimeException('CRM assertion failed');}
@@ -10,7 +14,7 @@ foreach(['PG','MYSQL'] as $engine){
  if(!$dsn)throw new RuntimeException('Missing test DSN '.$engine);
  $db=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
  $schema=$engine==='PG'?'postgresql':'mysql';
- foreach(['.sql','-audit.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
+ foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
  $app='crm-php-'.bin2hex(random_bytes(12));$ctx=['workspaceId'=>'studio-a','actorId'=>'staff'];
  $store=new PdoContactStore($db);$crm=new ContactService($app,$store,fn($s)=>$s['actorId']==='staff');
  try{
@@ -25,8 +29,21 @@ foreach(['PG','MYSQL'] as $engine){
   denied(fn()=>$crm->update($ctx,$c['id'],2,['displayName'=>'Rollback']));
   check($crm->get($ctx,$c['id'])['displayName']==='Updated');
   $db->prepare('DELETE FROM crm_contact_audit WHERE application_id=? AND revision=3')->execute([$app]);
+  $key=random_bytes(32);$auth=fn($s)=>$s['actorId']==='staff';
+  $points=new ContactPointService($app,new PdoContactPointStore($db),new ContactPointCodec($app,fn($id)=>$key,$auth),$auth,fn($s)=>'fixture-key');
+  $p=$points->create($ctx,$c['id'],'email','fixture@example.invalid');
+  check($points->get($ctx,$c['id'],$p['pointId'],'email')['value']==='fixture@example.invalid');
+  check($points->get(array_replace($ctx,['workspaceId'=>'other']),$c['id'],$p['pointId'],'email')===null);
+  denied(fn()=>$points->get(array_replace($ctx,['actorId'=>'guest']),$c['id'],$p['pointId'],'email'));
+  check($points->update($ctx,$c['id'],$p['pointId'],'email',1,'new@example.invalid')['revision']===2);
+  denied(fn()=>$points->update($ctx,$c['id'],$p['pointId'],'email',1,'stale@example.invalid'));
+  $q=$db->prepare("INSERT INTO crm_contact_point_audit(application_id,workspace_id,point_id,actor_id,action,revision,occurred_at) VALUES(?,?,?,?,'contactPoint.update',3,CURRENT_TIMESTAMP)");
+  $q->execute([$app,$ctx['workspaceId'],$p['pointId'],$ctx['actorId']]);
+  try{$points->update($ctx,$c['id'],$p['pointId'],'email',2,'rollback@example.invalid');throw new LogicException('Expected audit collision');}catch(PDOException $e){check(in_array((string)$e->getCode(),['23505','23000'],true));}
+  check($points->get($ctx,$c['id'],$p['pointId'],'email')['value']==='new@example.invalid');
   check($crm->archive($ctx,$c['id'],2)['status']==='archived');
+  check($points->get($ctx,$c['id'],$p['pointId'],'email')===null);
   check(count($crm->list($ctx)['entries'])===1);
- }finally{foreach(['crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
+ }finally{foreach(['crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
  echo "CRM $engine passed\n";
 }
