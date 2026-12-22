@@ -61,6 +61,11 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  const moves=await Promise.allSettled([pipeline.moveDeal(ctx,deal.dealId,won.stageId,1),pipeline.moveDeal(ctx,deal.dealId,lost.stageId,1)]);
  assert.equal(moves.filter(x=>x.status==='fulfilled').length,1);
  await assert.rejects(pipeline.moveDeal(ctx,deal.dealId,open.stageId,1),/revision conflict/);
+ const moved=moves.find(x=>x.status==='fulfilled').value;
+ await pool.query("INSERT INTO crm_deal_audit(application_id,workspace_id,deal_id,pipeline_id,actor_id,previous_stage_id,stage_id,action,revision,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7,'deal.move',3,CURRENT_TIMESTAMP)",[applicationId,ctx.workspaceId,deal.dealId,pipe.pipelineId,ctx.actorId,moved.stageId,open.stageId]);
+ await assert.rejects(pipeline.moveDeal(ctx,deal.dealId,open.stageId,2),{code:'23505'});
+ await pool.query('DELETE FROM crm_deal_audit WHERE application_id=$1 AND workspace_id=$2 AND deal_id=$3 AND revision=3',[applicationId,ctx.workspaceId,deal.dealId]);
+ assert.equal((await pipeline.moveDeal(ctx,deal.dealId,open.stageId,2)).revision,3);
  const value='fixture@example.invalid';
  const p=await points.create(ctx,c.id,'email',value);
  assert.equal((await points.get(ctx,c.id,p.pointId,'email')).value,value);
