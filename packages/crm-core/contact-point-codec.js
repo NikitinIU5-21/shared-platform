@@ -4,6 +4,7 @@ const kinds=new Set(['email','phone','telegram','max','other','displayName']);
 export function createContactPointCodec({applicationId,keyProvider,authorize}){
  if(!validId(applicationId)||typeof authorize!=='function'||typeof keyProvider?.getKey!=='function')throw new TypeError('Invalid CRM codec configuration');
  async function scope(r,action){
+  if(Object.hasOwn(r,'applicationId')&&r.applicationId!==applicationId)throw new Error('CRM application mismatch');
   if(!['workspaceId','contactId','pointId','actorId'].every(k=>validId(r[k]))||!kinds.has(r.kind))throw new TypeError('Invalid contact point scope');
   if(await authorize({applicationId,workspaceId:r.workspaceId,contactId:r.contactId,pointId:r.pointId,actorId:r.actorId,kind:r.kind,action})!==true)throw new Error('CRM access denied');
   return {applicationId,ownerId:r.workspaceId,objectId:'crm:'+r.pointId};
