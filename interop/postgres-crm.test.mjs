@@ -1,0 +1,34 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import pg from 'pg';
+import {createContactService} from '../packages/crm-core/index.js';
+import {createPostgresContactStore} from '../packages/crm-core/postgres-store.js';
+test('CRM PostgreSQL lifecycle and atomic audit',async()=>{
+ if(!process.env.TEST_PG_URL)throw Error('TEST_PG_URL required');
+ const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL});
+ const applicationId='crm-test-'+randomUUID();
+ const ctx={workspaceId:'studio-a',actorId:'staff'};
+ try{
+  for(const file of ['postgresql.sql','postgresql-audit.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
+  const store=createPostgresContactStore(pool);
+  const crm=createContactService({applicationId,store,authorize:s=>s.actorId==='staff'});
+  const c=await crm.create(ctx,{displayName:'Synthetic student'});
+  assert.equal(await crm.get({...ctx,workspaceId:'studio-b'},c.id),null);
+  assert.equal(await createContactService({applicationId:'foreign-'+applicationId,store,authorize:()=>true}).get(ctx,c.id),null);
+  const results=await Promise.allSettled(['First','Second'].map(displayName=>crm.update(ctx,c.id,1,{displayName})));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(results.filter(r=>r.status==='rejected').length,1);
+  // Force a unique audit collision for the next revision.
+  await pool.query("INSERT INTO crm_contact_audit(application_id,workspace_id,contact_id,actor_id,action,revision) VALUES($1,$2,$3,$4,'contact.update',3)",[applicationId,ctx.workspaceId,c.id,ctx.actorId]);
+  await assert.rejects(crm.update(ctx,c.id,2,{displayName:'Rollback fixture'}),{code:'23505'});
+  assert.equal((await crm.get(ctx,c.id)).revision,2);
+  assert.notEqual((await crm.get(ctx,c.id)).displayName,'Rollback fixture');
+  await pool.query('DELETE FROM crm_contact_audit WHERE application_id=$1 AND revision=3',[applicationId]);
+  assert.equal((await crm.archive(ctx,c.id,2)).status,'archived');
+  assert.equal((await pool.query('SELECT revision FROM crm_contact_audit WHERE application_id=$1 ORDER BY revision',[applicationId])).rows.map(r=>Number(r.revision)).join(','),'1,2,3');
+ }finally{
+  try{await pool.query('DELETE FROM crm_contact_audit WHERE application_id=$1',[applicationId]);await pool.query('DELETE FROM crm_contacts WHERE application_id=$1',[applicationId]);}finally{await pool.end();}
+ }
+});
