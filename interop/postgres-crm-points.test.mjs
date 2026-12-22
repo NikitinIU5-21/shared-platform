@@ -1,3 +1,5 @@
+import {createAccountLinkService} from '../packages/crm-core/account-link-service.js';
+import {createPostgresAccountLinkStore} from '../packages/crm-core/postgres-account-link-store.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
@@ -16,12 +18,20 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  const authorize=s=>s.actorId==='staff',key=randomBytes(32);
  let initialized=false;
  try{
- for(const file of ['postgresql.sql','postgresql-audit.sql','postgresql-contact-points.sql','postgresql-contact-point-audit.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
+ for(const file of ['postgresql.sql','postgresql-audit.sql','postgresql-contact-points.sql','postgresql-contact-point-audit.sql','postgresql-account-links.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
  initialized=true;
  const crm=createContactService({applicationId,store:createPostgresContactStore(pool),authorize});
  const codec=createContactPointCodec({applicationId,keyProvider:{getKey:()=>key},authorize});
  const points=createContactPointService({applicationId,store:createPostgresContactPointStore(pool),codec,authorize,activeKeyId:()=> 'fixture-key'});
  const c=await crm.create(ctx,{displayName:'Synthetic'});
+ const links=createAccountLinkService({applicationId,store:createPostgresAccountLinkStore(pool),authorize,verifyEvidence:s=>({...s,verified:true})});
+ const second=await crm.create(ctx,{displayName:'Second synthetic'});
+ const attempts=await Promise.allSettled([links.link(ctx,c.id,'account-one','proof-one'),links.link(ctx,c.id,'account-two','proof-two')]);
+ assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1);
+ const winner=attempts.find(x=>x.status==='fulfilled').value;
+ await assert.rejects(links.link(ctx,second.id,winner.accountId,'proof-three'));
+ await assert.rejects(links.link(ctx,second.id,'account-three',winner.accountId==='account-one'?'proof-one':'proof-two'));
+ await links.link(ctx,second.id,'account-three','proof-four');
  const value='fixture@example.invalid';
  const p=await points.create(ctx,c.id,'email',value);
  assert.equal((await points.get(ctx,c.id,p.pointId,'email')).value,value);
@@ -44,5 +54,5 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  await crm.archive(ctx,c.id,1);
  assert.equal(await points.get(ctx,c.id,p.pointId,'email'),null);
  await assert.rejects(points.update(ctx,c.id,p.pointId,'email',3,value));
- }finally{try{if(initialized)for(const table of ['crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=$1',[applicationId]);}finally{await pool.end();}}
+ }finally{try{if(initialized)for(const table of ['crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=$1',[applicationId]);}finally{await pool.end();}}
 });
