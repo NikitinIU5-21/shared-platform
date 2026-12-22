@@ -30,6 +30,21 @@ final class PipelineService {
   if(!$open)throw new RuntimeException('CRM open stage required');
   return $this->store->createPipeline($this->scope($ctx,'pipeline.create',['pipelineId'=>self::uuid(),'title'=>self::title($input['title']??null),'stages'=>$rows]));
  }
+ public function updatePipeline(array $ctx,string $pipelineId,int $expectedRevision,array $input):array{
+  if($expectedRevision<1||$expectedRevision>=9007199254740991)throw new RuntimeException('Invalid CRM pipeline revision');
+  $stages=$input['stages']??null;
+  if(!is_bool($input['active']??null)||!is_array($stages)||!array_is_list($stages)||count($stages)<1||count($stages)>100)throw new RuntimeException('Invalid CRM pipeline configuration');
+  $rows=[];$seen=[];$open=false;
+  foreach($stages as $position=>$s){
+   if(!is_array($s)||!is_bool($s['active']??null)||!in_array($s['outcome']??null,['open','won','lost'],true)||!array_key_exists('stageId',$s))throw new RuntimeException('Invalid CRM stage configuration');
+   $id=$s['stageId']===null?self::uuid():self::id($s['stageId']);
+   if(isset($seen[$id]))throw new RuntimeException('Duplicate CRM stage');
+   $seen[$id]=true;$open=$open||($s['active']&&$s['outcome']==='open');
+   $rows[]=['stageId'=>$id,'title'=>self::title($s['title']??null),'position'=>$position,'outcome'=>$s['outcome'],'active'=>$s['active']];
+  }
+  if($input['active']&&!$open)throw new RuntimeException('CRM active open stage required');
+  return $this->store->updatePipeline($this->scope($ctx,'pipeline.update',['pipelineId'=>self::id($pipelineId),'expectedRevision'=>$expectedRevision,'title'=>self::title($input['title']??null),'active'=>$input['active'],'stages'=>$rows]));
+ }
  public function createDeal(array $ctx,string $contactId,string $pipelineId,string $stageId):array{
   return $this->store->createDeal($this->scope($ctx,'deal.create',['dealId'=>self::uuid(),'contactId'=>self::id($contactId),'pipelineId'=>self::id($pipelineId),'stageId'=>self::id($stageId)]));
  }
