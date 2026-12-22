@@ -9,6 +9,7 @@ final class ContactPointCodec {
   return $v;
  }
  private function scope(array $r,string $action):array{
+  if(array_key_exists('applicationId',$r)&&$r['applicationId']!==$this->applicationId)throw new \RuntimeException('CRM application mismatch');
   foreach(['workspaceId','contactId','pointId','actorId'] as $k)self::id($r[$k]??null);
   if(!in_array($r['kind']??null,['email','phone','telegram','max','other','displayName'],true))throw new \InvalidArgumentException('Invalid contact point kind');
   $s=['applicationId'=>$this->applicationId,'action'=>$action];
