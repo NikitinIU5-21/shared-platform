@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService','PdoAssignmentStore','AssignmentService'] as $class)require __DIR__.'/../src/'.$class.'.php';
+foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService','PdoAssignmentStore','AssignmentService','PdoPipelineStore','PipelineService'] as $class)require __DIR__.'/../src/'.$class.'.php';
 require __DIR__.'/../../security-core/src/Envelope.php';
 use SharedPlatform\Crm\ContactPointCodec;
 use SharedPlatform\Crm\PdoContactPointStore;
@@ -14,7 +14,7 @@ foreach(['PG','MYSQL'] as $engine){
  if(!$dsn)throw new RuntimeException('Missing test DSN '.$engine);
  $db=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
  $schema=$engine==='PG'?'postgresql':'mysql';
- foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
+ foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql','-pipelines.sql','-deal-audit.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
  $app='crm-php-'.bin2hex(random_bytes(12));$ctx=['workspaceId'=>'studio-a','actorId'=>'staff'];
  $store=new PdoContactStore($db);$crm=new ContactService($app,$store,fn($s)=>$s['actorId']==='staff');
  try{
@@ -59,9 +59,20 @@ foreach(['PG','MYSQL'] as $engine){
   check($assign->set($ctx,$c['id'],null,1)['revision']===2);
   $db->prepare('UPDATE crm_staff_memberships SET active=false WHERE application_id=? AND workspace_id=? AND staff_id=?')->execute([$app,'studio-a','teacher']);
   denied(fn()=>$assign->set($ctx,$c['id'],'teacher',2));
+  $pipeline=new \SharedPlatform\Crm\PipelineService($app,new \SharedPlatform\Crm\PdoPipelineStore($db),$auth);
+  $config=['title'=>'Synthetic pipeline','stages'=>[['title'=>'New','outcome'=>'open'],['title'=>'Won','outcome'=>'won']]];
+  denied(fn()=>$pipeline->createPipeline(array_replace($ctx,['actorId'=>'guest']),$config));
+  $pipe=$pipeline->createPipeline($ctx,$config);$other=$pipeline->createPipeline($ctx,$config);
+  [$open,$won]=$pipe['stages'];
+  denied(fn()=>$pipeline->createDeal($ctx,$c['id'],$pipe['pipelineId'],$won['stageId']));
+  $deal=$pipeline->createDeal($ctx,$c['id'],$pipe['pipelineId'],$open['stageId']);
+  denied(fn()=>$pipeline->moveDeal($ctx,$deal['dealId'],$other['stages'][0]['stageId'],1));
+  denied(fn()=>$pipeline->moveDeal(array_replace($ctx,['workspaceId'=>'other']),$deal['dealId'],$won['stageId'],1));
+  check($pipeline->moveDeal($ctx,$deal['dealId'],$won['stageId'],1)['revision']===2);
+  denied(fn()=>$pipeline->moveDeal($ctx,$deal['dealId'],$open['stageId'],1));
   check($crm->archive($ctx,$c['id'],2)['status']==='archived');
   check($points->get($ctx,$c['id'],$p['pointId'],'email')===null);
   check(count($crm->list($ctx)['entries'])===2);
- }finally{foreach(['crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
+ }finally{foreach(['crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
  echo "CRM $engine passed\n";
 }
