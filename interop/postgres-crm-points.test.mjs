@@ -1,3 +1,5 @@
+import {createAssignmentService} from '../packages/crm-core/assignment-service.js';
+import {createPostgresAssignmentStore} from '../packages/crm-core/postgres-assignment-store.js';
 import {createAccountLinkService} from '../packages/crm-core/account-link-service.js';
 import {createPostgresAccountLinkStore} from '../packages/crm-core/postgres-account-link-store.js';
 import {test} from 'node:test';
@@ -18,7 +20,7 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  const authorize=s=>s.actorId==='staff',key=randomBytes(32);
  let initialized=false;
  try{
- for(const file of ['postgresql.sql','postgresql-audit.sql','postgresql-contact-points.sql','postgresql-contact-point-audit.sql','postgresql-account-links.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
+ for(const file of ['postgresql.sql','postgresql-audit.sql','postgresql-contact-points.sql','postgresql-contact-point-audit.sql','postgresql-account-links.sql','postgresql-assignments.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
  initialized=true;
  const crm=createContactService({applicationId,store:createPostgresContactStore(pool),authorize});
  const codec=createContactPointCodec({applicationId,keyProvider:{getKey:()=>key},authorize});
@@ -32,6 +34,15 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  await assert.rejects(links.link(ctx,second.id,winner.accountId,'proof-three'));
  await assert.rejects(links.link(ctx,second.id,'account-three',winner.accountId==='account-one'?'proof-one':'proof-two'));
  await links.link(ctx,second.id,'account-three','proof-four');
+ const assign=createAssignmentService({applicationId,store:createPostgresAssignmentStore(pool),authorize});
+ await pool.query('INSERT INTO crm_staff_memberships(application_id,workspace_id,staff_id,active) VALUES($1,$2,$3,true)',[applicationId,ctx.workspaceId,'teacher']);
+ await pool.query('INSERT INTO crm_staff_memberships(application_id,workspace_id,staff_id,active) VALUES($1,$2,$3,true)',[applicationId,'foreign','other-teacher']);
+ await assert.rejects(assign.set(ctx,c.id,'other-teacher',0),/active staff/);
+ await assert.rejects(assign.set({...ctx,actorId:'guest'},c.id,'teacher',0),/denied/);
+ const assignments=await Promise.allSettled([assign.set(ctx,c.id,'teacher',0),assign.set(ctx,c.id,null,0)]);
+ assert.equal(assignments.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal((await assign.set(ctx,c.id,null,1)).revision,2);
+ await assert.rejects(assign.set(ctx,c.id,'teacher',1),/revision conflict/);
  const value='fixture@example.invalid';
  const p=await points.create(ctx,c.id,'email',value);
  assert.equal((await points.get(ctx,c.id,p.pointId,'email')).value,value);
@@ -54,5 +65,5 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  await crm.archive(ctx,c.id,1);
  assert.equal(await points.get(ctx,c.id,p.pointId,'email'),null);
  await assert.rejects(points.update(ctx,c.id,p.pointId,'email',3,value));
- }finally{try{if(initialized)for(const table of ['crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=$1',[applicationId]);}finally{await pool.end();}}
+ }finally{try{if(initialized)for(const table of ['crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=$1',[applicationId]);}finally{await pool.end();}}
 });
