@@ -20,7 +20,7 @@ test('MySQL encrypted contact point lifecycle',async()=>{
  const authorize=s=>s.actorId==='staff',key=randomBytes(32);
  let initialized=false;
  try{
- for(const file of ['mysql.sql','mysql-audit.sql','mysql-contact-points.sql','mysql-contact-point-audit.sql','mysql-account-links.sql','mysql-assignments.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
+ for(const file of ['mysql.sql','mysql-audit.sql','mysql-contact-points.sql','mysql-contact-point-audit.sql','mysql-account-links.sql','mysql-assignments.sql']){const sql=await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8');for(const statement of sql.split(';').map(s=>s.trim()).filter(Boolean))await pool.query(statement);}
  initialized=true;
  const crm=createContactService({applicationId,store:createMysqlContactStore(pool),authorize});
  const codec=createContactPointCodec({applicationId,keyProvider:{getKey:()=>key},authorize});
