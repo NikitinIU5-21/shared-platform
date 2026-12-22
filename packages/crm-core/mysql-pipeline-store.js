@@ -10,6 +10,25 @@ export function createMysqlPipelineStore(pool){
  for(const st of s.stages)await db.query('INSERT INTO crm_pipeline_stages(application_id,workspace_id,pipeline_id,stage_id,title,position,outcome,active) VALUES(?,?,?,?,?,?,?,true)',[...scope(s),s.pipelineId,st.stageId,st.title,st.position,st.outcome]);
  return {pipelineId:s.pipelineId,title:s.title,stages:s.stages,revision:1};
  }),
+ updatePipeline:s=>tx(async db=>{
+ const ids=[...scope(s),s.pipelineId];
+ const [p]=await db.query('SELECT revision FROM crm_pipelines WHERE application_id=? AND workspace_id=? AND pipeline_id=? FOR UPDATE',ids);
+ if(p.length!==1||Number(p[0].revision)!==s.expectedRevision)throw Error('CRM pipeline revision conflict');
+ const [old]=await db.query('SELECT stage_id,outcome FROM crm_pipeline_stages WHERE application_id=? AND workspace_id=? AND pipeline_id=? FOR UPDATE',ids);
+ const existing=new Map(old.map(r=>[r.stage_id,r.outcome]));
+ for(const [stageId,outcome] of existing){
+  const next=s.stages.find(st=>st.stageId===stageId);
+  if(!next||next.outcome!==outcome)throw Error('CRM existing stages must be retained with original outcome');
+ }
+ for(const st of s.stages){
+  if(existing.has(st.stageId))await db.query('UPDATE crm_pipeline_stages SET title=?,position=?,active=? WHERE application_id=? AND workspace_id=? AND pipeline_id=? AND stage_id=?',[st.title,st.position,st.active,...ids,st.stageId]);
+  else await db.query('INSERT INTO crm_pipeline_stages(application_id,workspace_id,pipeline_id,stage_id,title,position,outcome,active) VALUES(?,?,?,?,?,?,?,?)',[...ids,st.stageId,st.title,st.position,st.outcome,st.active]);
+ }
+ const revision=s.expectedRevision+1;
+ await db.query('UPDATE crm_pipelines SET title=?,active=?,revision=? WHERE application_id=? AND workspace_id=? AND pipeline_id=?',[s.title,s.active,revision,...ids]);
+ await db.query("INSERT INTO crm_pipeline_audit(application_id,workspace_id,pipeline_id,actor_id,action,revision,occurred_at) VALUES(?,?,?,?,'pipeline.update',?,UTC_TIMESTAMP(3))",[...ids,s.actorId,revision]);
+ return {pipelineId:s.pipelineId,title:s.title,active:s.active,stages:s.stages,revision};
+ }),
  createDeal:s=>tx(async db=>{
  await contact(db,s,s.contactId);await stage(db,s,s.pipelineId,s.stageId,true);
  await db.query('INSERT INTO crm_deals(application_id,workspace_id,deal_id,contact_id,pipeline_id,stage_id,revision,updated_at) VALUES(?,?,?,?,?,?,1,UTC_TIMESTAMP(3))',[...scope(s),s.dealId,s.contactId,s.pipelineId,s.stageId]);
