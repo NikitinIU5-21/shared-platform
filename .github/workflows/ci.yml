@@ -156,7 +156,7 @@ jobs:
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
       - name: Test PostgreSQL media metadata store
-        run: node --test interop/postgres-media.test.mjs interop/postgres-crm.test.mjs
+        run: node --test interop/postgres-media.test.mjs interop/postgres-crm.test.mjs interop/crm-wire.test.mjs
       - name: Test MySQL CRM
         env:
           TEST_MYSQL_URL: mysql://ci_user:ci_only_password@127.0.0.1:3306/session_test
