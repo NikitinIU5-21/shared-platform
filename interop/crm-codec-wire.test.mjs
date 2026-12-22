@@ -10,6 +10,11 @@ test('CRM encrypted Unicode contact points interoperate',async()=>{
  const value='Тестовый клиент / Ёж 🎵';
  const envelope=await codec.seal(r,value,'fixture-key');
  const code="require 'php/security-core/src/Envelope.php'; require 'php/crm-core/src/ContactPointCodec.php'; $x=json_decode(stream_get_contents(STDIN),true,16,JSON_THROW_ON_ERROR); $c=new \\SharedPlatform\\Crm\\ContactPointCodec('fixture-app',fn($id)=>base64_decode($x['key'],true),fn($s)=>true); echo json_encode(['value'=>$c->open($x['scope'],$x['envelope']),'envelope'=>$c->seal($x['scope'],$x['value'],'fixture-key')],JSON_THROW_ON_ERROR);";
+ const mismatchCode=code;
+ const deniedCode=mismatchCode.slice(0,mismatchCode.indexOf('echo json_encode'))+"$s=$x['scope']; $s['applicationId']='foreign-app'; foreach(['seal','open'] as $op){try{if($op==='seal')$c->seal($s,$x['value'],'fixture-key');else $c->open($s,$x['envelope']);exit(2);}catch(RuntimeException $e){if($e->getMessage()!=='CRM application mismatch')exit(3);}} echo 'denied';";
+ const denied=spawnSync('php',['-r',deniedCode],{input:JSON.stringify({key:key.toString('base64'),scope:r,envelope,value}),encoding:'utf8',timeout:10000});
+ assert.equal(denied.status,0,denied.stderr);
+ assert.equal(denied.stdout,'denied');
  const run=spawnSync('php',['-r',code],{input:JSON.stringify({key:key.toString('base64'),scope:r,envelope,value}),encoding:'utf8',timeout:10000});
  assert.equal(run.status,0,run.stderr);
  const result=JSON.parse(run.stdout);
