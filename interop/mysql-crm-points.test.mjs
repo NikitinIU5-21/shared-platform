@@ -22,7 +22,7 @@ test('MySQL encrypted contact point lifecycle',async()=>{
  const authorize=s=>s.actorId==='staff',key=randomBytes(32);
  let initialized=false;
  try{
- for(const file of ['mysql.sql','mysql-audit.sql','mysql-contact-points.sql','mysql-contact-point-audit.sql','mysql-account-links.sql','mysql-assignments.sql','mysql-pipelines.sql','mysql-deal-audit.sql']){const sql=await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8');for(const statement of sql.split(';').map(s=>s.trim()).filter(Boolean))await pool.query(statement);}
+ for(const file of ['mysql.sql','mysql-audit.sql','mysql-contact-points.sql','mysql-contact-point-audit.sql','mysql-account-links.sql','mysql-assignments.sql','mysql-pipelines.sql','mysql-deal-audit.sql','mysql-pipeline-audit.sql']){const sql=await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8');for(const statement of sql.split(';').map(s=>s.trim()).filter(Boolean))await pool.query(statement);}
  initialized=true;
  const crm=createContactService({applicationId,store:createMysqlContactStore(pool),authorize});
  const codec=createContactPointCodec({applicationId,keyProvider:{getKey:()=>key},authorize});
@@ -66,6 +66,10 @@ test('MySQL encrypted contact point lifecycle',async()=>{
  await assert.rejects(pipeline.moveDeal(ctx,deal.dealId,open.stageId,2),{code:'ER_DUP_ENTRY'});
  await pool.query('DELETE FROM crm_deal_audit WHERE application_id=? AND workspace_id=? AND deal_id=? AND revision=3',[applicationId,ctx.workspaceId,deal.dealId]);
  assert.equal((await pipeline.moveDeal(ctx,deal.dealId,open.stageId,2)).revision,3);
+ const configUpdate={title:'Renamed',active:true,stages:pipe.stages.map(st=>({...st,active:true}))};
+ assert.equal((await pipeline.updatePipeline(ctx,pipe.pipelineId,1,configUpdate)).revision,2);
+ await assert.rejects(pipeline.updatePipeline(ctx,pipe.pipelineId,1,configUpdate),/revision conflict/);
+ await assert.rejects(pipeline.updatePipeline(ctx,pipe.pipelineId,2,{...configUpdate,stages:configUpdate.stages.slice(0,1)}),/retained/);
  const value='fixture@example.invalid';
  const p=await points.create(ctx,c.id,'email',value);
  assert.equal((await points.get(ctx,c.id,p.pointId,'email')).value,value);
@@ -88,5 +92,5 @@ test('MySQL encrypted contact point lifecycle',async()=>{
  await crm.archive(ctx,c.id,1);
  assert.equal(await points.get(ctx,c.id,p.pointId,'email'),null);
  await assert.rejects(points.update(ctx,c.id,p.pointId,'email',3,value));
- }finally{try{if(initialized)for(const table of ['crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=?',[applicationId]);}finally{await pool.end();}}
+ }finally{try{if(initialized)for(const table of ['crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=?',[applicationId]);}finally{await pool.end();}}
 });
