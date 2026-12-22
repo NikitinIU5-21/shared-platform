@@ -43,6 +43,10 @@ test('MySQL encrypted contact point lifecycle',async()=>{
  assert.equal(assignments.filter(x=>x.status==='fulfilled').length,1);
  assert.equal((await assign.set(ctx,c.id,null,1)).revision,2);
  await assert.rejects(assign.set(ctx,c.id,'teacher',1),/revision conflict/);
+ await pool.query('INSERT INTO crm_assignment_audit(application_id,workspace_id,contact_id,actor_id,assignee_id,revision,occurred_at) VALUES(?,?,?,?,NULL,3,UTC_TIMESTAMP(3))',[applicationId,ctx.workspaceId,c.id,ctx.actorId]);
+ await assert.rejects(assign.set(ctx,c.id,'teacher',2),{code:'ER_DUP_ENTRY'});
+ await pool.query('DELETE FROM crm_assignment_audit WHERE application_id=? AND workspace_id=? AND contact_id=? AND revision=3',[applicationId,ctx.workspaceId,c.id]);
+ assert.equal((await assign.set(ctx,c.id,'teacher',2)).revision,3);
  const value='fixture@example.invalid';
  const p=await points.create(ctx,c.id,'email',value);
  assert.equal((await points.get(ctx,c.id,p.pointId,'email')).value,value);
