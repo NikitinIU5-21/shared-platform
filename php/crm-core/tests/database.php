@@ -14,7 +14,7 @@ foreach(['PG','MYSQL'] as $engine){
  if(!$dsn)throw new RuntimeException('Missing test DSN '.$engine);
  $db=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
  $schema=$engine==='PG'?'postgresql':'mysql';
- foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql','-pipelines.sql','-deal-audit.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
+ foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql','-pipelines.sql','-deal-audit.sql','-pipeline-audit.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
  $app='crm-php-'.bin2hex(random_bytes(12));$ctx=['workspaceId'=>'studio-a','actorId'=>'staff'];
  $store=new PdoContactStore($db);$crm=new ContactService($app,$store,fn($s)=>$s['actorId']==='staff');
  try{
@@ -70,9 +70,14 @@ foreach(['PG','MYSQL'] as $engine){
   denied(fn()=>$pipeline->moveDeal(array_replace($ctx,['workspaceId'=>'other']),$deal['dealId'],$won['stageId'],1));
   check($pipeline->moveDeal($ctx,$deal['dealId'],$won['stageId'],1)['revision']===2);
   denied(fn()=>$pipeline->moveDeal($ctx,$deal['dealId'],$open['stageId'],1));
+  $updated=['title'=>'Renamed','active'=>true,'stages'=>array_map(fn($st)=>$st+['active'=>true],$pipe['stages'])];
+  check($pipeline->updatePipeline($ctx,$pipe['pipelineId'],1,$updated)['revision']===2);
+  denied(fn()=>$pipeline->updatePipeline($ctx,$pipe['pipelineId'],1,$updated));
+  $invalid=$updated;array_pop($invalid['stages']);
+  denied(fn()=>$pipeline->updatePipeline($ctx,$pipe['pipelineId'],2,$invalid));
   check($crm->archive($ctx,$c['id'],2)['status']==='archived');
   check($points->get($ctx,$c['id'],$p['pointId'],'email')===null);
   check(count($crm->list($ctx)['entries'])===2);
- }finally{foreach(['crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
+ }finally{foreach(['crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
  echo "CRM $engine passed\n";
 }
