@@ -31,6 +31,7 @@ final class PdoPipelineStore {
  public function createPipeline(array $s):array{return $this->tx(function()use($s){
   $this->q('INSERT INTO crm_pipelines(application_id,workspace_id,pipeline_id,title,active,revision) VALUES(?,?,?,?,true,1)',[...$this->scope($s),$s['pipelineId'],$s['title']]);
   foreach($s['stages'] as $st)$this->q('INSERT INTO crm_pipeline_stages(application_id,workspace_id,pipeline_id,stage_id,title,position,outcome,active) VALUES(?,?,?,?,?,?,?,true)',[...$this->scope($s),$s['pipelineId'],$st['stageId'],$st['title'],$st['position'],$st['outcome']]);
+  $this->q("INSERT INTO crm_pipeline_audit(application_id,workspace_id,pipeline_id,actor_id,action,revision,occurred_at) VALUES(?,?,?,?,'pipeline.create',1,{$this->clock})",[...$this->scope($s),$s['pipelineId'],$s['actorId']]);
   return ['pipelineId'=>$s['pipelineId'],'title'=>$s['title'],'stages'=>$s['stages'],'revision'=>1];
  });}
  public function updatePipeline(array $s):array{return $this->tx(function()use($s){
