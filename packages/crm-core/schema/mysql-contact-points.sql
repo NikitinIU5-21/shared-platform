@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS crm_contact_points (
  revision bigint NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),
  created_at datetime(3) NOT NULL,
  updated_at datetime(3) NOT NULL,
+ KEY crm_contact_points_contact_idx (application_id,workspace_id,contact_id),
  PRIMARY KEY(application_id,workspace_id,point_id),
  FOREIGN KEY(application_id,workspace_id,contact_id) REFERENCES crm_contacts(application_id,workspace_id,contact_id) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
