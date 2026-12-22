@@ -70,6 +70,12 @@ test('MySQL encrypted contact point lifecycle',async()=>{
  assert.equal((await pipeline.updatePipeline(ctx,pipe.pipelineId,1,configUpdate)).revision,2);
  await assert.rejects(pipeline.updatePipeline(ctx,pipe.pipelineId,1,configUpdate),/revision conflict/);
  await assert.rejects(pipeline.updatePipeline(ctx,pipe.pipelineId,2,{...configUpdate,stages:configUpdate.stages.slice(0,1)}),/retained/);
+ const disabled={...configUpdate,stages:configUpdate.stages.map(st=>({...st,active:st.stageId!==won.stageId}))};
+ await pool.query("INSERT INTO crm_pipeline_audit(application_id,workspace_id,pipeline_id,actor_id,action,revision,occurred_at) VALUES(?,?,?,?,'pipeline.update',3,UTC_TIMESTAMP(3))",[applicationId,ctx.workspaceId,pipe.pipelineId,ctx.actorId]);
+ await assert.rejects(pipeline.updatePipeline(ctx,pipe.pipelineId,2,disabled),{code:'ER_DUP_ENTRY'});
+ await pool.query('DELETE FROM crm_pipeline_audit WHERE application_id=? AND workspace_id=? AND pipeline_id=? AND revision=3',[applicationId,ctx.workspaceId,pipe.pipelineId]);
+ assert.equal((await pipeline.updatePipeline(ctx,pipe.pipelineId,2,disabled)).revision,3);
+ await assert.rejects(pipeline.moveDeal(ctx,deal.dealId,won.stageId,3),/eligible stage/);
  const value='fixture@example.invalid';
  const p=await points.create(ctx,c.id,'email',value);
  assert.equal((await points.get(ctx,c.id,p.pointId,'email')).value,value);
