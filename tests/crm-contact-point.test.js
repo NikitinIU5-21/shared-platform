@@ -1,0 +1,25 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {createContactPointCodec} from '../packages/crm-core/contact-point-codec.js';
+test('CRM protected contact point authorization and binding',async()=>{
+ const key=randomBytes(32);let reads=0;
+ const keyProvider={getKey:async id=>{reads++;if(id!=='fixture-key')throw Error('Unknown key');return key;}};
+ const make=applicationId=>createContactPointCodec({applicationId,keyProvider,authorize:r=>r.actorId==='staff'});
+ const codec=make('app-a');
+ const r={workspaceId:'studio-a',contactId:'contact-a',pointId:'point-a',actorId:'staff',kind:'email'};
+ const value='synthetic@example.invalid';
+ const envelope=await codec.seal(r,value,'fixture-key');
+ assert.equal(await codec.open(r,envelope),value);
+ assert.notEqual((await codec.seal(r,value,'fixture-key')).iv,envelope.iv);
+ const before=reads;
+ await assert.rejects(codec.open({...r,actorId:'guest'},envelope),/denied/);
+ assert.equal(reads,before);
+ for(const patch of [{workspaceId:'studio-b'},{contactId:'contact-b'},{pointId:'point-b'},{kind:'phone'}])await assert.rejects(codec.open({...r,...patch},envelope));
+ await assert.rejects(make('app-b').open(r,envelope));
+ const tag=Buffer.from(envelope.tag,'base64');tag[0]^=1;
+ await assert.rejects(codec.open(r,{...envelope,tag:tag.toString('base64')}));
+ await assert.rejects(codec.seal(r,'x'.repeat(1025),'fixture-key'));
+ await assert.rejects(codec.open(r,{...envelope,keyId:'missing'}));
+ assert.equal(await codec.open(r,envelope),value);
+});
