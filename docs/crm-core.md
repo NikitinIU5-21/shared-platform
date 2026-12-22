@@ -32,3 +32,9 @@ No real data, deployment, external services or production approval. In-memory ad
 
 ## Implementation progress
 Node contact service and synthetic memory adapter implemented; lifecycle tests written, CI not yet verified. Private workspace package @nikitiniu5-21/crm-core declared. Draft PostgreSQL and MySQL contact schemas live under packages/crm-core/schema; not numbered migrations and not applied. SQL adapters must enforce scoped queries, revision CAS, UTC timestamps, and transactional audit before production use. Display names are currently plaintext; protected field storage and retention are pending.
+
+## Protected contact points — next contract
+Contact points use opaque UUIDs, kind (email, phone, telegram, other), verification state and revision. Encrypt values using Security Core envelope with applicationId, ownerId=workspaceId, objectId=contactPointId; keys must be dedicated to CRM contact points. Bind contact association through scoped foreign keys and immutable association; authorize before decrypt. No plaintext in audit, indexes or error messages. Exact-match search is deferred until a separate keyed index and rotation contract is reviewed. Verification is not inferred from user input. No automatic account linking. Contact display names remain unprotected in current draft and must be addressed before real data.
+
+## Adapter status
+Node PostgreSQL integration passed CI 51042620430; subsequent MySQL, PHP PDO and Node/PHP wire tests are written and wired into CI but not yet verified. PR #145 remains draft. No numbered migrations or deployment.
