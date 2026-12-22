@@ -7,7 +7,7 @@ import {createContactService} from '../packages/crm-core/index.js';
 import {createMysqlContactStore} from '../packages/crm-core/mysql-store.js';
 test('CRM MySQL lifecycle and atomic audit',async()=>{
  if(!process.env.TEST_MYSQL_URL)throw Error('TEST_MYSQL_URL required');
- const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL});
+ const pool=mysql.createPool(process.env.TEST_MYSQL_URL);
  const applicationId='crm-test-'+randomUUID();
  const ctx={workspaceId:'studio-a',actorId:'staff'};
  try{
