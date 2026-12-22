@@ -8,6 +8,7 @@ export function createMysqlPipelineStore(pool){
  createPipeline:s=>tx(async db=>{
  await db.query('INSERT INTO crm_pipelines(application_id,workspace_id,pipeline_id,title,active,revision) VALUES(?,?,?,?,true,1)',[...scope(s),s.pipelineId,s.title]);
  for(const st of s.stages)await db.query('INSERT INTO crm_pipeline_stages(application_id,workspace_id,pipeline_id,stage_id,title,position,outcome,active) VALUES(?,?,?,?,?,?,?,true)',[...scope(s),s.pipelineId,st.stageId,st.title,st.position,st.outcome]);
+ await db.query("INSERT INTO crm_pipeline_audit(application_id,workspace_id,pipeline_id,actor_id,action,revision,occurred_at) VALUES(?,?,?,?,'pipeline.create',1,UTC_TIMESTAMP(3))",[...scope(s),s.pipelineId,s.actorId]);
  return {pipelineId:s.pipelineId,title:s.title,stages:s.stages,revision:1};
  }),
  updatePipeline:s=>tx(async db=>{
