@@ -146,7 +146,7 @@ jobs:
           pg_isready -h 127.0.0.1 -p 5432
           mysqladmin ping -h 127.0.0.1
       - name: Install disposable PostgreSQL test driver
-        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3 mysql2@3.15.3
       - name: Test PostgreSQL session adapter
         run: node --test interop/postgres-sessions.test.mjs
         env:
@@ -157,6 +157,10 @@ jobs:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
       - name: Test PostgreSQL media metadata store
         run: node --test interop/postgres-media.test.mjs interop/postgres-crm.test.mjs
+      - name: Test MySQL CRM
+        env:
+          TEST_MYSQL_URL: mysql://ci_user:ci_only_password@127.0.0.1:3306/session_test
+        run: node --test interop/mysql-crm.test.mjs
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
       - name: Test PostgreSQL notification queue
