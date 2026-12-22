@@ -13,8 +13,10 @@ test('MySQL encrypted contact point lifecycle',async()=>{
  const pool=mysql.createPool(process.env.TEST_MYSQL_URL);
  const applicationId='crm-points-'+randomUUID(),ctx={workspaceId:'studio',actorId:'staff'};
  const authorize=s=>s.actorId==='staff',key=randomBytes(32);
+ let initialized=false;
  try{
  for(const file of ['mysql.sql','mysql-audit.sql','mysql-contact-points.sql','mysql-contact-point-audit.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
+ initialized=true;
  const crm=createContactService({applicationId,store:createMysqlContactStore(pool),authorize});
  const codec=createContactPointCodec({applicationId,keyProvider:{getKey:()=>key},authorize});
  const points=createContactPointService({applicationId,store:createMysqlContactPointStore(pool),codec,authorize,activeKeyId:()=> 'fixture-key'});
@@ -35,5 +37,5 @@ test('MySQL encrypted contact point lifecycle',async()=>{
  await crm.archive(ctx,c.id,1);
  assert.equal(await points.get(ctx,c.id,p.pointId,'email'),null);
  await assert.rejects(points.update(ctx,c.id,p.pointId,'email',2,value));
- }finally{try{for(const table of ['crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=?',[applicationId]);}finally{await pool.end();}}
+ }finally{try{if(initialized)for(const table of ['crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=?',[applicationId]);}finally{await pool.end();}}
 });
