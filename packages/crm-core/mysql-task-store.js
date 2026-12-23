@@ -22,6 +22,10 @@ export function createMysqlTaskStore(pool){
   const [rows]=await db.execute('SELECT t.*,'+dates+' FROM crm_tasks t WHERE '+where,ids(s));
   if(rows.length!==1)throw Error('CRM task missing');return row(rows[0]);
  }
+ async function reminders(db,s,r){
+  await db.execute("UPDATE crm_task_reminders SET state='cancelled' WHERE application_id=? AND workspace_id=? AND task_id=? AND state='pending'",[s.applicationId,s.workspaceId,s.taskId]);
+  if(r.status==='open'&&r.reminderAt!==null)await db.execute("INSERT INTO crm_task_reminders(application_id,workspace_id,task_id,task_revision,assignee_id,scheduled_at,state) VALUES(?,?,?,?,?,?,'pending')",[s.applicationId,s.workspaceId,s.taskId,r.revision,r.assigneeId,stamp(r.reminderAt)]);
+ }
  async function audit(db,s,r){
   await db.execute('INSERT INTO crm_task_audit(application_id,workspace_id,task_id,actor_id,action,status,revision,occurred_at) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP(3))',[s.applicationId,s.workspaceId,s.taskId,s.actorId,s.action,r.status,r.revision]);
  }
@@ -29,7 +33,7 @@ export function createMysqlTaskStore(pool){
  insert:(s,r)=>tx(async db=>{
   await parent(db,s);await staff(db,s,r.assigneeId);
   await db.execute("INSERT INTO crm_tasks(application_id,workspace_id,contact_id,task_id,actor_id,assignee_id,envelope,status,due_at,reminder_at,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'open',?,?,1,?,?)",[...ids(s),s.actorId,r.assigneeId,JSON.stringify(r.envelope),stamp(r.dueAt),stamp(r.reminderAt),stamp(r.createdAt),stamp(r.createdAt)]);
-  const result=await read(db,s);await audit(db,s,result);return result;
+  const result=await read(db,s);await audit(db,s,result);await reminders(db,s,result);return result;
  }),
  update:(s,expected,r)=>tx(async db=>{
   await parent(db,s);
@@ -43,7 +47,7 @@ export function createMysqlTaskStore(pool){
    if(status===null||r.status!==status)throw Error('Invalid CRM task transition');
    await db.execute('UPDATE crm_tasks SET status=?,updated_at=?,revision=revision+1 WHERE '+where,[status,stamp(r.updatedAt),...ids(s)]);
   }
-  const result=await read(db,s);await audit(db,s,result);return result;
+  const result=await read(db,s);await audit(db,s,result);await reminders(db,s,result);return result;
  }),
  async get(s){
   const [rows]=await pool.execute("SELECT t.*,"+dates+" FROM crm_tasks t JOIN crm_contacts c USING(application_id,workspace_id,contact_id) WHERE t.application_id=? AND t.workspace_id=? AND t.contact_id=? AND t.task_id=? AND c.status='active'",ids(s));
