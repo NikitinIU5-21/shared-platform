@@ -54,6 +54,20 @@ export function createPostgresAccountStore(pool) {
         });
       } catch (error) { if (error.code === '23505') return false; throw error; }
     },
+    // Caller owns the transaction and must roll back on false or error.
+    // Only trusted server-side proof finalizers may call this method.
+    async insertVerifiedRegistration(db, record, contact) {
+      if(!db || typeof db.query!=='function' || record.status!=='pending' ||
+        record.applicationId!==contact.applicationId || record.subjectId!==contact.subjectId ||
+        !['email','phone'].includes(contact.channel)) throw new TypeError('Invalid verified registration');
+      if(contact.lookupTransition) throw new Error('Registration unavailable during lookup transition');
+      await legacyLookupLock(db,record.applicationId,contact.lookupKeyTag);
+      const now=safeTime((await db.query("SELECT floor(extract(epoch from clock_timestamp()))::bigint AS now")).rows[0].now);
+      const account=await db.query("INSERT INTO shared_auth_accounts (application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,'active',$6,$6) ON CONFLICT DO NOTHING",[record.applicationId,record.subjectId,record.login,record.displayName,record.passwordHash,now]);
+      if(account.rowCount!==1)return false;
+      const saved=await db.query("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,true,$7,$7,$7) ON CONFLICT DO NOTHING",[record.applicationId,contact.contactId,record.subjectId,contact.channel,contact.lookupDigest,contact.envelope,now]);
+      return saved.rowCount===1;
+    },
     async findByLogin(applicationId, login) {
       const db = await pool.connect();
       try {
