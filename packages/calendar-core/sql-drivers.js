@@ -3,7 +3,7 @@ const dates=row=>Object.fromEntries(Object.entries(row).map(([k,v])=>[k,v instan
 const pgSql=sql=>{let i=0;return sql.replace(/\?/g,()=>'$'+(++i));};
 export function createPostgresCalendarDriver(pool){
  return {async transaction(fn){
-  const c=await pool.connect();
+  const c=await pool.connect();let destroyed=false;
   try{
    await c.query('BEGIN ISOLATION LEVEL READ COMMITTED');
    const result=await fn({
@@ -11,8 +11,8 @@ export function createPostgresCalendarDriver(pool){
     execute:async(sql,p)=>(await c.query(pgSql(sql),p)).rowCount
    });
    await c.query('COMMIT');return result;
-  }catch(e){try{await c.query('ROLLBACK');}catch{c.release(true);throw e;}throw e;}
-  finally{if(!c.released)c.release();}
+  }catch(e){try{await c.query('ROLLBACK');}catch{destroyed=true;c.release(true);throw e;}throw e;}
+  finally{if(!destroyed)c.release();}
  }};
 }
 const mysqlParams=p=>p.map(v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v)?v.slice(0,-1).replace('T',' '):v);
