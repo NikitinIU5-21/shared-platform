@@ -146,7 +146,7 @@ jobs:
           pg_isready -h 127.0.0.1 -p 5432
           mysqladmin ping -h 127.0.0.1
       - name: Install disposable PostgreSQL test driver
-        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3 mysql2@3.15.3
       - name: Test PostgreSQL session adapter
         run: node --test interop/postgres-sessions.test.mjs
         env:
@@ -156,9 +156,13 @@ jobs:
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
       - name: Test PostgreSQL media metadata store
-        run: node --test interop/postgres-media.test.mjs
+        run: node --test --test-concurrency=1 interop/postgres-media.test.mjs interop/postgres-crm.test.mjs interop/crm-wire.test.mjs interop/crm-codec-wire.test.mjs interop/maintenance-barrier.test.mjs interop/postgres-maintenance-barrier.test.mjs interop/crm-activity-wire.test.mjs interop/crm-task-wire.test.mjs interop/postgres-crm-points.test.mjs
         env:
           TEST_PG_URL: postgresql://ci_user:ci_only_password@127.0.0.1:5432/session_test
+      - name: Test MySQL CRM
+        env:
+          TEST_MYSQL_URL: mysql://ci_user:ci_only_password@127.0.0.1:3306/session_test
+        run: node --test --test-concurrency=1 interop/mysql-crm.test.mjs interop/mysql-crm-points.test.mjs interop/mysql-maintenance-barrier.test.mjs
       - name: Test PostgreSQL notification queue
         run: node --test interop/postgres-notification-queue.test.mjs
         env:
@@ -182,6 +186,7 @@ jobs:
           php -l php/media-core/src/PdoMediaMetadataStore.php
           php -l php/media-core/tests/metadata.php
           php php/media-core/tests/metadata.php
+          php php/crm-core/tests/database.php
         env:
           TEST_MYSQL_DSN: "mysql:host=127.0.0.1;port=3306;dbname=session_test;charset=utf8mb4"
           TEST_MYSQL_USER: ci_user

@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createTaskReminderDispatcher} from '../packages/crm-core/task-reminder-dispatch.js';
+test('reminder retries retain identity and reject foreign recipients',async()=>{
+ const row={applicationId:'fixture',workspaceId:'studio',taskId:'task',assigneeId:'teacher',taskRevision:2,state:'pending'};
+ const calls=[];
+ let recipient={applicationId:'fixture',workspaceId:'studio',assigneeId:'teacher',verified:true,ownerId:'account',channel:'email',destination:'fixture@example.invalid'};
+ let fail=true;
+ const dispatcher=createTaskReminderDispatcher({applicationId:'fixture',authorize:()=>true,resolveRecipient:()=>recipient,store:{async withDueReminder(s,fn){return fn(row)}},queue:{async enqueue(input){calls.push(input);if(fail)throw Error('fixture outage');return {jobId:'fixture'}}}});
+ await assert.rejects(dispatcher.runOnce('studio'),/fixture outage/);
+ fail=false;
+ assert.equal(await dispatcher.runOnce('studio'),true);
+ assert.equal(calls.length,2);
+ assert.deepEqual(calls[0],calls[1]);
+ assert.match(calls[0].idempotencyKey,/^crm-task:[a-f0-9]{64}$/);
+ assert.equal(calls[0].ownerId,'account');
+ recipient={...recipient,workspaceId:'foreign'};
+ await assert.rejects(dispatcher.runOnce('studio'),/recipient unavailable/);
+ await assert.rejects(dispatcher.runOnce('foreign'),/scope/);
+ assert.equal(calls.length,2);
+});

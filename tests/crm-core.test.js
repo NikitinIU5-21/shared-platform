@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createContactService,createMemoryContactStore} from '../packages/crm-core/index.js';
+test('CRM contact lifecycle and isolation',async()=>{
+ const store=createMemoryContactStore();
+ const authorize=s=>s.actorId==='staff';
+ const crm=createContactService({applicationId:'vocal-test',store,authorize});
+ const other=createContactService({applicationId:'other-test',store,authorize});
+ const ctx={workspaceId:'studio-a',actorId:'staff'};
+ const foreign={...ctx,workspaceId:'studio-b'};
+ const c=await crm.create(ctx,{displayName:'Synthetic student'});
+ assert.equal(await crm.get(foreign,c.id),null);
+ assert.equal(await other.get(ctx,c.id),null);
+ await assert.rejects(crm.get({...ctx,actorId:'guest'},c.id),/denied/);
+ const updated=await crm.update(ctx,c.id,1,{displayName:'Updated fixture'});
+ assert.equal(updated.revision,2);
+ await assert.rejects(crm.update(ctx,c.id,1,{displayName:'Stale'}),/conflict/);
+ await crm.create(ctx,{displayName:'Second fixture'});
+ const first=await crm.list(ctx,{limit:1});
+ assert.equal(first.done,false);
+ const second=await crm.list(ctx,{after:first.nextAfter,limit:1});
+ assert.equal(second.done,true);
+ assert.notEqual(first.entries[0].id,second.entries[0].id);
+ assert.equal((await crm.list(foreign)).entries.length,0);
+ const archived=await crm.archive(ctx,c.id,2);
+ assert.equal(archived.status,'archived');
+ await assert.rejects(crm.update(ctx,c.id,3,{displayName:'Forbidden'}),/conflict/);
+});

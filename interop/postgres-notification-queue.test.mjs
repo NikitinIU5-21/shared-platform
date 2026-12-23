@@ -1,3 +1,4 @@
+import {createTaskReminderDispatcher} from '../packages/crm-core/task-reminder-dispatch.js';
 import {createRateKeyRotation} from '../packages/notification-core/rate-key-rotation.js';
 import {createPostgresRateKeyRotationStore} from '../packages/notification-core/postgres-rate-key-rotation-store.js';
 import {createIdempotencyRotation} from '../packages/notification-core/idempotency-rotation.js';
@@ -57,6 +58,21 @@ test('PostgreSQL notification queue is durable, encrypted, idempotent and rate-l
     const app='queue-it-'+randomUUID(),key=Buffer.alloc(32,0x33),lookup=Buffer.alloc(32,0x44);
     const queue=createNotificationQueue({store:createPostgresNotificationQueueStore(pool),applicationId:app,activeKeyId:'k1',
       getEncryptionKey:id=>id==='k1'?key:null,lookupKey:lookup,providerScopes:{email:'smtp-primary',webpush:'webpush-primary'},minIntervalMs:{email:1000,webpush:500}});
+    const reminderApp='crm-reminder-'+randomUUID();
+    const reminderQueue=createNotificationQueue({store:createPostgresNotificationQueueStore(pool),applicationId:reminderApp,activeKeyId:'k1',getEncryptionKey:()=>key,lookupKey:lookup,providerScopes:{email:'smtp-primary'}});
+    const reminderRow={applicationId:reminderApp,workspaceId:'studio',taskId:'fixture-task',taskRevision:1,assigneeId:'teacher',state:'pending'};
+    let failAfterEnqueue=true;
+    const dispatcher=createTaskReminderDispatcher({applicationId:reminderApp,queue:reminderQueue,authorize:()=>true,resolveRecipient:s=>({...s,verified:true,ownerId:'fixture-owner',channel:'email',destination:'fixture@example.invalid'}),store:{async withDueReminder(s,fn){await fn(reminderRow);if(failAfterEnqueue)throw Error('fixture commit failure');return {processed:true}}}});
+    await assert.rejects(dispatcher.runOnce('studio'),/fixture commit failure/);
+    failAfterEnqueue=false;
+    assert.equal((await dispatcher.runOnce('studio')).processed,true);
+    const reminderHistory=await reminderQueue.listHistory({ownerId:'fixture-owner'});
+    assert.equal(reminderHistory.items.length,1);
+    const reminderJob=await reminderQueue.claim();
+    assert.equal(reminderJob.message.kind,'reminder');
+    assert.equal(reminderJob.message.destination,'fixture@example.invalid');
+    assert.equal(await reminderQueue.acknowledge(reminderJob),true);
+    assert.equal(await reminderQueue.claim(),null);
     const service=createNotificationService({applicationName:'Queue Test',transports:{},locale:'ru'});
     const message=(to,title)=>service.prepare({channel:'email',to,kind:'reminder',data:{title,body:'Тренировка завтра в 10:00'}});
     const first=await queue.enqueue({idempotencyKey:'event-1',ownerId:'user-a',message:message('same@example.test','One')});
