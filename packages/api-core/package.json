@@ -1,0 +1,21 @@
+{
+  "name": "@nikitiniu5-21/api-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./http-client": "./http-client.js",
+    "./api-keys": "./api-keys.js",
+    "./rate-limit": "./rate-limit.js",
+    "./provider-secrets": "./provider-secrets.js",
+    "./webhooks": "./webhooks.js",
+    "./openapi": "./openapi.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@nikitiniu5-21/security-core": "0.1.0"
+  }
+}
