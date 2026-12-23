@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 const valid=v=>typeof v==='string'&&v.trim().length>0&&v.length<=128;
-function instant(v){if(typeof v!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(v)||!Number.isFinite(Date.parse(v)))throw new TypeError('Invalid UTC instant');return new Date(v).toISOString();}
+function instant(v){if(typeof v!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(v)||!Number.isFinite(Date.parse(v)))throw new TypeError('Invalid UTC instant');const normalized=v.includes('.')?v.replace(/\.(\d+)Z$/,(_,digits)=>'.'+digits.padEnd(3,'0')+'Z'):v.slice(0,-1)+'.000Z';if(new Date(v).toISOString()!==normalized)throw new TypeError('Invalid UTC instant');return normalized;}
 export function createCalendarService({applicationId,store,authorize}){
  if(!valid(applicationId)||!store||typeof authorize!=='function')throw new TypeError('Invalid calendar configuration');
  async function scope(ctx,action){if(!valid(ctx?.workspaceId)||!valid(ctx?.actorId))throw new TypeError('Invalid context');const s={applicationId,workspaceId:ctx.workspaceId,actorId:ctx.actorId};if(await authorize(s,action)!==true)throw new Error('Forbidden');return s;}
