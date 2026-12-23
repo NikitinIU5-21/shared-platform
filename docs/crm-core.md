@@ -42,3 +42,9 @@ Node PostgreSQL integration passed CI 51042620430; subsequent MySQL, PHP PDO and
 ## Protected contact persistence checkpoint
 
 Node.js PostgreSQL/MySQL adapters and PHP PDO service/store are implemented. CI run 51099896224 at de91b6127ad439bd648fdc03d788331269e4d3a1 completed all five jobs successfully. Shared-schema test files execute sequentially to avoid concurrent DDL races; concurrent mutation checks remain enabled. This is synthetic test evidence, not production approval. Remaining: cross-runtime protected persistence, scoped key lifecycle, account linking, assignments, pipelines, activities, tasks, package exports and release review.
+
+## Current draft inventory and release gates
+
+The branch now contains Node PostgreSQL/MySQL and PHP PDO adapters for contacts, protected contact points, account links, assignments, pipelines/deals, activities, tasks and reminder ledgers. Node tag service and SQL tag schemas are also present. This inventory records source presence, not verified feature completeness or current CI success.
+
+Before release: verify the current head CI (including database and cross-runtime tests), review tag parity, protect contact display names, review key lifecycle and audit permissions, and review numbered migrations and consumer installation. Calendar/Billing integration and backup coverage remain separate gates. No production deployment or real data is authorized.
