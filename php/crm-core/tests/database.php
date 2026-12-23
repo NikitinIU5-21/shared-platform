@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService','PdoAssignmentStore','AssignmentService','PdoPipelineStore','PipelineService','ActivityCodec','PdoActivityStore','ActivityService'] as $class)require __DIR__.'/../src/'.$class.'.php';
+foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService','PdoAssignmentStore','AssignmentService','PdoPipelineStore','PipelineService','ActivityCodec','PdoActivityStore','ActivityService','TaskCodec','PdoTaskStore','TaskService'] as $class)require __DIR__.'/../src/'.$class.'.php';
 require __DIR__.'/../../security-core/src/Envelope.php';
 use SharedPlatform\Crm\ContactPointCodec;
 use SharedPlatform\Crm\PdoContactPointStore;
@@ -14,7 +14,7 @@ foreach(['PG','MYSQL'] as $engine){
  if(!$dsn)throw new RuntimeException('Missing test DSN '.$engine);
  $db=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
  $schema=$engine==='PG'?'postgresql':'mysql';
- foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql','-pipelines.sql','-deal-audit.sql','-pipeline-audit.sql','-activities.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
+ foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql','-pipelines.sql','-deal-audit.sql','-pipeline-audit.sql','-activities.sql','-tasks.sql','-task-audit.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
  $app='crm-php-'.bin2hex(random_bytes(12));$ctx=['workspaceId'=>'studio-a','actorId'=>'staff'];
  $store=new PdoContactStore($db);$crm=new ContactService($app,$store,fn($s)=>$s['actorId']==='staff');
  try{
@@ -89,11 +89,31 @@ foreach(['PG','MYSQL'] as $engine){
   check($page2['done']&&count($page2['entries'])===1&&$page2['entries'][0]['activityId']!==$page['entries'][0]['activityId']);
   $q=$db->prepare('SELECT envelope FROM crm_activities WHERE application_id=?');$q->execute([$app]);
   check(!str_contains(json_encode($q->fetchAll(PDO::FETCH_COLUMN),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$note));
+  $tasks=new \SharedPlatform\Crm\TaskService($app,new \SharedPlatform\Crm\PdoTaskStore($db),new \SharedPlatform\Crm\TaskCodec($app,fn($id,$scope)=>$key,$auth),$auth,fn($s)=>'fixture-key');
+  $input=['assigneeId'=>'teacher','dueAt'=>'2030-01-02T12:00:00.000Z','reminderAt'=>'2030-01-02T11:00:00.000Z','content'=>'Синтетическая задача 🎵'];
+  denied(fn()=>$tasks->create($ctx,$c['id'],$input));
+  $db->prepare('UPDATE crm_staff_memberships SET active=true WHERE application_id=? AND workspace_id=? AND staff_id=?')->execute([$app,'studio-a','teacher']);
+  denied(fn()=>$tasks->create(array_replace($ctx,['actorId'=>'guest']),$c['id'],$input));
+  $task=$tasks->create($ctx,$c['id'],$input);
+  $tid=$task['taskId'];
+  check($task['revision']===1&&!isset($task['envelope']));
+  check($tasks->get($ctx,$c['id'],$tid)['content']===$input['content']);
+  check($tasks->get($ctx,$second['id'],$tid)===null);
+  check($tasks->get(array_replace($ctx,['workspaceId'=>'studio-b']),$c['id'],$tid)===null);
+  check($tasks->update($ctx,$c['id'],$tid,1,array_replace($input,['content'=>'Updated synthetic task']))['revision']===2);
+  denied(fn()=>$tasks->cancel($ctx,$c['id'],$tid,1));
+  $db->prepare("INSERT INTO crm_task_audit(application_id,workspace_id,task_id,actor_id,action,status,revision,occurred_at) VALUES(?,?,?,?,'task.complete','completed',3,CURRENT_TIMESTAMP)")->execute([$app,$ctx['workspaceId'],$tid,$ctx['actorId']]);
+  try{$tasks->complete($ctx,$c['id'],$tid,2);throw new LogicException('Expected audit collision');}catch(PDOException $e){check(in_array((string)$e->getCode(),['23505','23000'],true));}
+  $unchanged=$tasks->get($ctx,$c['id'],$tid);
+  check($unchanged['revision']===2&&$unchanged['status']==='open'&&$unchanged['content']==='Updated synthetic task');
+  $db->prepare('DELETE FROM crm_task_audit WHERE application_id=? AND task_id=? AND revision=3')->execute([$app,$tid]);
+  check($tasks->complete($ctx,$c['id'],$tid,2)['status']==='completed');
+  denied(fn()=>$tasks->update($ctx,$c['id'],$tid,3,$input));
   check($crm->archive($ctx,$c['id'],2)['status']==='archived');
   check($points->get($ctx,$c['id'],$p['pointId'],'email')===null);
   check($activities->get($ctx,$c['id'],$a['activityId'],'note')===null);
   denied(fn()=>$activities->record($ctx,$c['id'],['kind'=>'note','content'=>$note]));
   check(count($crm->list($ctx)['entries'])===2);
- }finally{foreach(['crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
+ }finally{foreach(['crm_task_audit','crm_tasks','crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
  echo "CRM $engine passed\n";
 }
