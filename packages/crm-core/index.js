@@ -2,20 +2,22 @@ import {createProtectedContactStore} from './protected-contact-store.js';
 import { randomUUID } from 'node:crypto';
 const id = v => { if(typeof v !== 'string' || !v.length || v.length>128 || /[^\x21-\x7e]/.test(v)) throw new TypeError('Invalid identifier'); return v; };
 const name = v => {if(typeof v !== 'string' || !v.trim() || v.length>200) throw new TypeError('Invalid display name'); return v.trim();};
-export function createContactService({applicationId,store,authorize,displayNameCodec}) {
+export function createContactService({applicationId,store,authorize,displayNameCodec,writeBarrier}) {
  if(displayNameCodec!==undefined)store=createProtectedContactStore({store,codec:displayNameCodec});
  id(applicationId);
  if(typeof authorize!=='function' || !store || ['create','get','update','list'].some(k=>typeof store[k]!=='function')) throw new TypeError('Missing adapter');
+ if(writeBarrier!==undefined&&typeof writeBarrier?.withShared!=='function')throw new TypeError('Invalid CRM write barrier');
+ const write=(s,work)=>writeBarrier?writeBarrier.withShared({applicationId:s.applicationId,workspaceId:s.workspaceId},work):work();
  async function scope(ctx,action,contactId){
   const s={applicationId,workspaceId:id(ctx.workspaceId),actorId:id(ctx.actorId)};
   if(await authorize({...s,action,contactId})!==true) throw new Error('CRM access denied');
   return s;
  }
  return {
- async create(ctx,input){const s=await scope(ctx,'contact.create');const now=new Date().toISOString();return store.create(s,{id:randomUUID(),displayName:name(input.displayName),status:'active',revision:1,createdAt:now,updatedAt:now});},
+ async create(ctx,input){const s=await scope(ctx,'contact.create');const now=new Date().toISOString();return write(s,()=>store.create(s,{id:randomUUID(),displayName:name(input.displayName),status:'active',revision:1,createdAt:now,updatedAt:now}));},
  async get(ctx,contactId){id(contactId);return store.get(await scope(ctx,'contact.read',contactId),contactId);},
- async update(ctx,contactId,revision,input){id(contactId);if(!Number.isSafeInteger(revision)||revision<1)throw new TypeError('Invalid revision');return store.update(await scope(ctx,'contact.update',contactId),contactId,revision,{displayName:name(input.displayName),updatedAt:new Date().toISOString()});},
- async archive(ctx,contactId,revision){id(contactId);if(!Number.isSafeInteger(revision)||revision<1)throw new TypeError('Invalid revision');return store.update(await scope(ctx,'contact.archive',contactId),contactId,revision,{status:'archived',updatedAt:new Date().toISOString()});},
+ async update(ctx,contactId,revision,input){id(contactId);if(!Number.isSafeInteger(revision)||revision<1)throw new TypeError('Invalid revision');const s=await scope(ctx,'contact.update',contactId);return write(s,()=>store.update(s,contactId,revision,{displayName:name(input.displayName),updatedAt:new Date().toISOString()}));},
+ async archive(ctx,contactId,revision){id(contactId);if(!Number.isSafeInteger(revision)||revision<1)throw new TypeError('Invalid revision');const s=await scope(ctx,'contact.archive',contactId);return write(s,()=>store.update(s,contactId,revision,{status:'archived',updatedAt:new Date().toISOString()}));},
  async list(ctx,{after=null,limit=50}={}){if(after!==null)id(after);if(!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Invalid limit');return store.list(await scope(ctx,'contact.list'),{after,limit});}
  };
 }
