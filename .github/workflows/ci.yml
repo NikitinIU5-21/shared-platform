@@ -162,7 +162,7 @@ jobs:
       - name: Test MySQL CRM
         env:
           TEST_MYSQL_URL: mysql://ci_user:ci_only_password@127.0.0.1:3306/session_test
-        run: node --test --test-concurrency=1 interop/mysql-crm.test.mjs interop/mysql-crm-points.test.mjs
+        run: node --test --test-concurrency=1 interop/mysql-crm.test.mjs interop/mysql-crm-points.test.mjs interop/mysql-maintenance-barrier.test.mjs
       - name: Test PostgreSQL notification queue
         run: node --test interop/postgres-notification-queue.test.mjs
         env:
