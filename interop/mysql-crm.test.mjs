@@ -43,7 +43,18 @@ test('CRM MySQL stores protected names without plaintext',async()=>{
  try{
   for(const file of ['mysql.sql','mysql-audit.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
   const displayNameCodec=createDisplayNameCodec({codec:createContactPointCodec({applicationId,keyProvider:{getKey:()=>key},authorize:()=>true}),resolveKeyId:()=> 'fixture-key'});
-  const crm=createContactService({applicationId,store:createMysqlContactStore(pool),authorize:()=>true,displayNameCodec});
+  const store=createMysqlContactStore(pool);
+  const legacy=createContactService({applicationId,store,authorize:()=>true});
+  const old=await legacy.create(ctx,{displayName:'Legacy synthetic'});
+  await legacy.archive(ctx,old.id,1);
+  const migration=await migrateDisplayNames({scope:{...ctx,applicationId},store,codec:displayNameCodec,assertMaintenance:()=>true});
+  assert.equal(migration.migrated,1);
+  assert.equal((await migrateDisplayNames({scope:{...ctx,applicationId},store,codec:displayNameCodec,assertMaintenance:()=>true})).verified,1);
+  const crm=createContactService({applicationId,store,authorize:()=>true,displayNameCodec});
+  const migrated=await crm.get(ctx,old.id);
+  assert.equal(migrated.displayName,'Legacy synthetic');
+  assert.equal(migrated.status,'archived');
+  assert.equal(migrated.revision,3);
   const name='Synthetic protected student 🎵';
   const c=await crm.create(ctx,{displayName:name});
   const raw=(await pool.query('SELECT display_name FROM crm_contacts WHERE application_id=? AND contact_id=?',[applicationId,c.id]))[0][0].display_name;
@@ -55,3 +66,5 @@ test('CRM MySQL stores protected names without plaintext',async()=>{
   try{await pool.query('DELETE FROM crm_contact_audit WHERE application_id=?',[applicationId]);await pool.query('DELETE FROM crm_contacts WHERE application_id=?',[applicationId]);}finally{await pool.end();}
  }
 });
+
+import {migrateDisplayNames} from '../packages/crm-core/migrate-display-names.js';
