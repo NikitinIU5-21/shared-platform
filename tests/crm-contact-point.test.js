@@ -41,3 +41,9 @@ test('protected display names are bound to contact and field',async()=>{
   await assert.rejects(codec.open({...scope,...patch},envelope));
  }
 });
+
+test('protected contact codec rejects malformed Unicode instead of replacing it',async()=>{
+ const codec=createContactPointCodec({applicationId:'fixture',keyProvider:{getKey:async()=>randomBytes(32)},authorize:()=>true});
+ const scope={workspaceId:'studio',contactId:'contact',pointId:'name',actorId:'staff',kind:'displayName'};
+ await assert.rejects(codec.seal(scope,'broken\uD800','fixture-key'),/Invalid contact point value/);
+});
