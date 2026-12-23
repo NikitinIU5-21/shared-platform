@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace SharedPlatform\Calendar;
+require_once __DIR__.'/Recurrence.php';
 final class CalendarService {
  public function __construct(private string $applicationId, private object $store, private \Closure $authorize) { self::identifier($applicationId); }
  private static function identifier(mixed $v): string {
@@ -39,6 +40,12 @@ final class CalendarService {
   $start=self::instant($input['start']);$end=self::instant($input['end']);
   if($start >= $end)throw new \InvalidArgumentException('Invalid interval');
   return $this->store->book($s,['id'=>self::id(),'resourceId'=>$resourceId,'contactId'=>$contactId,'start'=>$start,'end'=>$end,'status'=>'active','revision'=>1]);
+ }
+ public function bookWeekly(array $ctx,array $input): array {
+  $s=$this->scope($ctx,'booking.create');$resourceId=self::identifier($input['resourceId']??null);
+  $contactId=$input['contactId']??null;if($contactId!==null)self::identifier($contactId);
+  $rows=[];foreach(expandWeekly($input['localStart'],$input['timeZone'],$input['count'],$input['durationMinutes']) as $w)$rows[]=[...$w,'id'=>self::id(),'resourceId'=>$resourceId,'contactId'=>$contactId,'status'=>'active','revision'=>1];
+  return $this->store->bookSeries($s,$rows);
  }
  public function get(array $ctx,string $id): ?array {return $this->store->get($this->scope($ctx,'booking.read'),self::identifier($id));}
  public function cancel(array $ctx,string $id,int $revision): array {return $this->store->cancel($this->scope($ctx,'booking.cancel'),self::identifier($id),$revision);}
