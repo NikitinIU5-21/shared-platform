@@ -39,6 +39,11 @@ export function createSqlCalendarStore(driver){
   if(!rows.length||rows.length>52||rows.some(b=>b.resourceId!==rows[0].resourceId))throw new Error('Invalid booking series');
   const result=[];for(const b of rows)result.push(await insertBooking(tx,s,b));return result;
  });},
+ async list(s,{start,end,resourceId,limit}){return driver.transaction(async tx=>{
+  if(!Number.isInteger(limit)||limit<1||limit>500)throw new TypeError('Invalid limit');
+  const rows=await tx.query('SELECT id,resource_id,contact_id,starts_at,ends_at,status,revision FROM calendar_bookings WHERE '+where+' AND starts_at<? AND ends_at>?'+(resourceId===null?'':' AND resource_id=?')+' ORDER BY starts_at,id LIMIT '+limit,[...scope(s),end,start,...(resourceId===null?[]:[resourceId])]);
+  return rows.map(r=>({id:r.id,resourceId:r.resource_id,contactId:r.contact_id,start:r.starts_at,end:r.ends_at,status:r.status,revision:Number(r.revision)}));
+ });},
  async get(s,id){return driver.transaction(tx=>read(tx,s,id));},
  async cancel(s,id,revision){return driver.transaction(async tx=>{
   const b=await read(tx,s,id);if(!b)throw new Error('Booking conflict');
