@@ -2,8 +2,8 @@
 export class ApiError extends Error {
  constructor(status,code){super(code);this.status=status;this.code=code;}
 }
-export function createApiHandler({authenticate,authorize,routes}){
- if(typeof authenticate!=='function'||typeof authorize!=='function'||!Array.isArray(routes))throw new TypeError('Invalid API configuration');
+export function createApiHandler({authenticate,authorize,routes,rateGuard=async()=>{}}){
+ if(typeof authenticate!=='function'||typeof authorize!=='function'||!Array.isArray(routes)||typeof rateGuard!=='function')throw new TypeError('Invalid API configuration');
  const registry=new Map();
  for(const r of routes){if(!/^\/v[1-9]\d*\/[a-zA-Z0-9/_-]+$/.test(r.path)||!['GET','POST','PUT','PATCH','DELETE'].includes(r.method)||typeof r.validate!=='function'||typeof r.handle!=='function'||typeof r.permission!=='string'||!r.permission.trim())throw new TypeError('Invalid route');const key=r.method+' '+r.path;if(registry.has(key))throw new TypeError('Duplicate route');registry.set(key,Object.freeze({...r}));}
  return async function dispatch(request){
@@ -11,6 +11,7 @@ export function createApiHandler({authenticate,authorize,routes}){
  const route=registry.get(request.method+' '+request.path);if(!route)throw new ApiError(404,'not_found');
  const scope=await authenticate(request);if(!scope||!['applicationId','workspaceId','actorId'].every(k=>typeof scope[k]==='string'&&scope[k].trim()))throw new ApiError(401,'unauthenticated');
  const trusted=Object.freeze({applicationId:scope.applicationId,workspaceId:scope.workspaceId,actorId:scope.actorId});
+ await rateGuard(trusted);
  if(await authorize(trusted,route.permission)!==true)throw new ApiError(403,'forbidden');
  let input;try{input=await route.validate(request.body,request.query);}catch{throw new ApiError(400,'invalid_request');}
  return {status:200,body:{data:await route.handle(trusted,input)}};
