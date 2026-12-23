@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const npm=process.platform==='win32'?'npm.cmd':'npm';
-const packages=['security-core','auth-core','notification-core','media-core','backup-core'];
+const packages=['security-core','auth-core','notification-core','media-core','backup-core','crm-core','calendar-core','billing-core','api-core'];
 const pilotTests=['platform-pilot.test.js','platform-pilot-auth.test.js','platform-pilot-backup.test.js'];
 
 test('a separate consumer installs private local tarballs and runs public API pilots offline', {timeout:120_000}, async()=>{
@@ -20,6 +20,7 @@ test('a separate consumer installs private local tarballs and runs public API pi
   delete env.NODE_TEST_CONTEXT;
   const run=(command,args)=>execFileSync(command,args,{cwd:consumer,env,encoding:'utf8',timeout:90_000,maxBuffer:4*1024*1024});
   const runPilots=()=>{
+    run(process.execPath,['--input-type=module','-e',`import assert from 'node:assert/strict'; for(const name of ['crm-core','calendar-core','billing-core','api-core','api-core/http-client','api-core/api-keys','api-core/rate-limit','api-core/provider-secrets','api-core/webhooks','api-core/openapi']) {const mod=await import('@nikitiniu5-21/'+name); assert.ok(Object.keys(mod).length,name);}`]);
     const output=run(process.execPath,['--test','--test-reporter=tap',...pilotTests]);
     assert.match(output,/^# tests 3\s*$/m);
     assert.match(output,/^# pass 3\s*$/m);

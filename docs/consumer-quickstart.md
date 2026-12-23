@@ -4,16 +4,16 @@ Shared Platform is a library, not a central server. MySportDiary, MyVocalDiary a
 
 ## 1. Check the release candidate
 
-Use a reviewed, CI-green commit from PR #140 / issue #139. Pin the full commit SHA (not a moving branch). No stable tag or public npm package is implied. Requires Node 22/24 and a POSIX environment for the backup filesystem adapter.
+Use a reviewed, CI-green release commit. Pin the full commit SHA (not a moving branch). No stable tag or public npm package is implied. Requires Node 22/24 and a POSIX environment for the backup filesystem adapter.
 
 In the checked-out platform repository:
 
 ```sh
-npm ci --ignore-scripts
+npm install --ignore-scripts --no-audit --no-fund
 node --test tests/platform-pilot*.test.js tests/platform-consumer-install.test.js
 ```
 
-The independent consumer test creates its own temporary project and npm cache, packs the five workspaces, installs them offline and runs the synthetic public API scenarios twice (install and npm ci).
+The independent consumer test creates its own temporary project and npm cache, packs all nine workspaces, installs them offline and checks new module imports and runs the original synthetic public API scenarios twice (install and npm ci).
 
 ## 2. Install into a disposable consumer
 
@@ -21,13 +21,13 @@ The packages have private manifests; do not npm publish them. From the platform 
 
 ```sh
 mkdir -p "$ARTIFACTS"
-for name in security-core auth-core notification-core media-core backup-core; do
+for name in security-core auth-core notification-core media-core backup-core crm-core calendar-core billing-core api-core; do
   npm pack "./packages/$name" --ignore-scripts --pack-destination "$ARTIFACTS"
 done
 sha256sum "$ARTIFACTS"/*.tgz
 ```
 
-Move the five tarballs into a new test consumer's `artifacts/` directory, record the platform source SHA and hashes with its lockfile, then from that new consumer:
+Move the nine tarballs into a new test consumer's `artifacts/` directory, record the platform source SHA and hashes with its lockfile, then from that new consumer:
 
 ```sh
 npm init -y
@@ -35,7 +35,7 @@ npm install --ignore-scripts --offline ./artifacts/*.tgz
 npm ci --ignore-scripts --offline
 ```
 
-Keep these directories and lockfiles private to your test consumer, retain the exact archives, and use your existing package management process to integrate them later. The offline example assumes the disposable consumer has no other dependencies. No registry is required for these five packages.
+Keep these directories and lockfiles private to your test consumer, retain the exact archives, and use your existing package management process to integrate them later. The offline example assumes the disposable consumer has no other dependencies. No registry is required for these nine packages.
 
 Example server-side file `check.mjs`:
 
@@ -64,6 +64,11 @@ Run `node check.mjs`. For deeper examples use the repository's `tests/platform-p
 | Notification | Queue store, worker and fake transport; separate app identity | Enqueue, deduplicate, reconstruct queue, history; no real delivery |
 | Media | Private filesystem/metadata store, actual safe image re-encoding adapter and ACL | Upload, read, reject another owner/app, delete; fixture processors do not validate real images |
 | Backup | Dedicated encryption and recovery keys, authorized storage and catalog, recovery guard | Synthetic producer and staged restore with mirror fallback; no live database import |
+
+| CRM | Scoped records, migration and audit policy | See [CRM release scope](crm-v0.1-release-scope.md) |
+| Calendar | Booking store, time zone and reminders | See [Calendar](calendar-core.md) |
+| Billing | Ledger store, currency and entitlement policy | See [Billing](billing-core.md) |
+| API | Auth, durable stores, rate guard and transport | See [API](api-core.md) |
 
 Use a different applicationId and credentials for each application and environment. Apply only the relevant reviewed migrations to a database you can discard; never edit a live schema as part of this guide. For PHP, the root Composer/PSR-4 distribution is validated by CI; the independent tarball test covers Node only, not a separate PHP consumer.
 

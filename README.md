@@ -4,7 +4,9 @@
 
 > **Единый сводный статус и план:** [docs/MASTER-PLAN.md](docs/MASTER-PLAN.md). Этот документ является главным реестром состояния блоков, интеграции, эксплуатационной готовности и критериев допуска в production. Подробные технические контракты остаются в профильных документах.
 
-**Тестовый пилот v0.1.0:** [результаты CI и ограничения](docs/v0.1.0-pilot.md) · [подключение к отдельному приложению](docs/consumer-quickstart.md). Проверены базовые синтетические сценарии всех пяти модулей; отдельная установка локальных npm-архивов проверяется в CI. Это не разрешение на production.
+**Тестовый пилот v0.1.0:** [результаты CI и ограничения](docs/v0.1.0-pilot.md) · [подключение к отдельному приложению](docs/consumer-quickstart.md). В раннем пилоте проверены базовые синтетические сценарии пяти исходных модулей; отдельная установка локальных npm-архивов проверяется в CI. Это не разрешение на production.
+
+Первый потребитель после экспериментального релиза — MyVocalDiary. MySportDiary подключается отдельно позднее. Релиз библиотеки не означает допуск к production.
 
 ## Модули и текущее состояние
 
@@ -16,6 +18,12 @@
 | profile | Опциональные поля ФИО/дата рождения и контакты email/phone/Telegram/MAX в AES-256-GCM envelope; HMAC lookup; поиск подтверждённого контакта | Публичные HTTP endpoints и rate limits остаются в приложении |
 | notification-core | SMTP/Telegram/MAX transports; authenticated MAX bot-stop revocation and binding-aware queued delivery; app-owned Web Push queue adapter; durable encrypted queue, per-user metadata-only delivery history, bounded retention, deduplication, retries, leases and rate limiting | Reset links and verification codes bypass queue; requires migrations 006 and 008; at-least-once delivery |
 | media-core | Private object/metadata store contracts, owner ACL hook, content sniffing, mandatory image re-encode/EXIF-strip processor contract, encrypted upload/read/delete (Node/PHP) | Concrete image codec and per-app private object/metadata adapters remain application-owned; see docs/media-core.md |
+
+| backup-core | Encrypted snapshots, manifests, recovery passports, remote storage and restore contracts | Host deployment and actual recovery drills remain separate; see docs/backup-restore.md |
+| CRM Core | Scoped CRM records and lifecycle | [Release scope](docs/crm-v0.1-release-scope.md) |
+| Calendar Core | Availability, bookings, recurrence and reminders | [Contract and acceptance gates](docs/calendar-core.md) |
+| Billing Core | Catalog, entitlements, charges, recorded payments and refunds | [Contract and acceptance gates](docs/billing-core.md); no payment gateway |
+| API Core | Scoped REST, outbound HTTP, API keys, encrypted secrets, webhooks and OpenAPI | [Contract and acceptance gates](docs/api-core.md) |
 
 Профиль и контакты разделены с учётными данными. Поля персонального профиля задаются allowlist/required policy каждого приложения. Данные разных приложений изолированы по `application_id`; ключи шифрования и HMAC должны быть отдельными для каждого приложения и среды.
 

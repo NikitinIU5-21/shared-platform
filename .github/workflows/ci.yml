@@ -100,6 +100,7 @@ jobs:
       - run: php -l php/security-core/src/CombinedKeyInventory.php && php php/security-core/tests/combined-key-inventory.php
       - run: php -l php/security-core/src/KeyRetirementPreflight.php && php php/security-core/tests/key-retirement.php
       - run: node --test interop/envelope.test.mjs
+      - run: npm install --ignore-scripts --no-audit --no-fund
       - name: Require API Core PHP interoperability
         run: |
           for file in packages/api-core/*.php; do php -l "$file" || exit 1; done

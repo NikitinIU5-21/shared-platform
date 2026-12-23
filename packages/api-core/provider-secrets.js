@@ -1,4 +1,4 @@
-import {encryptBytes,decryptBytes} from '../security-core/index.js';
+import {encryptBytes,decryptBytes} from '@nikitiniu5-21/security-core';
 // Consumer owns encrypted envelope storage and trusted key resolution.
 export function createProviderSecretCodec({applicationId,resolveKey}){
  if(typeof applicationId!=='string'||!applicationId||typeof resolveKey!=='function')throw new TypeError('Invalid secret configuration');
