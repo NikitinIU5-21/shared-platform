@@ -6,6 +6,7 @@ export function createCalendarService({applicationId,store,authorize}){
  async function scope(ctx,action){if(!valid(ctx?.workspaceId)||!valid(ctx?.actorId))throw new TypeError('Invalid context');const s={applicationId,workspaceId:ctx.workspaceId,actorId:ctx.actorId};if(await authorize(s,action)!==true)throw new Error('Forbidden');return s;}
  return {
  async createResource(ctx,{name}){const s=await scope(ctx,'resource.create');if(!valid(name))throw new TypeError('Invalid resource name');return store.createResource(s,{id:randomUUID(),name});},
+ async setAvailability(ctx,resourceId,windows){const s=await scope(ctx,'resource.availability');if(!valid(resourceId)||!Array.isArray(windows)||windows.length>366)throw new TypeError('Invalid availability');const normalized=windows.map(w=>{const start=instant(w.start),end=instant(w.end);if(start>=end)throw new TypeError('Invalid interval');return {start,end};});return store.setAvailability(s,resourceId,normalized);},
  async book(ctx,{resourceId,start,end,contactId=null}){const s=await scope(ctx,'booking.create');if(!valid(resourceId)||(contactId!==null&&!valid(contactId)))throw new TypeError('Invalid reference');start=instant(start);end=instant(end);if(start>=end)throw new TypeError('Invalid interval');return store.book(s,{id:randomUUID(),resourceId,start,end,contactId,status:'active',revision:1});},
  async get(ctx,id){return store.get(await scope(ctx,'booking.read'),id);},
  async cancel(ctx,id,revision){return store.cancel(await scope(ctx,'booking.cancel'),id,revision);}
@@ -15,7 +16,8 @@ export function createMemoryCalendarStore(){
  const resources=new Map(),bookings=new Map();const key=(s,id)=>JSON.stringify([s.applicationId,s.workspaceId,id]);const copy=v=>v?{...v}:null;
  return {
  async createResource(s,r){resources.set(key(s,r.id),copy(r));return copy(r);},
- async book(s,b){if(!resources.has(key(s,b.resourceId)))throw new Error('Resource not found');for(const r of bookings.values()){if(r.scope===key(s,b.resourceId)&&r.booking.status==='active'&&r.booking.start<b.end&&b.start<r.booking.end)throw new Error('Booking conflict');}bookings.set(key(s,b.id),{scope:key(s,b.resourceId),booking:copy(b)});return copy(b);},
+ async setAvailability(s,id,windows){const r=resources.get(key(s,id));if(!r)throw new Error('Resource not found');r.windows=windows.map(copy);return r.windows.map(copy);},
+ async book(s,b){const resource=resources.get(key(s,b.resourceId));if(!resource)throw new Error('Resource not found');if(resource.windows&&!resource.windows.some(w=>w.start<=b.start&&b.end<=w.end))throw new Error('Resource unavailable');for(const r of bookings.values()){if(r.scope===key(s,b.resourceId)&&r.booking.status==='active'&&r.booking.start<b.end&&b.start<r.booking.end)throw new Error('Booking conflict');}bookings.set(key(s,b.id),{scope:key(s,b.resourceId),booking:copy(b)});return copy(b);},
  async get(s,id){return copy(bookings.get(key(s,id))?.booking);},
  async cancel(s,id,revision){const b=bookings.get(key(s,id))?.booking;if(!b||b.revision!==revision||b.status!=='active')throw new Error('Booking conflict');b.status='cancelled';b.revision++;return copy(b);}
  };
