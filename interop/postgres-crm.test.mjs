@@ -68,3 +68,24 @@ test('CRM PostgreSQL stores protected names without plaintext',async()=>{
 });
 
 import {migrateDisplayNames} from '../packages/crm-core/migrate-display-names.js';
+
+import {createPostgresMaintenanceBarrier} from '../packages/maintenance-barrier/postgres.js';
+test('CRM PostgreSQL writes and audit respect transaction maintenance fence',async()=>{
+ if(!process.env.TEST_PG_URL)throw Error('TEST_PG_URL required');
+ const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL});
+ const applicationId='crm-fence-'+randomUUID(),ctx={workspaceId:'studio',actorId:'staff'},scope={...ctx,applicationId};
+ try{
+  for(const file of ['postgresql.sql','postgresql-audit.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
+  const barrier=createPostgresMaintenanceBarrier({pool,authorize:()=>true});
+  const crm=createContactService({applicationId,store:createPostgresContactStore(pool,{maintenanceBarrier:barrier}),authorize:()=>true});
+  const c=await crm.create(ctx,{displayName:'Synthetic'});
+  await barrier.withExclusiveTransaction(scope,async()=>{
+   await assert.rejects(crm.update(ctx,c.id,1,{displayName:'Blocked'}),/Maintenance busy/);
+   await assert.rejects(crm.archive(ctx,c.id,1),/Maintenance busy/);
+   await assert.rejects(crm.create(ctx,{displayName:'Blocked'}),/Maintenance busy/);
+  });
+  assert.equal((await crm.get(ctx,c.id)).revision,1);
+  assert.equal(Number((await pool.query('SELECT count(*) AS n FROM crm_contact_audit WHERE application_id=$1',[applicationId])).rows[0].n),1);
+  assert.equal((await crm.update(ctx,c.id,1,{displayName:'Resumed'})).revision,2);
+ }finally{try{await pool.query('DELETE FROM crm_contact_audit WHERE application_id=$1',[applicationId]);await pool.query('DELETE FROM crm_contacts WHERE application_id=$1',[applicationId]);}finally{await pool.end();}}
+});
