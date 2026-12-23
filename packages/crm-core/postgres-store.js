@@ -17,6 +17,7 @@ export function createPostgresContactStore(pool){
  const result=await db.query('UPDATE crm_contacts SET '+(archive?"status='archived', display_name=COALESCE($5::varchar,display_name)":"display_name=$5")+', updated_at=$6, revision=revision+1 WHERE application_id=$1 AND workspace_id=$2 AND contact_id=$3 AND revision=$4 AND status=\'active\' RETURNING '+columns,[s.applicationId,s.workspaceId,id,revision,archive?null:patch.displayName,patch.updatedAt]);
  if(result.rowCount!==1)throw new Error('Contact conflict');return result.rows[0];
  });},
+ async replaceDisplayName(s,id,revision,original,sealed){await mutate(s,'contact.update',async db=>{const r=await db.query('UPDATE crm_contacts SET display_name=$5, revision=revision+1 WHERE application_id=$1 AND workspace_id=$2 AND contact_id=$3 AND revision=$4 AND display_name=$6 RETURNING '+columns,[s.applicationId,s.workspaceId,id,revision,sealed,original]);if(r.rowCount!==1)throw new Error('CRM migration conflict');return r.rows[0];});return true;},
  async list(s,{after,limit}){const result=await pool.query('SELECT '+columns+' FROM crm_contacts WHERE application_id=$1 AND workspace_id=$2 AND ($3::varchar IS NULL OR contact_id>$3) ORDER BY contact_id LIMIT $4',[s.applicationId,s.workspaceId,after,limit+1]);const done=result.rows.length<=limit;const entries=result.rows.slice(0,limit).map(normalize);return {entries,done,nextAfter:done?null:entries.at(-1).id};}
  };
 }
