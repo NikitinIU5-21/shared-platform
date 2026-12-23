@@ -47,3 +47,10 @@ test('production CRM rejects missing protection dependencies',()=>{
  assert.throws(()=>createProductionContactService({...options,displayNameCodec}),/write barrier required/);
  assert.throws(()=>createProductionContactService({...options,displayNameCodec,writeBarrier:{}}),/write barrier required/);
 });
+
+test('PHP production CRM requires both protection dependencies',()=>{
+ const code=String.raw`require 'php/crm-core/src/ContactService.php'; $m=new ReflectionMethod(\SharedPlatform\Crm\ContactService::class,'production'); if(!$m->isStatic()||$m->getNumberOfRequiredParameters()!==5)exit(2); foreach(array_slice($m->getParameters(),3) as $p){if($p->allowsNull()||$p->isOptional())exit(3);} echo 'required';`;
+ const run=spawnSync('php',['-r',code],{encoding:'utf8',timeout:10000});
+ assert.equal(run.status,0,run.stderr);
+ assert.equal(run.stdout,'required');
+});
