@@ -43,4 +43,13 @@ foreach ([['displayName'=>null],['password'=>'short'],['login'=>"user\n"]] as $c
     try { $make('open',true)->register(array_replace($credentials,$change),['channel'=>'self']); throw new RuntimeException('Expected validation error'); }
     catch (InvalidArgumentException $expected) {}
 }
+$eight = new AccountRegistration($accountStore,'demo',['mode'=>'open','allowAdminCreation'=>false],false,8);
+foreach ([[$open,'12345678'],[$eight,'1234567'],[$eight,'абвгдеж']] as [$svc,$pw]) {
+    try { $svc->register(['login'=>'boundary','password'=>$pw],['channel'=>'self']); throw new RuntimeException('Expected password rejection'); }
+    catch (InvalidArgumentException $expected) {}
+}
+accountCheck($eight->register(['login'=>'boundary','password'=>'абвгдежз'],['channel'=>'self'])['created']);
+accountCheck(password_verify('абвгдежз',$accountStore->records['demo:boundary']['passwordHash']));
+try { new AccountRegistration($accountStore,'demo',['mode'=>'open'],false,7); throw new RuntimeException('Expected invalid minimum'); }
+catch (InvalidArgumentException $expected) {}
 echo "Account registration tests passed\n";
