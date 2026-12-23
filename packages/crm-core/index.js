@@ -35,3 +35,10 @@ export function createMemoryContactStore(){
 
 export {createDisplayNameCodec} from './display-name-codec.js';
 export {createProtectedContactStore};
+
+// Runtime entry point: legacy plaintext access is reserved for explicit migration tooling.
+export function createProductionContactService(options){
+ if(typeof options?.displayNameCodec?.seal!=='function'||typeof options?.displayNameCodec?.open!=='function')throw new TypeError('CRM display name encryption required');
+ if(typeof options?.writeBarrier?.withShared!=='function')throw new TypeError('CRM write barrier required');
+ return createContactService(options);
+}
