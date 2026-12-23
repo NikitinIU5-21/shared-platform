@@ -14,5 +14,9 @@ final class BillingService {
  public function charge(array $ctx,array $r): array {return $this->operation($ctx,$r,'charge.create','charge',['contactId','priceId']);}
  public function recordPayment(array $ctx,array $r): array {return $this->operation($ctx,$r,'payment.record','recordPayment',['chargeId'],true);}
  public function refund(array $ctx,array $r): array {return $this->operation($ctx,$r,'refund.record','refund',['paymentId'],true);}
+ public function grantPackage(array $ctx,array $r): array {$s=$this->scope($ctx,'package.grant');$n=$r['lessons']??null;if(!is_int($n)||$n<1||$n>10000)throw new \InvalidArgumentException('Invalid lessons');return $this->store->grantPackage($s,['id'=>self::id(),'chargeId'=>self::ref($r['chargeId']??null),'lessons'=>$n,'idempotencyKey'=>self::ref($r['idempotencyKey']??null)]);}
+ public function consumeLesson(array $ctx,array $r): array {return $this->operation($ctx,$r,'package.consume','consumeLesson',['packageId','visitId']);}
+ public function getPackage(array $ctx,string $id): ?array {return $this->store->getPackage($this->scope($ctx,'package.read'),self::ref($id));}
+ public function listOperations(array $ctx,array $r): array {$s=$this->scope($ctx,'history.read');$limit=$r['limit']??100;if(!is_int($limit)||$limit<1||$limit>500)throw new \InvalidArgumentException('Invalid limit');return $this->store->listOperations($s,['contactId'=>self::ref($r['contactId']??null),'limit'=>$limit,'after'=>isset($r['after'])?self::ref($r['after']):null]);}
  public function getBalance(array $ctx,string $id): ?array {return $this->store->getBalance($this->scope($ctx,'balance.read'),self::ref($id));}
 }
