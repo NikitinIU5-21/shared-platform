@@ -53,4 +53,15 @@ resetCheck($resetStore->sessions===0 && password_verify($resetPassword,$resetSto
 resetCheck(!$redeem($resetA,$nextReset)['reset']);
 $resetStore->active=false;
 resetCheck($resetA->issue('user',$resetAuth)===null);
+$resetStore->active=true;
+$eight=new PasswordReset($resetStore,'app',60,$resetNow,8);
+$boundary=$eight->issue('user',$resetAuth);
+foreach ([[$resetA,'12345678'],[$eight,'1234567'],[$eight,'абвгдеж']] as [$svc,$pw]) {
+    try { $svc->redeem(['token'=>$boundary['token'],'newPassword'=>$pw]); throw new RuntimeException('Expected password rejection'); }
+    catch (InvalidArgumentException $expected) {}
+}
+resetCheck($eight->redeem(['token'=>$boundary['token'],'newPassword'=>'абвгдежз'])['reset']);
+resetCheck(password_verify('абвгдежз',$resetStore->hash));
+try { new PasswordReset($resetStore,'app',60,$resetNow,7); throw new RuntimeException('Expected invalid minimum'); }
+catch (InvalidArgumentException $expected) {}
 echo "Password reset tests passed\n";
