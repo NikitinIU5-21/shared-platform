@@ -7,15 +7,17 @@ export function createBillingService({applicationId,store,authorize}){
  return {
  async createService(ctx,{name}){const s=await scope(ctx,'catalog.create');return store.createService(s,{id:randomUUID(),name:identifier(name)});},
  async addPrice(ctx,{serviceId,amount,currency}){const s=await scope(ctx,'price.create');return store.addPrice(s,{id:randomUUID(),serviceId:identifier(serviceId),...money(amount,currency)});},
+ async charge(ctx,{contactId,priceId,idempotencyKey}){const s=await scope(ctx,'charge.create');return store.charge(s,{id:randomUUID(),contactId:identifier(contactId),priceId:identifier(priceId),idempotencyKey:identifier(idempotencyKey)});},
  async getPrice(ctx,id){return store.getPrice(await scope(ctx,'price.read'),identifier(id));}
  };
 }
 // Synthetic fixture only; not durable.
 export function createMemoryBillingStore(){
- const services=new Map(),prices=new Map();const key=(s,id)=>JSON.stringify([s.applicationId,s.workspaceId,id]);
+ const services=new Map(),prices=new Map(),operations=new Map();const key=(s,id)=>JSON.stringify([s.applicationId,s.workspaceId,id]);
  return {
  async createService(s,r){services.set(key(s,r.id),{...r});return {...r};},
  async addPrice(s,r){if(!services.has(key(s,r.serviceId)))throw new Error('Service not found');prices.set(key(s,r.id),{...r});return {...r};},
+ async charge(s,r){const k=key(s,r.idempotencyKey),old=operations.get(k);if(old){if(old.contactId!==r.contactId||old.priceId!==r.priceId)throw new Error('Idempotency conflict');return {...old};}const price=prices.get(key(s,r.priceId));if(!price)throw new Error('Price not found');const entry={id:r.id,kind:'charge',contactId:r.contactId,priceId:r.priceId,amount:price.amount,currency:price.currency};operations.set(k,entry);return {...entry};},
  async getPrice(s,id){const r=prices.get(key(s,id));return r?{...r}:null;}
  };
 }
