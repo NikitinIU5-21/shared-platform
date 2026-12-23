@@ -1,7 +1,9 @@
 const columns='application_id AS "applicationId", workspace_id AS "workspaceId", contact_id AS id, display_name AS "displayName", status, revision, created_at AS "createdAt", updated_at AS "updatedAt"';
 const normalize=r=>r?{...r,revision:Number(r.revision),createdAt:new Date(r.createdAt).toISOString(),updatedAt:new Date(r.updatedAt).toISOString()}:null;
-export function createPostgresContactStore(pool){
+export function createPostgresContactStore(pool,{maintenanceBarrier}={}){
+ if(maintenanceBarrier!==undefined&&typeof maintenanceBarrier?.withSharedTransaction!=='function')throw new TypeError('Invalid CRM transaction barrier');
  async function mutate(s,action,work){
+  if(maintenanceBarrier){return maintenanceBarrier.withSharedTransaction(s,async db=>{const row=await work(db);await db.query('INSERT INTO crm_contact_audit(application_id,workspace_id,contact_id,actor_id,action,revision) VALUES($1,$2,$3,$4,$5,$6)',[s.applicationId,s.workspaceId,row.id,s.actorId,action,row.revision]);return normalize(row);});}
   const db=await pool.connect();let discard=false;
   try{
    await db.query('BEGIN');
