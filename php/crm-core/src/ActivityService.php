@@ -30,6 +30,22 @@ final class ActivityService {
   $row=$s;unset($row['action']);$row['occurredAt']=$occurred;$row['recordedAt']=$now;
   $this->store->insert($s,$row+['envelope'=>$envelope]);return $row;
  }
+ public function list(array $ctx,string $contactId,?string $after=null,int $limit=50):array{
+  if($limit<1||$limit>100)throw new RuntimeException('Invalid CRM activity limit');
+  $s=['applicationId'=>$this->applicationId,'workspaceId'=>self::id($ctx['workspaceId']??null),'actorId'=>self::id($ctx['actorId']??null),'contactId'=>self::id($contactId),'action'=>'activity.list'];
+  if(($this->authorize)($s)!==true)throw new RuntimeException('CRM activity denied');
+  $previous=$after===null?null:self::id($after);
+  $rows=$this->store->list($s,$previous,$limit+1);$entries=[];
+  foreach(array_slice($rows,0,$limit) as $row){
+   foreach(['applicationId','workspaceId','contactId'] as $field)if(($row[$field]??null)!==$s[$field])throw new RuntimeException('Invalid CRM activity row scope');
+   $id=self::id($row['activityId']);
+   if($previous!==null&&strcmp($id,$previous)<=0)throw new RuntimeException('Invalid CRM activity ordering');
+   $previous=$id;
+   $this->scope($ctx,$contactId,$id,$row['kind'],'activity.read');
+   $entries[]=$row;
+  }
+  return ['entries'=>$entries,'done'=>count($rows)<=$limit,'nextAfter'=>count($rows)>$limit?$previous:null];
+ }
  public function get(array $ctx,string $contactId,string $activityId,string $kind):?array{
   $s=$this->scope($ctx,$contactId,$activityId,$kind,'activity.read');
   $row=$this->store->get($s);if($row===null)return null;
