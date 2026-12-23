@@ -1,9 +1,11 @@
 const columns="application_id AS applicationId, workspace_id AS workspaceId, contact_id AS id, display_name AS displayName, status, revision, DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS createdAt, DATE_FORMAT(updated_at,'%Y-%m-%dT%H:%i:%s.%fZ') AS updatedAt";
 const normalize=r=>r?{...r,revision:Number(r.revision),createdAt:new Date(r.createdAt).toISOString(),updatedAt:new Date(r.updatedAt).toISOString()}:null;
 const stamp=v=>new Date(v).toISOString().slice(0,23).replace('T',' ');
-export function createMysqlContactStore(pool){
+export function createMysqlContactStore(pool,{maintenanceBarrier}={}){
+ if(maintenanceBarrier!==undefined&&typeof maintenanceBarrier?.withSharedTransaction!=='function')throw new TypeError('Invalid CRM transaction barrier');
  async function get(db,s,id){const [rows]=await db.execute('SELECT '+columns+' FROM crm_contacts WHERE application_id=? AND workspace_id=? AND contact_id=?',[s.applicationId,s.workspaceId,id]);return normalize(rows[0]);}
  async function mutate(s,action,work){
+  if(maintenanceBarrier){return maintenanceBarrier.withSharedTransaction(s,async db=>{const row=await work(db);await db.execute('INSERT INTO crm_contact_audit(application_id,workspace_id,contact_id,actor_id,action,revision,occurred_at) VALUES(?,?,?,?,?,?,UTC_TIMESTAMP(3))',[s.applicationId,s.workspaceId,row.id,s.actorId,action,row.revision]);return row;});}
   const db=await pool.getConnection();let discard=false;
   try{
    await db.beginTransaction();const row=await work(db);
