@@ -9,8 +9,9 @@ final class PasswordReset
     private \Closure $clock;
 
     public function __construct(private PasswordResetStore $store, private string $applicationId,
-        private int $ttlSeconds=900, ?\Closure $clock=null)
+        private int $ttlSeconds=900, ?\Closure $clock=null, private int $minPasswordLength=15)
     {
+        if ($minPasswordLength<8 || $minPasswordLength>1024) throw new \InvalidArgumentException('Invalid password minimum');
         if (!self::id($applicationId) || $ttlSeconds<60 || $ttlSeconds>self::MAX_TTL) {
             throw new \InvalidArgumentException('Invalid reset configuration');
         }
@@ -56,7 +57,7 @@ final class PasswordReset
             $expires-$created>self::MAX_TTL) return $deny;
         $password=$input['newPassword']??null;
         if (!is_string($password)||strlen($password)>1024||!preg_match('//u',$password)||
-            preg_match_all('/./us',$password)<15) throw new \InvalidArgumentException('Invalid password');
+            preg_match_all('/./us',$password)<$this->minPasswordLength) throw new \InvalidArgumentException('Invalid password');
         $hash=password_hash($password,PASSWORD_ARGON2ID,['memory_cost'=>65536,'time_cost'=>3,'threads'=>1]);
         $ok=$this->store->consumeAndReset(['applicationId'=>$this->applicationId,
             'subjectId'=>$record['subjectId'],'digest'=>$digest,'passwordHash'=>$hash,'now'=>$this->now()]);
