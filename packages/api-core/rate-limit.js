@@ -1,4 +1,4 @@
-import {createRateLimiter} from '../security-core/rate-limit.js';
+import {createRateLimiter} from '@nikitiniu5-21/security-core/rate-limit';
 import {ApiError} from './index.js';
 // One limiter per application; policy is trusted configuration.
 export function createApiRateGuard({applicationId,store,lookupKey,now,limit,windowSeconds}){
