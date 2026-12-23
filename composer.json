@@ -20,8 +20,12 @@
       "SharedPlatform\\Notification\\": "php/notification-core/src/",
       "SharedPlatform\\Media\\": "php/media-core/src/",
       "SharedPlatform\\Backup\\": "php/backup-core/src/",
-      "SharedPlatform\\Crm\\": "php/crm-core/src/"
-    }
+      "SharedPlatform\\Crm\\": "php/crm-core/src/",
+      "SharedPlatform\\ApiCore\\": "packages/api-core/"
+    },
+    "classmap": [
+      "packages/api-core/ApiHandler.php"
+    ]
   },
   "config": {
     "sort-packages": true,
