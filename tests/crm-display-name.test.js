@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {createContactPointCodec} from '../packages/crm-core/contact-point-codec.js';
+import {createDisplayNameCodec} from '../packages/crm-core/display-name-codec.js';
+test('display name representation rejects plaintext and foreign scope',async()=>{
+ const key=randomBytes(32);
+ const codec=createContactPointCodec({applicationId:'fixture',keyProvider:{getKey:async()=>key},authorize:s=>s.actorId==='staff'});
+ const names=createDisplayNameCodec({codec,resolveKeyId:()=> 'fixture-key'});
+ const scope={applicationId:'fixture',workspaceId:'studio',actorId:'staff'};
+ const name='Synthetic Student 🎵';
+ const sealed=await names.seal(scope,'contact-a',name);
+ assert.ok(sealed.startsWith('crm-name:v1:'));
+ assert.ok(!sealed.includes(name));
+ assert.equal(await names.open(scope,'contact-a',sealed),name);
+ await assert.rejects(names.open(scope,'contact-b',sealed));
+ await assert.rejects(names.open({...scope,workspaceId:'other'},'contact-a',sealed));
+ await assert.rejects(names.open({...scope,actorId:'guest'},'contact-a',sealed));
+ await assert.rejects(names.open(scope,'contact-a',name));
+ await assert.rejects(names.open(scope,'contact-a','crm-name:v1:{'));
+});
