@@ -1,3 +1,4 @@
+import {createMysqlTaskReminderStore} from '../packages/crm-core/mysql-task-reminder-store.js';
 import {createTaskCodec} from '../packages/crm-core/task-codec.js';
 import {createTaskService} from '../packages/crm-core/task-service.js';
 import {createMysqlTaskStore} from '../packages/crm-core/mysql-task-store.js';
@@ -113,6 +114,16 @@ test('MySQL encrypted contact point lifecycle',async()=>{
  const outcomes=await Promise.allSettled([tasks.complete(ctx,c.id,task.taskId,2),tasks.cancel(ctx,c.id,task.taskId,2)]);
  assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);
  await assert.rejects(tasks.update(ctx,c.id,task.taskId,3,taskInput),/conflict/);
+ const due=await tasks.create(ctx,c.id,{...taskInput,dueAt:'2000-01-02T12:00:00.000Z',reminderAt:'2000-01-02T11:00:00.000Z'});
+ const reminderStore=createMysqlTaskReminderStore(pool);
+ const reminderScope={applicationId,workspaceId:ctx.workspaceId};
+ await assert.rejects(reminderStore.withDueReminder(reminderScope,async()=>{throw Error('fixture outage')}),/fixture outage/);
+ let dispatchCount=0;
+ const dispatch=async r=>{assert.equal(r.taskId,due.taskId);dispatchCount++;return true};
+ const dispatchResults=await Promise.all([reminderStore.withDueReminder(reminderScope,dispatch),reminderStore.withDueReminder(reminderScope,dispatch)]);
+ assert.equal(dispatchCount,1);
+ assert.equal(dispatchResults.filter(r=>r.processed).length,1);
+ assert.equal((await reminderStore.withDueReminder(reminderScope,dispatch)).processed,false);
  const value='fixture@example.invalid';
  const p=await points.create(ctx,c.id,'email',value);
  assert.equal((await points.get(ctx,c.id,p.pointId,'email')).value,value);
