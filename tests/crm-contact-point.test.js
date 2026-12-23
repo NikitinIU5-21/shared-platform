@@ -28,3 +28,16 @@ test('CRM protected contact point authorization and binding',async()=>{
  await assert.rejects(codec.open(r,{...envelope,keyId:'missing'}));
  assert.equal(await codec.open(r,envelope),value);
 });
+
+test('protected display names are bound to contact and field',async()=>{
+ const key=randomBytes(32);
+ const codec=createContactPointCodec({applicationId:'fixture',keyProvider:{getKey:async()=>key},authorize:r=>r.actorId==='staff'});
+ const scope={workspaceId:'studio',contactId:'contact-a',pointId:'name-a',actorId:'staff',kind:'displayName'};
+ const name='Synthetic Student 🎵';
+ const envelope=await codec.seal(scope,name,'fixture-key');
+ assert.equal(await codec.open(scope,envelope),name);
+ assert.equal(JSON.stringify(envelope).includes(name),false);
+ for(const patch of [{contactId:'contact-b'},{pointId:'name-b'},{workspaceId:'other'},{kind:'email'},{actorId:'guest'}]){
+  await assert.rejects(codec.open({...scope,...patch},envelope));
+ }
+});
