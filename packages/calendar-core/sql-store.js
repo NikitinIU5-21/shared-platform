@@ -14,6 +14,16 @@ export function createSqlCalendarStore(driver){
   const [r]=await tx.query('SELECT id,resource_id,contact_id,starts_at,ends_at,status,revision FROM calendar_bookings WHERE '+where+' AND id=?',[...scope(s),id]);
   return r?{id:r.id,resourceId:r.resource_id,contactId:r.contact_id,start:r.starts_at,end:r.ends_at,status:r.status,revision:Number(r.revision)}:null;
  };
+ const insertBooking=async(tx,s,b)=>{
+  const r=await lock(tx,s,b.resourceId);
+  if(r.availability_configured===true||Number(r.availability_configured)===1){
+   const rows=await tx.query('SELECT resource_id FROM calendar_availability WHERE '+where+' AND resource_id=? AND starts_at<=? AND ends_at>=?',[...scope(s),b.resourceId,b.start,b.end]);
+   if(!rows.length)throw new Error('Resource unavailable');
+  }
+  const conflicts=await tx.query("SELECT id FROM calendar_bookings WHERE "+where+" AND resource_id=? AND status='active' AND starts_at<? AND ends_at>?",[...scope(s),b.resourceId,b.end,b.start]);
+  if(conflicts.length)throw new Error('Booking conflict');
+  await tx.execute('INSERT INTO calendar_bookings(application_id,workspace_id,id,resource_id,contact_id,starts_at,ends_at,status,revision) VALUES (?,?,?,?,?,?,?,?,?)',[...scope(s),b.id,b.resourceId,b.contactId,b.start,b.end,b.status,b.revision]);return {...b};
+ };
  return {
  async createResource(s,r){return driver.transaction(async tx=>{
   await tx.execute('INSERT INTO calendar_resources(application_id,workspace_id,id,name) VALUES (?,?,?,?)',[...scope(s),r.id,r.name]);return {...r};
@@ -24,15 +34,10 @@ export function createSqlCalendarStore(driver){
   for(const w of windows)await tx.execute('INSERT INTO calendar_availability(application_id,workspace_id,resource_id,starts_at,ends_at) VALUES (?,?,?,?,?)',[...scope(s),id,w.start,w.end]);
   await tx.execute('UPDATE calendar_resources SET availability_configured=TRUE WHERE '+where+' AND id=?',[...scope(s),id]);return windows.map(w=>({...w}));
  });},
- async book(s,b){return driver.transaction(async tx=>{
-  const r=await lock(tx,s,b.resourceId);
-  if(r.availability_configured===true||Number(r.availability_configured)===1){
-   const rows=await tx.query('SELECT resource_id FROM calendar_availability WHERE '+where+' AND resource_id=? AND starts_at<=? AND ends_at>=?',[...scope(s),b.resourceId,b.start,b.end]);
-   if(!rows.length)throw new Error('Resource unavailable');
-  }
-  const conflicts=await tx.query("SELECT id FROM calendar_bookings WHERE "+where+" AND resource_id=? AND status='active' AND starts_at<? AND ends_at>?",[...scope(s),b.resourceId,b.end,b.start]);
-  if(conflicts.length)throw new Error('Booking conflict');
-  await tx.execute('INSERT INTO calendar_bookings(application_id,workspace_id,id,resource_id,contact_id,starts_at,ends_at,status,revision) VALUES (?,?,?,?,?,?,?,?,?)',[...scope(s),b.id,b.resourceId,b.contactId,b.start,b.end,b.status,b.revision]);return {...b};
+ async book(s,b){return driver.transaction(tx=>insertBooking(tx,s,b));},
+ async bookSeries(s,rows){return driver.transaction(async tx=>{
+  if(!rows.length||rows.length>52||rows.some(b=>b.resourceId!==rows[0].resourceId))throw new Error('Invalid booking series');
+  const result=[];for(const b of rows)result.push(await insertBooking(tx,s,b));return result;
  });},
  async get(s,id){return driver.transaction(tx=>read(tx,s,id));},
  async cancel(s,id,revision){return driver.transaction(async tx=>{
