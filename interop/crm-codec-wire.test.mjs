@@ -54,3 +54,21 @@ test('PHP production CRM requires both protection dependencies',()=>{
  assert.equal(run.status,0,run.stderr);
  assert.equal(run.stdout,'required');
 });
+
+test('production CRM denies writes during maintenance without modifying records',async()=>{
+ const store=createMemoryContactStore(),key=randomBytes(32),applicationId='fixture-app';
+ const displayNameCodec=createDisplayNameCodec({codec:createContactPointCodec({applicationId,keyProvider:{getKey:()=>key},authorize:()=>true}),resolveKeyId:()=> 'fixture-key'});
+ let maintenance=false;
+ const writeBarrier={async withShared(scope,work){assert.deepEqual(scope,{applicationId,workspaceId:'studio'});if(maintenance)throw Error('maintenance active');return work();}};
+ const crm=createProductionContactService({applicationId,store,authorize:()=>true,displayNameCodec,writeBarrier});
+ const ctx={workspaceId:'studio',actorId:'staff'};
+ const c=await crm.create(ctx,{displayName:'Synthetic'});
+ maintenance=true;
+ await assert.rejects(crm.create(ctx,{displayName:'Blocked'}),/maintenance active/);
+ await assert.rejects(crm.update(ctx,c.id,1,{displayName:'Blocked'}),/maintenance active/);
+ await assert.rejects(crm.archive(ctx,c.id,1),/maintenance active/);
+ assert.equal((await crm.get(ctx,c.id)).revision,1);
+ assert.equal((await crm.list(ctx)).entries.length,1);
+ maintenance=false;
+ assert.equal((await crm.update(ctx,c.id,1,{displayName:'Resumed'})).revision,2);
+});
