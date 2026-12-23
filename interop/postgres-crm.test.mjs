@@ -32,3 +32,26 @@ test('CRM PostgreSQL lifecycle and atomic audit',async()=>{
   try{await pool.query('DELETE FROM crm_contact_audit WHERE application_id=$1',[applicationId]);await pool.query('DELETE FROM crm_contacts WHERE application_id=$1',[applicationId]);}finally{await pool.end();}
  }
 });
+
+import {randomBytes} from 'node:crypto';
+import {createContactPointCodec} from '../packages/crm-core/contact-point-codec.js';
+import {createDisplayNameCodec} from '../packages/crm-core/display-name-codec.js';
+test('CRM PostgreSQL stores protected names without plaintext',async()=>{
+ if(!process.env.TEST_PG_URL)throw Error('TEST_PG_URL required');
+ const pool=new pg.Pool({connectionString:process.env.TEST_PG_URL});
+ const applicationId='crm-protected-'+randomUUID(),ctx={workspaceId:'studio',actorId:'staff'},key=randomBytes(32);
+ try{
+  for(const file of ['postgresql.sql','postgresql-audit.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
+  const displayNameCodec=createDisplayNameCodec({codec:createContactPointCodec({applicationId,keyProvider:{getKey:()=>key},authorize:()=>true}),resolveKeyId:()=> 'fixture-key'});
+  const crm=createContactService({applicationId,store:createPostgresContactStore(pool),authorize:()=>true,displayNameCodec});
+  const name='Synthetic protected student 🎵';
+  const c=await crm.create(ctx,{displayName:name});
+  const raw=(await pool.query('SELECT display_name FROM crm_contacts WHERE application_id=$1 AND contact_id=$2',[applicationId,c.id])).rows[0].display_name;
+  assert.ok(raw.startsWith('crm-name:v1:'));assert.ok(!raw.includes(name));
+  assert.equal((await crm.get(ctx,c.id)).displayName,name);
+  assert.equal((await crm.update(ctx,c.id,1,{displayName:'Updated synthetic'})).displayName,'Updated synthetic');
+  assert.equal((await crm.archive(ctx,c.id,2)).status,'archived');
+ }finally{
+  try{await pool.query('DELETE FROM crm_contact_audit WHERE application_id=$1',[applicationId]);await pool.query('DELETE FROM crm_contacts WHERE application_id=$1',[applicationId]);}finally{await pool.end();}
+ }
+});
