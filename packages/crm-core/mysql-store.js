@@ -18,6 +18,7 @@ export function createMysqlContactStore(pool){
  const [result]=await db.execute('UPDATE crm_contacts SET '+(archive?"status='archived'":"display_name=?")+", updated_at=?, revision=revision+1 WHERE application_id=? AND workspace_id=? AND contact_id=? AND revision=? AND status='active'",[...(archive?[]:[patch.displayName]),stamp(patch.updatedAt),s.applicationId,s.workspaceId,id,revision]);
  if(result.affectedRows!==1)throw new Error('Contact conflict');return get(db,s,id);
  });},
+ async replaceDisplayName(s,id,revision,original,sealed){await mutate(s,'contact.update',async db=>{const [r]=await db.execute('UPDATE crm_contacts SET display_name=?, revision=revision+1 WHERE application_id=? AND workspace_id=? AND contact_id=? AND revision=? AND BINARY display_name=BINARY ?',[sealed,s.applicationId,s.workspaceId,id,revision,original]);if(r.affectedRows!==1)throw new Error('CRM migration conflict');return get(db,s,id);});return true;},
  async list(s,{after,limit}){if(!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Invalid limit');const [rows]=await pool.execute('SELECT '+columns+' FROM crm_contacts WHERE application_id=? AND workspace_id=?'+(after===null?'':' AND contact_id>?')+' ORDER BY contact_id LIMIT '+(limit+1),[s.applicationId,s.workspaceId,...(after===null?[]:[after])]);const done=rows.length<=limit;const entries=rows.slice(0,limit).map(normalize);return {entries,done,nextAfter:done?null:entries.at(-1).id};}
  };
 }
