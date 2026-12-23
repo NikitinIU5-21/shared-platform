@@ -39,6 +39,14 @@ final class PdoCalendarStore {
  }
  public function book(array $s,array $b): array{return $this->tx(fn()=>$this->insertBooking($s,$b));}
  public function bookSeries(array $s,array $rows): array{return $this->tx(function()use($s,$rows){if(count($rows)<1||count($rows)>52)throw new \InvalidArgumentException('Invalid booking series');$result=[];foreach($rows as $b){if($b['resourceId']!==$rows[0]['resourceId'])throw new \InvalidArgumentException('Invalid booking series');$result[]=$this->insertBooking($s,$b);}return $result;});}
+ public function list(array $s,array $filter): array{return $this->tx(function()use($s,$filter){
+  $limit=$filter['limit'];if(!is_int($limit)||$limit<1||$limit>500)throw new \InvalidArgumentException('Invalid limit');
+  $resource=$filter['resourceId'];$params=$this->args($s,$this->time($filter['end']),$this->time($filter['start']));
+  if($resource!==null)$params[]=$resource;
+  $rows=$this->query('SELECT * FROM calendar_bookings WHERE '.self::SCOPE.' AND starts_at<? AND ends_at>?'.($resource===null?'':' AND resource_id=?').' ORDER BY starts_at,id LIMIT '.$limit,$params)->fetchAll(\PDO::FETCH_ASSOC);
+  $utc=fn($v)=>(new \DateTimeImmutable($v,new \DateTimeZone('UTC')))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\\TH:i:s.v\\Z');
+  return array_map(fn($r)=>['id'=>$r['id'],'resourceId'=>$r['resource_id'],'contactId'=>$r['contact_id'],'start'=>$utc($r['starts_at']),'end'=>$utc($r['ends_at']),'status'=>$r['status'],'revision'=>(int)$r['revision']],$rows);
+ });}
  public function get(array $s,string $id): ?array{return $this->tx(fn()=>$this->read($s,$id));}
  public function cancel(array $s,string $id,int $revision): array{return $this->tx(function()use($s,$id,$revision){
   $b=$this->read($s,$id);if(!$b)throw new \RuntimeException('Booking conflict');$this->lock($s,$b['resourceId']);
