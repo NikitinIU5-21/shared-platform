@@ -19,7 +19,7 @@ export function createContactPointCodec({applicationId,keyProvider,authorize}){
  return {
  async seal(r,value,keyId){
   const context=await scope(r,'contactPoint.write');
-  if(typeof value!=='string'||!value.trim()||Buffer.byteLength(value)>1024)throw new TypeError('Invalid contact point value');
+  if(typeof value!=='string'||!value.trim()||Buffer.byteLength(value)>1024||Buffer.from(value).toString('utf8')!==value)throw new TypeError('Invalid contact point value');
   const bytes=Buffer.from(JSON.stringify([...binding(r),value]));
   try{return await withKey(keyId,key=>encryptBytes(bytes,{key,keyId,context}));}finally{bytes.fill(0);}
  },
