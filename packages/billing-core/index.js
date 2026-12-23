@@ -13,6 +13,7 @@ export function createBillingService({applicationId,store,authorize}){
  async grantPackage(ctx,{chargeId,lessons,idempotencyKey}){const s=await scope(ctx,'package.grant');if(!Number.isSafeInteger(lessons)||lessons<1||lessons>10000)throw new TypeError('Invalid lessons');return store.grantPackage(s,{id:randomUUID(),chargeId:identifier(chargeId),lessons,idempotencyKey:identifier(idempotencyKey)});},
  async consumeLesson(ctx,{packageId,visitId,idempotencyKey}){return store.consumeLesson(await scope(ctx,'package.consume'),{id:randomUUID(),packageId:identifier(packageId),visitId:identifier(visitId),idempotencyKey:identifier(idempotencyKey)});},
  async getPackage(ctx,id){return store.getPackage(await scope(ctx,'package.read'),identifier(id));},
+ async listOperations(ctx,{contactId,limit=100,after=null}){const s=await scope(ctx,'history.read');if(!Number.isInteger(limit)||limit<1||limit>500)throw new TypeError('Invalid limit');return store.listOperations(s,{contactId:identifier(contactId),limit,after:after===null?null:identifier(after)});},
  async getBalance(ctx,chargeId){return store.getBalance(await scope(ctx,'balance.read'),identifier(chargeId));},
  async getPrice(ctx,id){return store.getPrice(await scope(ctx,'price.read'),identifier(id));}
  };
@@ -32,6 +33,7 @@ export function createMemoryBillingStore(){
  async grantPackage(s,r){const k=key(s,r.idempotencyKey),old=operations.get(k);if(old){if(old.kind!=='package'||old.chargeId!==r.chargeId||old.lessons!==r.lessons)throw new Error('Idempotency conflict');return {...old};}const rows=scoped(s),c=rows.find(v=>v.kind==='charge'&&v.id===r.chargeId);if(!c||balance(s,c.id).outstanding!==0||rows.some(v=>v.kind==='package'&&v.chargeId===c.id))throw new Error('Charge unavailable for package');const entry={id:r.id,kind:'package',chargeId:c.id,contactId:c.contactId,serviceId:prices.get(key(s,c.priceId)).serviceId,lessons:r.lessons};operations.set(k,entry);return {...entry};},
  async consumeLesson(s,r){const k=key(s,r.idempotencyKey),old=operations.get(k);if(old){if(old.kind!=='lesson'||old.packageId!==r.packageId||old.visitId!==r.visitId)throw new Error('Idempotency conflict');return {...old};}const p=packageBalance(s,r.packageId);if(!p||p.remaining<1||balance(s,p.chargeId).outstanding!==0)throw new Error('Package unavailable');if(scoped(s).some(v=>v.kind==='lesson'&&v.visitId===r.visitId&&v.contactId===p.contactId))throw new Error('Visit already consumed');const entry={id:r.id,kind:'lesson',packageId:p.id,contactId:p.contactId,visitId:r.visitId};operations.set(k,entry);return {...entry};},
  async getPackage(s,id){return packageBalance(s,id);},
+ async listOperations(s,{contactId,limit,after}){const rows=scoped(s).filter(v=>v.contactId===contactId);const i=after===null?-1:rows.findIndex(v=>v.id===after);if(after!==null&&i<0)throw new Error('Invalid cursor');return rows.slice(i+1,i+1+limit).map(v=>({...v}));},
  async getBalance(s,id){return balance(s,id);},
  async getPrice(s,id){const r=prices.get(key(s,id));return r?{...r}:null;}
  };
