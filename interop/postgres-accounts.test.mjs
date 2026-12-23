@@ -100,6 +100,28 @@ test('PostgreSQL account, provider, invitation, consent and encrypted profile pe
     assert.equal(await profiles.findVerifiedContact('email','teacher@example.test'),null);
     assert.equal(await profiles.markContactVerified(created.account.subjectId,contact.contactId,{verificationAuthorized:true}),true);
     assert.deepEqual(await profiles.findVerifiedContact('email','TEACHER@example.test'),{subjectId:created.account.subjectId,contactId:contact.contactId});
+    // Verified registration persistence uses the caller's transaction.
+    const verifiedDestination='new-registration@example.test';
+    const makeRegistration=()=> {
+      const subjectId=randomUUID(),contactId=randomUUID();
+      const record={applicationId:app,subjectId,login:'verified-'+subjectId,displayName:null,passwordHash:null,status:'pending'};
+      const contact={applicationId:app,subjectId,contactId,channel:'email',
+        lookupDigest:stagingHmac('sha256',lookupKey).update([app,'email',verifiedDestination].join('\0')).digest('hex'),
+        lookupKeyTag:stagingHmac('sha256',lookupKey).update('contact-lookup-staging-v1\0'+app).digest('hex'),
+        envelope:rotationSeal(Buffer.from(JSON.stringify({value:verifiedDestination})),{key:encryptionKey,keyId:'k1',context:{applicationId:app,ownerId:subjectId,objectId:contactId}})};
+      return {record,contact};
+    };
+    const persist=async ({record,contact})=>{
+      const db=await pool.connect();
+      try{await db.query('BEGIN');const ok=await store.insertVerifiedRegistration(db,record,contact);await db.query(ok?'COMMIT':'ROLLBACK');return ok;}
+      catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
+    };
+    const firstRegistration=makeRegistration(),secondRegistration=makeRegistration();
+    const outcomes=await Promise.all([persist(firstRegistration),persist(secondRegistration)]);
+    assert.equal(outcomes.filter(Boolean).length,1);
+    const winner=outcomes[0]?firstRegistration:secondRegistration,loser=outcomes[0]?secondRegistration:firstRegistration;
+    assert.equal((await profiles.findVerifiedContact('email',verifiedDestination)).subjectId,winner.record.subjectId);
+    assert.equal(await store.findByLogin(app,loser.record.login),null);
     const rawContact=(await pool.query('SELECT contact_envelope::text AS value FROM shared_auth_contacts WHERE application_id=$1 AND contact_id=$2',[app,contact.contactId])).rows[0].value;
     assert.equal(rawContact.includes('teacher@example.test'),false);
     assert.equal(await store.recordConsent({applicationId:app,subjectId:created.account.subjectId,purpose:'privacy',documentVersion:'1.0',acceptedAt:Math.floor(Date.now()/1000)}),true);
