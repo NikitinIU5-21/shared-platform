@@ -1,3 +1,6 @@
+import {createActivityCodec} from '../packages/crm-core/activity-codec.js';
+import {createActivityService} from '../packages/crm-core/activity-service.js';
+import {createPostgresActivityStore} from '../packages/crm-core/postgres-activity-store.js';
 import {createPipelineService} from '../packages/crm-core/pipeline-service.js';
 import {createPostgresPipelineStore} from '../packages/crm-core/postgres-pipeline-store.js';
 import {createAssignmentService} from '../packages/crm-core/assignment-service.js';
@@ -22,7 +25,7 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  const authorize=s=>s.actorId==='staff',key=randomBytes(32);
  let initialized=false;
  try{
- for(const file of ['postgresql.sql','postgresql-audit.sql','postgresql-contact-points.sql','postgresql-contact-point-audit.sql','postgresql-account-links.sql','postgresql-assignments.sql','postgresql-pipelines.sql','postgresql-deal-audit.sql','postgresql-pipeline-audit.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
+ for(const file of ['postgresql.sql','postgresql-audit.sql','postgresql-contact-points.sql','postgresql-contact-point-audit.sql','postgresql-account-links.sql','postgresql-assignments.sql','postgresql-pipelines.sql','postgresql-deal-audit.sql','postgresql-pipeline-audit.sql','postgresql-activities.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
  initialized=true;
  const crm=createContactService({applicationId,store:createPostgresContactStore(pool),authorize});
  const codec=createContactPointCodec({applicationId,keyProvider:{getKey:()=>key},authorize});
@@ -76,6 +79,21 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  await pool.query('DELETE FROM crm_pipeline_audit WHERE application_id=$1 AND workspace_id=$2 AND pipeline_id=$3 AND revision=3',[applicationId,ctx.workspaceId,pipe.pipelineId]);
  assert.equal((await pipeline.updatePipeline(ctx,pipe.pipelineId,2,disabled)).revision,3);
  await assert.rejects(pipeline.moveDeal(ctx,deal.dealId,won.stageId,3),/eligible stage/);
+ const activities=createActivityService({applicationId,store:createPostgresActivityStore(pool),codec:createActivityCodec({applicationId,keyProvider:{getKey:()=>key},authorize}),authorize,activeKeyId:()=> 'fixture-key'});
+ const note='Синтетическая заметка 🎵';
+ const activity=await activities.record(ctx,c.id,{kind:'note',content:note});
+ await activities.record(ctx,c.id,{kind:'call',content:'Synthetic call'});
+ assert.equal((await activities.get(ctx,c.id,activity.activityId,'note')).content,note);
+ assert.equal(await activities.get({...ctx,workspaceId:'foreign'},c.id,activity.activityId,'note'),null);
+ assert.equal(await activities.get(ctx,second.id,activity.activityId,'note'),null);
+ await assert.rejects(activities.get({...ctx,actorId:'guest'},c.id,activity.activityId,'note'),/denied/);
+ const page=await activities.list(ctx,c.id,{limit:1});
+ assert.equal(page.entries.length,1);assert.equal(page.done,false);
+ assert.equal(Object.hasOwn(page.entries[0],'envelope'),false);
+ const page2=await activities.list(ctx,c.id,{after:page.nextAfter,limit:1});
+ assert.equal(page2.done,true);assert.notEqual(page.entries[0].activityId,page2.entries[0].activityId);
+ const rawActivities=await pool.query('SELECT envelope FROM crm_activities WHERE application_id=$1',[applicationId]);
+ assert.ok(!JSON.stringify(rawActivities).includes(note));
  const value='fixture@example.invalid';
  const p=await points.create(ctx,c.id,'email',value);
  assert.equal((await points.get(ctx,c.id,p.pointId,'email')).value,value);
@@ -96,7 +114,9 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  await assert.rejects(points.update(ctx,c.id,p.pointId,'email',3,value),{code:'23505'});
  assert.equal((await points.get(ctx,c.id,p.pointId,'email')).value,'new@example.invalid');
  await crm.archive(ctx,c.id,1);
+ assert.equal(await activities.get(ctx,c.id,activity.activityId,'note'),null);
+ await assert.rejects(activities.record(ctx,c.id,{kind:'note',content:note}),/active contact/);
  assert.equal(await points.get(ctx,c.id,p.pointId,'email'),null);
  await assert.rejects(points.update(ctx,c.id,p.pointId,'email',3,value));
- }finally{try{if(initialized)for(const table of ['crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=$1',[applicationId]);}finally{await pool.end();}}
+ }finally{try{if(initialized)for(const table of ['crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=$1',[applicationId]);}finally{await pool.end();}}
 });
