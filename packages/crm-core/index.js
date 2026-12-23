@@ -1,7 +1,9 @@
+import {createProtectedContactStore} from './protected-contact-store.js';
 import { randomUUID } from 'node:crypto';
 const id = v => { if(typeof v !== 'string' || !v.length || v.length>128 || /[^\x21-\x7e]/.test(v)) throw new TypeError('Invalid identifier'); return v; };
 const name = v => {if(typeof v !== 'string' || !v.trim() || v.length>200) throw new TypeError('Invalid display name'); return v.trim();};
-export function createContactService({applicationId,store,authorize}) {
+export function createContactService({applicationId,store,authorize,displayNameCodec}) {
+ if(displayNameCodec!==undefined)store=createProtectedContactStore({store,codec:displayNameCodec});
  id(applicationId);
  if(typeof authorize!=='function' || !store || ['create','get','update','list'].some(k=>typeof store[k]!=='function')) throw new TypeError('Missing adapter');
  async function scope(ctx,action,contactId){
@@ -28,3 +30,6 @@ export function createMemoryContactStore(){
  async list(s,{after,limit}){const page=[...rows.values()].filter(r=>r.applicationId===s.applicationId&&r.workspaceId===s.workspaceId&&(after===null||r.id>after)).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0).slice(0,limit+1);const done=page.length<=limit;const entries=page.slice(0,limit).map(r=>({...r}));return {entries,done,nextAfter:done?null:entries.at(-1).id};}
  };
 }
+
+export {createDisplayNameCodec} from './display-name-codec.js';
+export {createProtectedContactStore};
