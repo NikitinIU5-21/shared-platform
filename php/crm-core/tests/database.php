@@ -14,7 +14,7 @@ foreach(['PG','MYSQL'] as $engine){
  if(!$dsn)throw new RuntimeException('Missing test DSN '.$engine);
  $db=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
  $schema=$engine==='PG'?'postgresql':'mysql';
- foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql','-pipelines.sql','-deal-audit.sql','-pipeline-audit.sql','-activities.sql','-tasks.sql','-task-audit.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
+ foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql','-pipelines.sql','-deal-audit.sql','-pipeline-audit.sql','-activities.sql','-tasks.sql','-task-audit.sql','-task-reminders.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
  $app='crm-php-'.bin2hex(random_bytes(12));$ctx=['workspaceId'=>'studio-a','actorId'=>'staff'];
  $store=new PdoContactStore($db);$crm=new ContactService($app,$store,fn($s)=>$s['actorId']==='staff');
  try{
@@ -107,13 +107,18 @@ foreach(['PG','MYSQL'] as $engine){
   $unchanged=$tasks->get($ctx,$c['id'],$tid);
   check($unchanged['revision']===2&&$unchanged['status']==='open'&&$unchanged['content']==='Updated synthetic task');
   $db->prepare('DELETE FROM crm_task_audit WHERE application_id=? AND task_id=? AND revision=3')->execute([$app,$tid]);
+  $q=$db->prepare('SELECT task_revision,state FROM crm_task_reminders WHERE application_id=? AND task_id=? ORDER BY task_revision');
+  $q->execute([$app,$tid]);$ledger=$q->fetchAll(PDO::FETCH_ASSOC);
+  check(count($ledger)===2&&$ledger[0]['state']==='cancelled'&&$ledger[1]['state']==='pending');
   check($tasks->complete($ctx,$c['id'],$tid,2)['status']==='completed');
+  $q->execute([$app,$tid]);$ledger=$q->fetchAll(PDO::FETCH_ASSOC);
+  check(count($ledger)===2&&$ledger[0]['state']==='cancelled'&&$ledger[1]['state']==='cancelled');
   denied(fn()=>$tasks->update($ctx,$c['id'],$tid,3,$input));
   check($crm->archive($ctx,$c['id'],2)['status']==='archived');
   check($points->get($ctx,$c['id'],$p['pointId'],'email')===null);
   check($activities->get($ctx,$c['id'],$a['activityId'],'note')===null);
   denied(fn()=>$activities->record($ctx,$c['id'],['kind'=>'note','content'=>$note]));
   check(count($crm->list($ctx)['entries'])===2);
- }finally{foreach(['crm_task_audit','crm_tasks','crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
+ }finally{foreach(['crm_task_reminders','crm_task_audit','crm_tasks','crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
  echo "CRM $engine passed\n";
 }
