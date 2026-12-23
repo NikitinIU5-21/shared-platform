@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService','PdoAssignmentStore','AssignmentService','PdoPipelineStore','PipelineService','ActivityCodec','PdoActivityStore','ActivityService','TaskCodec','PdoTaskStore','TaskService'] as $class)require __DIR__.'/../src/'.$class.'.php';
+foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService','PdoAssignmentStore','AssignmentService','PdoPipelineStore','PipelineService','ActivityCodec','PdoActivityStore','ActivityService','TaskCodec','PdoTaskStore','TaskService','PdoTaskReminderStore'] as $class)require __DIR__.'/../src/'.$class.'.php';
 require __DIR__.'/../../security-core/src/Envelope.php';
 use SharedPlatform\Crm\ContactPointCodec;
 use SharedPlatform\Crm\PdoContactPointStore;
@@ -114,6 +114,15 @@ foreach(['PG','MYSQL'] as $engine){
   $q->execute([$app,$tid]);$ledger=$q->fetchAll(PDO::FETCH_ASSOC);
   check(count($ledger)===2&&$ledger[0]['state']==='cancelled'&&$ledger[1]['state']==='cancelled');
   denied(fn()=>$tasks->update($ctx,$c['id'],$tid,3,$input));
+  $due=$tasks->create($ctx,$c['id'],array_replace($input,['dueAt'=>'2000-01-02T12:00:00.000Z','reminderAt'=>'2000-01-02T11:00:00.000Z']));
+  $reminders=new \SharedPlatform\Crm\PdoTaskReminderStore($db);
+  $scope=['applicationId'=>$app,'workspaceId'=>$ctx['workspaceId']];
+  try{$reminders->withDueReminder($scope,fn()=>throw new RuntimeException('fixture outage'));throw new LogicException('Expected dispatch failure');}catch(RuntimeException $e){check($e->getMessage()==='fixture outage');}
+  $count=0;
+  $dispatch=function($r)use(&$count,$due){check($r['taskId']===$due['taskId']);$count++;return true;};
+  check($reminders->withDueReminder($scope,$dispatch)['processed']===true);
+  check($reminders->withDueReminder($scope,$dispatch)['processed']===false);
+  check($count===1);
   check($crm->archive($ctx,$c['id'],2)['status']==='archived');
   check($points->get($ctx,$c['id'],$p['pointId'],'email')===null);
   check($activities->get($ctx,$c['id'],$a['activityId'],'note')===null);
