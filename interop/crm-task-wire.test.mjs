@@ -1,0 +1,20 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {createTaskCodec} from '../packages/crm-core/task-codec.js';
+test('Node and PHP task encryption interoperates',async()=>{
+ const key=randomBytes(32),applicationId='fixture-app';
+ const scope={applicationId,workspaceId:'studio',contactId:'contact',taskId:'task',actorId:'staff'};
+ const codec=createTaskCodec({applicationId,keyProvider:{getKey:()=>key},authorize:()=>true});
+ const value='Синтетическая запись 🎵';
+ const envelope=await codec.seal(scope,value,'fixture-key');
+ const code="require 'php/security-core/src/Envelope.php'; require 'php/crm-core/src/TaskCodec.php'; $x=json_decode(stream_get_contents(STDIN),true,16,JSON_THROW_ON_ERROR); $c=new \\SharedPlatform\\Crm\\TaskCodec($x['scope']['applicationId'],fn($id,$s)=>base64_decode($x['key'],true),fn()=>true); $v=$c->open($x['scope'],$x['envelope']); echo json_encode([$v,$c->seal($x['scope'],$v,'fixture-key')],JSON_THROW_ON_ERROR);";
+ const result=spawnSync('php',['-r',code],{input:JSON.stringify({scope,envelope,key:key.toString('base64')}),encoding:'utf8',timeout:10000});
+ assert.equal(result.status,0,result.stderr);
+ const [decoded,returned]=JSON.parse(result.stdout);
+ assert.equal(decoded,value);
+ assert.equal(await codec.open(scope,returned),value);
+ await assert.rejects(codec.open({...scope,contactId:'foreign'},returned),/binding/);
+ await assert.rejects(codec.open({...scope,workspaceId:'foreign'},returned));
+});
