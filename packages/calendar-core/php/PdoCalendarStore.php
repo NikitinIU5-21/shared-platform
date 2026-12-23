@@ -31,12 +31,14 @@ final class PdoCalendarStore {
   foreach($windows as $w)$this->query('INSERT INTO calendar_availability(application_id,workspace_id,resource_id,starts_at,ends_at) VALUES (?,?,?,?,?)',$this->args($s,$id,$this->time($w['start']),$this->time($w['end'])));
   $this->query('UPDATE calendar_resources SET availability_configured=TRUE WHERE '.self::SCOPE.' AND id=?',$this->args($s,$id));return $windows;
  });}
- public function book(array $s,array $b): array{return $this->tx(function()use($s,$b){
+ private function insertBooking(array $s,array $b): array{
   $r=$this->lock($s,$b['resourceId']);$start=$this->time($b['start']);$end=$this->time($b['end']);
   if(in_array($r['availability_configured'],[true,1,'1','t'],true)&&!$this->query('SELECT resource_id FROM calendar_availability WHERE '.self::SCOPE.' AND resource_id=? AND starts_at<=? AND ends_at>=?',$this->args($s,$b['resourceId'],$start,$end))->fetchColumn())throw new \RuntimeException('Resource unavailable');
   if($this->query("SELECT id FROM calendar_bookings WHERE ".self::SCOPE." AND resource_id=? AND status='active' AND starts_at<? AND ends_at>?",$this->args($s,$b['resourceId'],$end,$start))->fetchColumn())throw new \RuntimeException('Booking conflict');
   $this->query('INSERT INTO calendar_bookings(application_id,workspace_id,id,resource_id,contact_id,starts_at,ends_at,status,revision) VALUES (?,?,?,?,?,?,?,?,?)',$this->args($s,$b['id'],$b['resourceId'],$b['contactId'],$start,$end,$b['status'],$b['revision']));return $b;
- });}
+ }
+ public function book(array $s,array $b): array{return $this->tx(fn()=>$this->insertBooking($s,$b));}
+ public function bookSeries(array $s,array $rows): array{return $this->tx(function()use($s,$rows){if(count($rows)<1||count($rows)>52)throw new \InvalidArgumentException('Invalid booking series');$result=[];foreach($rows as $b){if($b['resourceId']!==$rows[0]['resourceId'])throw new \InvalidArgumentException('Invalid booking series');$result[]=$this->insertBooking($s,$b);}return $result;});}
  public function get(array $s,string $id): ?array{return $this->tx(fn()=>$this->read($s,$id));}
  public function cancel(array $s,string $id,int $revision): array{return $this->tx(function()use($s,$id,$revision){
   $b=$this->read($s,$id);if(!$b)throw new \RuntimeException('Booking conflict');$this->lock($s,$b['resourceId']);
