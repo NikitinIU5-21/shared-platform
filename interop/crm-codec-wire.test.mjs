@@ -22,3 +22,19 @@ test('CRM encrypted Unicode contact points interoperate',async()=>{
  assert.equal(await codec.open(r,result.envelope),value);
  await assert.rejects(codec.open({...r,contactId:'other'},result.envelope));
 });
+
+import {createDisplayNameCodec} from '../packages/crm-core/display-name-codec.js';
+test('versioned CRM display names interoperate in both directions',async()=>{
+ const key=randomBytes(32);
+ const scope={applicationId:'fixture-app',workspaceId:'studio',actorId:'staff'};
+ const codec=createDisplayNameCodec({codec:createContactPointCodec({applicationId:'fixture-app',keyProvider:{getKey:()=>key},authorize:()=>true}),resolveKeyId:()=> 'fixture-key'});
+ const value='Тестовый ученик 🎵';
+ const sealed=await codec.seal(scope,'contact',value);
+ const code=String.raw`require 'php/security-core/src/Envelope.php'; require 'php/crm-core/src/ContactPointCodec.php'; require 'php/crm-core/src/DisplayNameCodec.php'; $x=json_decode(stream_get_contents(STDIN),true,16,JSON_THROW_ON_ERROR); $c=new \SharedPlatform\Crm\ContactPointCodec('fixture-app',fn($id)=>base64_decode($x['key'],true),fn($s)=>true); $n=new \SharedPlatform\Crm\DisplayNameCodec($c,fn($s)=>'fixture-key'); echo json_encode(['value'=>$n->open($x['scope'],'contact',$x['sealed']),'sealed'=>$n->seal($x['scope'],'contact',$x['value'])],JSON_THROW_ON_ERROR);`;
+ const run=spawnSync('php',['-r',code],{input:JSON.stringify({key:key.toString('base64'),scope,sealed,value}),encoding:'utf8',timeout:10000});
+ assert.equal(run.status,0,run.stderr);
+ const result=JSON.parse(run.stdout);
+ assert.equal(result.value,value);
+ assert.equal(await codec.open(scope,'contact',result.sealed),value);
+ await assert.rejects(codec.open(scope,'other',result.sealed));
+});
