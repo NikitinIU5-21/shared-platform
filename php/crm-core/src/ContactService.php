@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace SharedPlatform\Crm;
 
 final class ContactService {
- public function __construct(private string $applicationId, private ContactStore $store, private \Closure $authorize){self::id($applicationId);}
+ public function __construct(private string $applicationId, private ContactStore $store, private \Closure $authorize,?DisplayNameCodec $displayNameCodec=null){self::id($applicationId);if($displayNameCodec!==null)$this->store=new ProtectedContactStore($store,$displayNameCodec->seal(...),$displayNameCodec->open(...));}
  private static function id(string $v):string {if(!preg_match('/\A[\x21-\x7e]{1,128}\z/D',$v))throw new \InvalidArgumentException('Invalid identifier');return $v;}
  private static function name(string $v):string {$v=trim($v);if($v===''||!preg_match('//u',$v)||strlen($v)>800||preg_match_all('/./us',$v)>200)throw new \InvalidArgumentException('Invalid display name');return $v;}
  private static function now():string{return (new \DateTimeImmutable('now',new \DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.v\Z');}
