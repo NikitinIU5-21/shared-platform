@@ -1,8 +1,9 @@
 import {createSessionToken,sessionTokenDigest,hashPassword} from './index.js';
 const validId=v=>typeof v==='string' && v.length>=1 && v.length<=256 && !/[^\x21-\x7e]/.test(v);
-const validPassword=v=>typeof v==='string' && Buffer.byteLength(v)<=1024 && [...v].length>=15 && Buffer.from(v).toString('utf8')===v;
+const validPassword=(v,minPasswordLength)=>typeof v==='string' && Buffer.byteLength(v)<=1024 && [...v].length>=minPasswordLength && Buffer.from(v).toString('utf8')===v;
 const MAX_TTL=3600;
-export function createPasswordReset({store,applicationId,ttlSeconds=900,now=()=>Math.floor(Date.now()/1000)}) {
+export function createPasswordReset({store,applicationId,ttlSeconds=900,minPasswordLength=15,now=()=>Math.floor(Date.now()/1000)}) {
+  if(!Number.isInteger(minPasswordLength)||minPasswordLength<8||minPasswordLength>1024) throw new TypeError('Invalid password minimum');
   if(!validId(applicationId)||!store||!['replaceReset','findReset','consumeAndReset'].every(k=>typeof store[k]==='function')) throw new TypeError('Invalid reset configuration');
   if(!Number.isInteger(ttlSeconds)||ttlSeconds<60||ttlSeconds>MAX_TTL) throw new TypeError('Invalid reset TTL');
   function clock(){
@@ -31,7 +32,7 @@ export function createPasswordReset({store,applicationId,ttlSeconds=900,now=()=>
         !Number.isSafeInteger(record.createdAt)||!Number.isSafeInteger(record.expiresAt)||
         record.createdAt<0||record.createdAt>time||record.expiresAt<=time||
         record.expiresAt-record.createdAt>MAX_TTL) return deny();
-      if(!validPassword(input?.newPassword)) throw new TypeError('Invalid password');
+      if(!validPassword(input?.newPassword,minPasswordLength)) throw new TypeError('Invalid password');
       const passwordHash=await hashPassword(input.newPassword);
       // Store rechecks expiry using its trusted clock under lock, current reset and active account.
       // Password update, consumption, invalidation of other resets and session revocation are atomic.
