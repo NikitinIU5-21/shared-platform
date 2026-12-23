@@ -11,8 +11,8 @@ function loginName(value) {
   if(typeof value !== 'string' || value.length<3 || value.length>64 || /[^a-zA-Z0-9._-]/.test(value)) throw new TypeError('Invalid login');
   return value.toLowerCase();
 }
-function passwordValue(value) {
-  if(typeof value !== 'string' || Buffer.byteLength(value)<15 || Buffer.byteLength(value)>1024 || [...value].length<15 || Buffer.from(value).toString('utf8')!==value) throw new TypeError('Invalid password');
+function passwordValue(value,minPasswordLength) {
+  if(typeof value !== 'string' || Buffer.byteLength(value)<minPasswordLength || Buffer.byteLength(value)>1024 || [...value].length<minPasswordLength || Buffer.from(value).toString('utf8')!==value) throw new TypeError('Invalid password');
   return value;
 }
 function displayName(value,required) {
@@ -27,8 +27,9 @@ function displayName(value,required) {
 }
 // Store must atomically enforce login uniqueness and consume a valid invitation
 // when invitationDigest is present. No application may trust browser-supplied context.
-export function createAccountRegistration({store,applicationId,policy,displayNameRequired=false}) {
+export function createAccountRegistration({store,applicationId,policy,displayNameRequired=false,minPasswordLength=15}) {
   const app=identifier(applicationId);
+  if(!Number.isInteger(minPasswordLength)||minPasswordLength<8||minPasswordLength>1024) throw new TypeError('Invalid password minimum');
   if(!store || typeof store.create !== 'function' || typeof displayNameRequired !== 'boolean') throw new TypeError('Invalid registration configuration');
   const config={mode:policy?.mode,allowAdminCreation:policy?.allowAdminCreation};
   return {
@@ -42,7 +43,7 @@ export function createAccountRegistration({store,applicationId,policy,displayNam
       if(!decision.allowed) return {created:false,reason:'denied'};
       const login=loginName(input.login);
       const name=displayName(input.displayName,displayNameRequired);
-      const passwordHash=await hashPassword(passwordValue(input.password));
+      const passwordHash=await hashPassword(passwordValue(input.password,minPasswordLength));
       const record={applicationId:app,subjectId:randomUUID(),login,displayName:name,passwordHash,status:'pending'};
       // create is the final authorization boundary for invitations and uniqueness.
       const created=await store.create(record,{invitationDigest});
