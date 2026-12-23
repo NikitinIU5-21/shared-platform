@@ -47,6 +47,12 @@ final class CalendarService {
   $rows=[];foreach(expandWeekly($input['localStart'],$input['timeZone'],$input['count'],$input['durationMinutes']) as $w)$rows[]=[...$w,'id'=>self::id(),'resourceId'=>$resourceId,'contactId'=>$contactId,'status'=>'active','revision'=>1];
   return $this->store->bookSeries($s,$rows);
  }
+ public function list(array $ctx,array $filter): array {
+  $s=$this->scope($ctx,'booking.read');$start=self::instant($filter['start']);$end=self::instant($filter['end']);$resourceId=$filter['resourceId']??null;$limit=$filter['limit']??100;
+  if($resourceId!==null)self::identifier($resourceId);
+  if($start >= $end||!is_int($limit)||$limit<1||$limit>500)throw new \InvalidArgumentException('Invalid list filter');
+  return $this->store->list($s,['start'=>$start,'end'=>$end,'resourceId'=>$resourceId,'limit'=>$limit]);
+ }
  public function get(array $ctx,string $id): ?array {return $this->store->get($this->scope($ctx,'booking.read'),self::identifier($id));}
  public function cancel(array $ctx,string $id,int $revision): array {return $this->store->cancel($this->scope($ctx,'booking.cancel'),self::identifier($id),$revision);}
 }
