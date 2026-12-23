@@ -1,6 +1,6 @@
 # CRM Core — initial contract
 
-Status: proposed, pre-release. Issue #144; first consumer MyVocalDiary #142.
+Status: v0.1 release candidate, not approved for production. Issue #144; first consumer MyVocalDiary #142.
 
 ## Boundaries
 CRM owns contacts, organizations, assignments, pipelines, activities, tags and tasks. Auth owns accounts and credentials; Calendar owns bookings and recurrence; Billing owns monetary records and entitlements. No central service. Each application owns its database and configuration.
@@ -30,7 +30,7 @@ Audit mutations with actor, operation, scoped record ID and outcome; no contact 
 
 No real data, deployment, external services or production approval. In-memory adapter is not production storage. Exact APIs and schema remain subject to review.
 
-## Implementation progress
+## Historical implementation progress (superseded by current status below)
 Node contact service and synthetic memory adapter implemented; lifecycle tests written, CI not yet verified. Private workspace package @nikitiniu5-21/crm-core declared. Draft PostgreSQL and MySQL contact schemas live under packages/crm-core/schema; not numbered migrations and not applied. SQL adapters must enforce scoped queries, revision CAS, UTC timestamps, and transactional audit before production use. Display names are currently plaintext; protected field storage and retention are pending.
 
 ## Protected contact points — next contract
@@ -52,3 +52,6 @@ Before release: verify the current head CI (including database and cross-runtime
 ## Display-name protection release gate
 
 The contact-point codec accepts displayName and has synthetic scope/confidentiality regression coverage. This does not protect the existing crm_contacts.display_name column: Node and PHP contact services still pass plaintext to their stores. Before real-data use, implement a versioned encrypted representation with sufficient column capacity in both databases, bind the envelope to application/workspace/contact and field, authorize before decryption, preserve atomic revision/audit semantics, and verify Node/PHP interoperability and raw database confidentiality. Do not silently fall back to plaintext on key or envelope failure. Migration of existing data requires a separately reviewed plan; no migration is authorized here.
+
+## Current v0.1 acceptance status
+CI 51332870443 succeeded at cb186146b2ef45676bba46ffb8239da4657871a9. Node and PHP protected display-name codecs and store decorators are implemented, with cross-runtime and SQL confidentiality tests. Production contact factories require protection dependencies; legacy factories remain available for synthetic use only. SQL expansion migrations and bounded CAS migration primitives exist but must not be applied to real data. Transactional maintenance adapters exist for Node PostgreSQL/MySQL; full writer coverage, PHP parity, exclusive migration integration, key lifecycle and consumer installation remain unverified. Tags are foundation only, not full cross-runtime persistence. Historical checkpoints above are not current status. See crm-v0.1-release-scope.md for deferred work. Calendar and Billing baselines remain required before the platform release. No production deployment authorized.
