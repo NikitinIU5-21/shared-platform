@@ -16,6 +16,10 @@ export function createPostgresTaskStore(pool){
   const p=await db.query('SELECT staff_id FROM crm_staff_memberships WHERE application_id=$1 AND workspace_id=$2 AND staff_id=$3 AND active=true FOR UPDATE',[s.applicationId,s.workspaceId,assignee]);
   if(p.rowCount!==1)throw Error('CRM active staff required');
  }
+ async function reminders(db,s,r){
+  await db.query("UPDATE crm_task_reminders SET state='cancelled' WHERE application_id=$1 AND workspace_id=$2 AND task_id=$3 AND state='pending'",[s.applicationId,s.workspaceId,s.taskId]);
+  if(r.status==='open'&&r.reminderAt!==null)await db.query("INSERT INTO crm_task_reminders(application_id,workspace_id,task_id,task_revision,assignee_id,scheduled_at,state) VALUES($1,$2,$3,$4,$5,$6,'pending')",[s.applicationId,s.workspaceId,s.taskId,r.revision,r.assigneeId,r.reminderAt]);
+ }
  async function audit(db,s,r){
   await db.query('INSERT INTO crm_task_audit(application_id,workspace_id,task_id,actor_id,action,status,revision,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7,CURRENT_TIMESTAMP)',[s.applicationId,s.workspaceId,s.taskId,s.actorId,s.action,r.status,r.revision]);
  }
@@ -23,7 +27,7 @@ export function createPostgresTaskStore(pool){
  insert:(s,r)=>tx(async db=>{
   await parent(db,s);await staff(db,s,r.assigneeId);
   const q=await db.query("INSERT INTO crm_tasks(application_id,workspace_id,contact_id,task_id,actor_id,assignee_id,envelope,status,due_at,reminder_at,revision,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,'open',$8,$9,1,$10,$10) RETURNING *",[...ids(s),s.actorId,r.assigneeId,JSON.stringify(r.envelope),r.dueAt,r.reminderAt,r.createdAt]);
-  const result=row(q.rows[0]);await audit(db,s,result);return result;
+  const result=row(q.rows[0]);await audit(db,s,result);await reminders(db,s,result);return result;
  }),
  update:(s,expected,r)=>tx(async db=>{
   await parent(db,s);
@@ -38,7 +42,7 @@ export function createPostgresTaskStore(pool){
    if(status===null||r.status!==status)throw Error('Invalid CRM task transition');
    q=await db.query('UPDATE crm_tasks SET status=$5,updated_at=$6,revision=revision+1 WHERE '+where+' RETURNING *',[...ids(s),status,r.updatedAt]);
   }
-  const result=row(q.rows[0]);await audit(db,s,result);return result;
+  const result=row(q.rows[0]);await audit(db,s,result);await reminders(db,s,result);return result;
  }),
  async get(s){
   const q=await pool.query("SELECT t.* FROM crm_tasks t JOIN crm_contacts c USING(application_id,workspace_id,contact_id) WHERE t.application_id=$1 AND t.workspace_id=$2 AND t.contact_id=$3 AND t.task_id=$4 AND c.status='active'",ids(s));
