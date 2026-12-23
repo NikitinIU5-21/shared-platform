@@ -1,3 +1,6 @@
+import {createTaskCodec} from '../packages/crm-core/task-codec.js';
+import {createTaskService} from '../packages/crm-core/task-service.js';
+import {createPostgresTaskStore} from '../packages/crm-core/postgres-task-store.js';
 import {createActivityCodec} from '../packages/crm-core/activity-codec.js';
 import {createActivityService} from '../packages/crm-core/activity-service.js';
 import {createPostgresActivityStore} from '../packages/crm-core/postgres-activity-store.js';
@@ -25,7 +28,7 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  const authorize=s=>s.actorId==='staff',key=randomBytes(32);
  let initialized=false;
  try{
- for(const file of ['postgresql.sql','postgresql-audit.sql','postgresql-contact-points.sql','postgresql-contact-point-audit.sql','postgresql-account-links.sql','postgresql-assignments.sql','postgresql-pipelines.sql','postgresql-deal-audit.sql','postgresql-pipeline-audit.sql','postgresql-activities.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
+ for(const file of ['postgresql.sql','postgresql-audit.sql','postgresql-contact-points.sql','postgresql-contact-point-audit.sql','postgresql-account-links.sql','postgresql-assignments.sql','postgresql-pipelines.sql','postgresql-deal-audit.sql','postgresql-pipeline-audit.sql','postgresql-activities.sql','postgresql-tasks.sql','postgresql-task-audit.sql'])await pool.query(await readFile(new URL('../packages/crm-core/schema/'+file,import.meta.url),'utf8'));
  initialized=true;
  const crm=createContactService({applicationId,store:createPostgresContactStore(pool),authorize});
  const codec=createContactPointCodec({applicationId,keyProvider:{getKey:()=>key},authorize});
@@ -94,6 +97,22 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  assert.equal(page2.done,true);assert.notEqual(page.entries[0].activityId,page2.entries[0].activityId);
  const rawActivities=await pool.query('SELECT envelope FROM crm_activities WHERE application_id=$1',[applicationId]);
  assert.ok(!JSON.stringify(rawActivities).includes(note));
+ const tasks=createTaskService({applicationId,store:createPostgresTaskStore(pool),codec:createTaskCodec({applicationId,keyProvider:{getKey:()=>key},authorize}),authorize,activeKeyId:()=> 'fixture-key'});
+ const taskInput={assigneeId:'teacher',dueAt:'2030-01-02T12:00:00.000Z',reminderAt:'2030-01-02T11:00:00.000Z',content:'Синтетическая задача 🎵'};
+ await assert.rejects(tasks.create(ctx,c.id,{...taskInput,assigneeId:'other-teacher'}),/active staff/);
+ await assert.rejects(tasks.create({...ctx,actorId:'guest'},c.id,taskInput),/denied/);
+ await assert.rejects(tasks.create(ctx,c.id,{...taskInput,reminderAt:'2030-01-03T11:00:00.000Z'}),/reminder time/);
+ const task=await tasks.create(ctx,c.id,taskInput);
+ assert.equal(task.revision,1);assert.equal(Object.hasOwn(task,'envelope'),false);
+ assert.equal((await tasks.get(ctx,c.id,task.taskId)).content,taskInput.content);
+ assert.equal(await tasks.get(ctx,second.id,task.taskId),null);
+ assert.equal(await tasks.get({...ctx,workspaceId:'foreign'},c.id,task.taskId),null);
+ const edited=await tasks.update(ctx,c.id,task.taskId,1,{...taskInput,content:'Updated synthetic task'});
+ assert.equal(edited.revision,2);
+ await assert.rejects(tasks.cancel(ctx,c.id,task.taskId,1),/conflict/);
+ const outcomes=await Promise.allSettled([tasks.complete(ctx,c.id,task.taskId,2),tasks.cancel(ctx,c.id,task.taskId,2)]);
+ assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);
+ await assert.rejects(tasks.update(ctx,c.id,task.taskId,3,taskInput),/conflict/);
  const value='fixture@example.invalid';
  const p=await points.create(ctx,c.id,'email',value);
  assert.equal((await points.get(ctx,c.id,p.pointId,'email')).value,value);
@@ -118,5 +137,5 @@ test('PostgreSQL encrypted contact point lifecycle',async()=>{
  await assert.rejects(activities.record(ctx,c.id,{kind:'note',content:note}),/active contact/);
  assert.equal(await points.get(ctx,c.id,p.pointId,'email'),null);
  await assert.rejects(points.update(ctx,c.id,p.pointId,'email',3,value));
- }finally{try{if(initialized)for(const table of ['crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=$1',[applicationId]);}finally{await pool.end();}}
+ }finally{try{if(initialized)for(const table of ['crm_task_audit','crm_tasks','crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'])await pool.query('DELETE FROM '+table+' WHERE application_id=$1',[applicationId]);}finally{await pool.end();}}
 });
