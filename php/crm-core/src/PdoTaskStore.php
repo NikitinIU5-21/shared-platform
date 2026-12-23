@@ -37,13 +37,17 @@ final class PdoTaskStore {
   $a=$this->q('SELECT * FROM crm_tasks WHERE '.self::WHERE_TASK,$this->ids($s))->fetch(PDO::FETCH_ASSOC);
   if($a===false)throw new RuntimeException('CRM task missing');return $this->row($a);
  }
+ private function reminders(array $s,array $r):void{
+  $this->q("UPDATE crm_task_reminders SET state='cancelled' WHERE application_id=? AND workspace_id=? AND task_id=? AND state='pending'",[$s['applicationId'],$s['workspaceId'],$s['taskId']]);
+  if($r['status']==='open'&&$r['reminderAt']!==null)$this->q("INSERT INTO crm_task_reminders(application_id,workspace_id,task_id,task_revision,assignee_id,scheduled_at,state) VALUES(?,?,?,?,?,?,'pending')",[$s['applicationId'],$s['workspaceId'],$s['taskId'],$r['revision'],$r['assigneeId'],$this->stamp($r['reminderAt'])]);
+ }
  private function audit(array $s,array $r):void{
   $this->q("INSERT INTO crm_task_audit(application_id,workspace_id,task_id,actor_id,action,status,revision,occurred_at) VALUES(?,?,?,?,?,?,?,{$this->clock})",[$s['applicationId'],$s['workspaceId'],$s['taskId'],$s['actorId'],$s['action'],$r['status'],$r['revision']]);
  }
  public function insert(array $s,array $r):array{return $this->tx(function()use($s,$r){
   $this->parent($s);$this->staff($s,$r['assigneeId']);
   $this->q("INSERT INTO crm_tasks(application_id,workspace_id,contact_id,task_id,actor_id,assignee_id,envelope,status,due_at,reminder_at,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'open',?,?,1,?,?)",[...$this->ids($s),$s['actorId'],$r['assigneeId'],json_encode($r['envelope'],JSON_THROW_ON_ERROR),$this->stamp($r['dueAt']),$this->stamp($r['reminderAt']),$this->stamp($r['createdAt']),$this->stamp($r['createdAt'])]);
-  $result=$this->read($s);$this->audit($s,$result);return $result;
+  $result=$this->read($s);$this->audit($s,$result);$this->reminders($s,$result);return $result;
  });}
  public function update(array $s,int $expected,array $r):array{return $this->tx(function()use($s,$expected,$r){
   $this->parent($s);
@@ -57,7 +61,7 @@ final class PdoTaskStore {
    if($r['status']!==$status)throw new RuntimeException('Invalid CRM task transition');
    $this->q('UPDATE crm_tasks SET status=?,updated_at=?,revision=revision+1 WHERE '.self::WHERE_TASK,[$status,$this->stamp($r['updatedAt']),...$this->ids($s)]);
   }
-  $result=$this->read($s);$this->audit($s,$result);return $result;
+  $result=$this->read($s);$this->audit($s,$result);$this->reminders($s,$result);return $result;
  });}
  public function get(array $s):?array{
   $a=$this->q("SELECT t.* FROM crm_tasks t JOIN crm_contacts c USING(application_id,workspace_id,contact_id) WHERE t.application_id=? AND t.workspace_id=? AND t.contact_id=? AND t.task_id=? AND c.status='active'",$this->ids($s))->fetch(PDO::FETCH_ASSOC);
