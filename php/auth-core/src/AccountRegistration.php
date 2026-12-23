@@ -9,8 +9,10 @@ final class AccountRegistration
         private AccountStore $store,
         private string $applicationId,
         array $policy,
-        private bool $displayNameRequired = false
+        private bool $displayNameRequired = false,
+        private int $minPasswordLength = 15
     ) {
+        if ($minPasswordLength<8 || $minPasswordLength>1024) throw new \InvalidArgumentException('Invalid password minimum');
         if (!preg_match('/\A[\x21-\x7e]{1,256}\z/D', $applicationId)) {
             throw new \InvalidArgumentException('Invalid application ID');
         }
@@ -48,8 +50,8 @@ final class AccountRegistration
         }
         if ($name === null && $this->displayNameRequired) { throw new \InvalidArgumentException('Display name required'); }
         $password = $input['password'] ?? null;
-        if (!is_string($password) || strlen($password)<15 || strlen($password)>1024 || !preg_match('//u',$password) ||
-            preg_match_all('/./us',$password)<15) { throw new \InvalidArgumentException('Invalid password'); }
+        if (!is_string($password) || strlen($password)<$this->minPasswordLength || strlen($password)>1024 || !preg_match('//u',$password) ||
+            preg_match_all('/./us',$password)<$this->minPasswordLength) { throw new \InvalidArgumentException('Invalid password'); }
         $hash = password_hash($password,PASSWORD_ARGON2ID,['memory_cost'=>65536,'time_cost'=>3,'threads'=>1]);
         $bytes = random_bytes(16);
         $bytes[6] = chr((ord($bytes[6]) & 15) | 64);
