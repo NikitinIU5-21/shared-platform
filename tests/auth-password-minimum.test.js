@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createAccountRegistration} from '../packages/auth-core/accounts.js';
+import {createPasswordReset} from '../packages/auth-core/password-reset.js';
+import {verifyPassword} from '../packages/auth-core/index.js';
+const applicationId='synthetic';
+const policy={mode:'open',allowAdminCreation:false};
+test('registration minimum defaults to 15 and permits explicit 8',async()=>{
+ let record;
+ const store={create:async r=>{record=r;return true}};
+ const config={store,applicationId,policy};
+ const register=(service,password)=>service.register({login:'synthetic',password},{channel:'self'});
+ await assert.rejects(register(createAccountRegistration(config),'12345678'),TypeError);
+ const service=createAccountRegistration({...config,minPasswordLength:8});
+ await assert.rejects(register(service,'1234567'),TypeError);
+ assert.equal((await register(service,'12345678')).created,true);
+ assert.equal(await verifyPassword('12345678',record.passwordHash),true);
+ assert.throws(()=>createAccountRegistration({...config,minPasswordLength:7}),TypeError);
+});
+test('reset minimum defaults to 15 and permits explicit 8',async()=>{
+ let record,updated;
+ const store={replaceReset:async r=>{record=r;return true},findReset:async()=>record,consumeAndReset:async r=>{updated=r;return true}};
+ const config={store,applicationId,now:()=>1000};
+ const service=createPasswordReset({...config,minPasswordLength:8});
+ const {token}=await service.issue('subject',{recoveryAuthorized:true});
+ await assert.rejects(createPasswordReset(config).redeem({token,newPassword:'12345678'}),TypeError);
+ await assert.rejects(service.redeem({token,newPassword:'1234567'}),TypeError);
+ assert.equal((await service.redeem({token,newPassword:'12345678'})).reset,true);
+ assert.equal(await verifyPassword('12345678',updated.passwordHash),true);
+ assert.throws(()=>createPasswordReset({...config,minPasswordLength:7}),TypeError);
+});
