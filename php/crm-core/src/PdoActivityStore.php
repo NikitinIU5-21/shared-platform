@@ -25,6 +25,13 @@ final class PdoActivityStore {
    $this->db->commit();
   }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
  }
+ public function list(array $s,?string $after,int $limit):array{
+  if($limit<1||$limit>101)throw new RuntimeException('Invalid CRM activity page limit');
+  $args=$this->ids($s);$cursor='';
+  if($after!==null){$cursor=' AND a.activity_id>?';$args[]=$after;}
+  $rows=$this->q("SELECT a.application_id,a.workspace_id,a.contact_id,a.activity_id,a.actor_id,a.kind,a.occurred_at,a.recorded_at FROM crm_activities a JOIN crm_contacts c USING(application_id,workspace_id,contact_id) WHERE a.application_id=? AND a.workspace_id=? AND a.contact_id=? AND c.status='active'".$cursor." ORDER BY a.activity_id LIMIT ".$limit,$args)->fetchAll(PDO::FETCH_ASSOC);
+  return array_map(fn($a)=>['applicationId'=>$a['application_id'],'workspaceId'=>$a['workspace_id'],'contactId'=>$a['contact_id'],'activityId'=>$a['activity_id'],'actorId'=>$a['actor_id'],'kind'=>$a['kind'],'occurredAt'=>$this->iso($a['occurred_at']),'recordedAt'=>$this->iso($a['recorded_at'])],$rows);
+ }
  public function get(array $s):?array{
   $a=$this->q("SELECT a.* FROM crm_activities a JOIN crm_contacts c USING(application_id,workspace_id,contact_id) WHERE a.application_id=? AND a.workspace_id=? AND a.contact_id=? AND a.activity_id=? AND a.kind=? AND c.status='active'",[...$this->ids($s),$s['activityId'],$s['kind']])->fetch(PDO::FETCH_ASSOC);
   if($a===false)return null;
