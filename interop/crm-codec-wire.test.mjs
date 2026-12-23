@@ -38,3 +38,12 @@ test('versioned CRM display names interoperate in both directions',async()=>{
  assert.equal(await codec.open(scope,'contact',result.sealed),value);
  await assert.rejects(codec.open(scope,'other',result.sealed));
 });
+
+import {createProductionContactService,createMemoryContactStore} from '../packages/crm-core/index.js';
+test('production CRM rejects missing protection dependencies',()=>{
+ const options={applicationId:'fixture-app',store:createMemoryContactStore(),authorize:()=>true};
+ assert.throws(()=>createProductionContactService(options),/encryption required/);
+ const displayNameCodec={seal:async()=>'',open:async()=>''};
+ assert.throws(()=>createProductionContactService({...options,displayNameCodec}),/write barrier required/);
+ assert.throws(()=>createProductionContactService({...options,displayNameCodec,writeBarrier:{}}),/write barrier required/);
+});
