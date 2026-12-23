@@ -3,6 +3,10 @@ declare(strict_types=1);
 namespace SharedPlatform\Crm;
 
 final class ContactService {
+ // Runtime entry point: both protection dependencies are mandatory.
+ public static function production(string $applicationId,ContactStore $store,\Closure $authorize,DisplayNameCodec $displayNameCodec,\Closure $writeBarrier):self{
+  return new self($applicationId,$store,$authorize,$displayNameCodec,$writeBarrier);
+ }
  public function __construct(private string $applicationId, private ContactStore $store, private \Closure $authorize,?DisplayNameCodec $displayNameCodec=null,private ?\Closure $writeBarrier=null){self::id($applicationId);if($displayNameCodec!==null)$this->store=new ProtectedContactStore($store,$displayNameCodec->seal(...),$displayNameCodec->open(...));}
  private function write(array $s,\Closure $work):array{return $this->writeBarrier===null?$work():($this->writeBarrier)(['applicationId'=>$s['applicationId'],'workspaceId'=>$s['workspaceId']],$work);}
  private static function id(string $v):string {if(!preg_match('/\A[\x21-\x7e]{1,128}\z/D',$v))throw new \InvalidArgumentException('Invalid identifier');return $v;}
