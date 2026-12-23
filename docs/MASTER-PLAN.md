@@ -2,8 +2,8 @@
 
 > Единый рабочий реестр состояния проекта. Обновлять этот документ при каждом содержательном изменении архитектуры, реализации, интеграции или эксплуатационной готовности.
 >
-> **Срез:** 2026-12-18  
-> **Ветка:** `main` на момент подготовки — `614e5dbe9483624f610cd28cc54d9abf57452bf1`  
+> **Срез:** 2026-12-23  
+> **Ветка:** `main` на момент подготовки — `6b936d847c2300d0b516671730b7a530e525f785`  
 > **Текущий статус продукта:** экспериментальная библиотека; production use запрещён до выполнения критериев допуска ниже.
 
 ## 1. Назначение и архитектурные принципы
@@ -29,6 +29,10 @@ Shared Platform — общая библиотека серверных комп�
 | Notification Core | Транспорты-контракты, encrypted queue, retries/leases, preferences, history, MAX stop revocation | Подключить реальные provider transports, host workers/scheduler, HTTP/webhook и эксплуатационный мониторинг | Реализован экспериментально; интеграция открыта |
 | Media Core | Private encrypted objects, metadata adapters, ACL hook, lifecycle/rotation/inventory | Production image codec, S3 adapter, AV/CDR, quotas/thumbnails, app endpoints и drills | Частично готов |
 | Backup Core (roadmap 0.45, block 19) | Большой набор Node/PHP контрактов, producer, encrypted chunks, catalog, retry, schedules, remote stores, passport, restore/retention/evidence | Receiver deployment, live backend qualification, control-catalog replication, scheduler/monitor deployment, recovery drills | Реализован экспериментально; эксплуатация открыта |
+| CRM Core | PR #145; [scope](crm-v0.1-release-scope.md) | Consumer migration, audit, restore and fencing gates | Кандидат v0.1 |
+| Calendar Core | PR #146; [contract](calendar-core.md) | Consumer DB concurrency, audit and reminder dispatch | Кандидат v0.1 |
+| Billing Core | PR #147; [contract](billing-core.md) | Consumer DB concurrency, audit, migration and restore | Кандидат v0.1 |
+| API Core | PR #148; [contract](api-core.md) | Durable stores, transport and middleware acceptance | Кандидат v0.1 |
 | Dell GitHub Runner | Bootstrap script и инструкция | Сделать целевой репозиторий private, установить и безопасно проверить runner, адаптировать CI jobs | Подготовлен, не установлен |
 | Pilot / adoption | Roadmap 0.5; PR #140 / issue #139 | Базовые синтетические сценарии пяти модулей прошли CI; отдельная установка npm-архивов в проверке | Начат, только тестовая среда |
 
@@ -133,6 +137,8 @@ Shared Platform — общая библиотека серверных комп�
 
 ### Этап A — закрыть реализацию и документацию
 
+Экспериментальный релиз v0.1.0 после этапа A не требует развёртывания Dell или production. Этапы B–E остаются отдельными эксплуатационными воротами.
+
 - [ ] Сверить README, roadmap и этот мастер-план с фактическим main.
 - [ ] Для каждого пакета зафиксировать публичные exports, Node/PHP parity, migration list и support matrix.
 - [ ] Добавить/обновить threat model, deployment checklist и rollback procedure.
@@ -174,8 +180,8 @@ Shared Platform — общая библиотека серверных комп�
 
 ### Этап E — контролируемое подключение продуктов
 
-- [ ] Отдельный integration plan для MySportDiary.
-- [ ] Отдельный integration plan для MyVocalDiary.
+- [ ] MyVocalDiary — первый потребитель после экспериментального релиза v0.1.0.
+- [ ] MySportDiary — отдельный последующий integration plan.
 - [ ] Для каждого продукта — собственные миграции, ключи, consent, ACL, transports, backups, rollback и acceptance.
 - [ ] Не менять production auth/media flow до завершения тестового пилота и отдельного одобрения rollout.
 
@@ -222,4 +228,4 @@ Production запрещён, пока для конкретного прилож
 - [Dell GitHub Runner](../infra/dell-github-runner/README.md)
 
 ---
-**Последняя сверка:** 2026-12-18. Следующая сверка должна выполняться после изменения main и перед каждым новым этапом интеграции.
+**Последняя сверка:** 2026-12-23. Следующая сверка должна выполняться после изменения main и перед каждым новым этапом интеграции.
