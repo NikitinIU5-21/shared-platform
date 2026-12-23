@@ -48,3 +48,7 @@ Node.js PostgreSQL/MySQL adapters and PHP PDO service/store are implemented. CI 
 The branch now contains Node PostgreSQL/MySQL and PHP PDO adapters for contacts, protected contact points, account links, assignments, pipelines/deals, activities, tasks and reminder ledgers. Node tag service and SQL tag schemas are also present. This inventory records source presence, not verified feature completeness or current CI success.
 
 Before release: verify the current head CI (including database and cross-runtime tests), review tag parity, protect contact display names, review key lifecycle and audit permissions, and review numbered migrations and consumer installation. Calendar/Billing integration and backup coverage remain separate gates. No production deployment or real data is authorized.
+
+## Display-name protection release gate
+
+The contact-point codec accepts displayName and has synthetic scope/confidentiality regression coverage. This does not protect the existing crm_contacts.display_name column: Node and PHP contact services still pass plaintext to their stores. Before real-data use, implement a versioned encrypted representation with sufficient column capacity in both databases, bind the envelope to application/workspace/contact and field, authorize before decryption, preserve atomic revision/audit semantics, and verify Node/PHP interoperability and raw database confidentiality. Do not silently fall back to plaintext on key or envelope failure. Migration of existing data requires a separately reviewed plan; no migration is authorized here.
