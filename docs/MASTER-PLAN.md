@@ -250,3 +250,6 @@ PR #160 checkpoint: transactional finalEraseGuard and ConsentDeletionStep guard 
 
 ## Telegram phone proof / shared delivery (2026-12-25)
 Issue #161 / draft PR #162. Reuse existing Notification Core Transports::smtp and Transports::telegram, TelegramLink, preferences and queue; do not duplicate transport. Existing TelegramLink requires verified reauthenticated session and proves chat ownership, not phone ownership. Auth onboarding/recovery needs a separate expiring contact-proof challenge and atomic consumption. Telegram transport currently permits password_changed, reminder and system only; review sensitive recovery delivery separately before enabling. Future calendar events reuse notification routing. No paid SMS, no deployment.
+
+### Telegram phone proof — 2026-12-25
+PR #162 / issue #161: migration 037, scoped HMAC challenges, own-contact validation, tokenless webhook correlation, transactional pending-account activation and bounded expiry cleanup. CI 51805937673 and 51805937660 passed including MySQL activation. Ambiguous challenges fail closed. Remaining: authenticated webhook orchestration, rate limits, recovery, Notification Core recipient binding, product integration and live acceptance. No deployment or scheduled cleanup enabled.
