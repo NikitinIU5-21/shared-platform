@@ -71,6 +71,25 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
             return ['subjectId'=>$record['subjectId'],'token'=>$token,'ttlSeconds'=>$ttl,'scope'=>'onboarding'];
         });}catch(\PDOException $e){if(self::duplicate($e))return null;throw $e;}
     }
+    /** Trusted proof finalizer; caller must roll back on false. */
+    public function activatePendingWithContact(array $contact,string $onboardingToken):bool
+    {
+        if(!$this->pdo->inTransaction())throw new \LogicException('Activation requires caller transaction');
+        if(!preg_match('/\A[a-f0-9]{64}\z/D',$onboardingToken)||!in_array($contact['channel'],['email','phone'],true))return false;
+        $app=$contact['applicationId'];$subject=$contact['subjectId'];
+        $this->legacyLookupLock($app,$contact['lookupKeyTag']);
+        $campaign=$this->run('SELECT consolidation_state FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$app])->fetchColumn();
+        if($campaign!==false&&$campaign!=='done')return false;
+        if($this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$app,$subject])->fetchColumn()!=='pending')return false;
+        if(!$this->run('SELECT credential_digest FROM shared_auth_onboarding_sessions WHERE application_id=? AND subject_id=? AND credential_digest=? AND revoked_at IS NULL AND expires_at>UNIX_TIMESTAMP() FOR UPDATE',[$app,$subject,hash('sha256',$onboardingToken)])->fetchColumn())return false;
+        try{
+            $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
+                [$app,$contact['contactId'],$subject,$contact['channel'],$contact['lookupDigest'],json_encode($contact['envelope'],JSON_THROW_ON_ERROR)]);
+            if($this->run("UPDATE shared_auth_accounts SET status='active',updated_at=UNIX_TIMESTAMP() WHERE application_id=? AND subject_id=? AND status='pending'",[$app,$subject])->rowCount()!==1)return false;
+            $this->run('UPDATE shared_auth_onboarding_sessions SET revoked_at=UNIX_TIMESTAMP() WHERE application_id=? AND subject_id=? AND revoked_at IS NULL',[$app,$subject]);
+            return true;
+        }catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
+    }
     /** Trusted proof finalizer only; caller owns transaction and must roll back on false. */
     public function insertVerifiedRegistration(array $record,array $contact):bool
     {
