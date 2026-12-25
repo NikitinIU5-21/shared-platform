@@ -18,6 +18,8 @@ final class TelegramPhoneWebhook
         if(!is_int($id)||$id<1||$id>4503599627370495||($m['chat']['type']??null)!=='private'||($m['chat']['id']??null)!==$id||($m['from']['is_bot']??null)!==false)return false;
         foreach(['forward_origin','forward_from','forward_from_chat','forward_sender_name','forward_date','is_automatic_forward','via_bot'] as $field)
             if(array_key_exists($field,$m))return false;
+        $date=$m['date']??null;
+        if(!is_int($date)||$date<time()-600||$date>time()+30)return false;
         $chat=(string)$id;
         if(($this->allowChat)($chat)!==true)return false;
         $updateId=$update['update_id']??null;
