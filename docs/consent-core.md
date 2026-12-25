@@ -17,3 +17,5 @@ ConsentLifecycle exports ascending event-id pages with immutable document digest
 
 ## Auth lifecycle adapter
 ConsentService now requires migration 002 and an existing account; acceptance locks the account and permits pending/active only. Withdrawal locks the account and permits disabled accounts until final erasure. ConsentDeletionStep::definition() supplies the consent-events orchestrator step, with a disabled-account lock, bounded transaction and strict host policy. The host must serialize finalization with withdrawal, verify legal retention/holds and enforce a durable barrier. No automatic final erasure or backup cleanup.
+
+For final erasure construct PdoAccountLifecycleStore with ConsentDeletionStep::finalEraseGuard() on the same PDO. The guard performs a current locking read under the account lock; without this explicit wiring the legacy store does not check new consent events. Integration smoke passed at 8e5f95c (51799199541). Host policy and full orchestrator wiring remain required.
