@@ -55,3 +55,16 @@ check(!$verified->activateTelegram($pending['token'],$challenge,$phone,$s)['acti
 $a=$s->begin($b,$phone);$c=$s->begin($b,$phone);
 check($s->claim($a,'12345')&&$s->claim($c,'12345'),'parallel challenges');
 check(!$s->proveContact($u),'ambiguous webhook fails closed');
+
+$webApp=$app.'-webhook';$ws=new Store($pdo,$webApp,'123',$key);
+$wt=$ws->begin($b,$phone);$secret=str_repeat('s',32);$sent=[];
+$webhook=new \SharedPlatform\Auth\TelegramPhoneWebhook($ws,$secret,static function($chat)use(&$sent){$sent[]=$chat;return true;},static fn($chat)=>$chat==='12345');
+$start=['message'=>['chat'=>['type'=>'private','id'=>12345],'from'=>['id'=>12345,'is_bot'=>false],'text'=>'/start '.$wt]];
+check(!$webhook->handle('invalid',$start)&&$sent===[],'webhook secret rejected');
+check($webhook->handle($secret,$start)&&$sent===['12345'],'contact requested');
+check(!$webhook->handle($secret,$start),'start replay rejected');
+check(!$webhook->handle('invalid',$u),'unauthenticated contact rejected');
+check($webhook->handle($secret,$u),'authenticated contact accepted');
+$pdo->beginTransaction();check($ws->consume($wt,$b,$phone)==='12345','webhook proof consumed');$pdo->commit();
+$blocked=new \SharedPlatform\Auth\TelegramPhoneWebhook($ws,$secret,static fn($chat)=>true,static fn($chat)=>false);
+check(!$blocked->handle($secret,$u),'rate guard denies webhook');
