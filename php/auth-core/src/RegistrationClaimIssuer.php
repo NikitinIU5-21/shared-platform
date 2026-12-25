@@ -16,7 +16,7 @@ final class RegistrationClaimIssuer
     }
 
     /** Caller must enforce request and destination rate limits before issuance. */
-    public function issue(string $channel,string $destination):array
+    public function issue(string $channel,string $destination,?string $onboardingSubject=null):array
     {
         if(strlen($destination)>254||preg_match('/[\x00-\x1f\x7f]/',$destination))return ['issued'=>false];
         $destination=trim($destination);
@@ -28,7 +28,7 @@ final class RegistrationClaimIssuer
             if(!preg_match('/\A\+[1-9][0-9]{7,14}\z/D',$destination))return ['issued'=>false];
         }else return ['issued'=>false];
         $p=$this->proof->issue();
-        $envelope=Envelope::encrypt(json_encode(['value'=>$destination],JSON_THROW_ON_ERROR),$this->encryptionKey,$this->keyId,
+        $envelope=Envelope::encrypt(json_encode(['value'=>$destination,'onboardingSubject'=>$onboardingSubject],JSON_THROW_ON_ERROR),$this->encryptionKey,$this->keyId,
             ['applicationId'=>$this->applicationId,'ownerId'=>$p['claimId'],'objectId'=>'registration-destination']);
         if(!$this->store->issue(['applicationId'=>$this->applicationId,'claimId'=>$p['claimId'],'channel'=>$channel,
             'credentialDigest'=>$p['credentialDigest'],'codeDigest'=>$p['codeDigest'],
