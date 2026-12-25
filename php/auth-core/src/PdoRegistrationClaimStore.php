@@ -20,6 +20,23 @@ final class PdoRegistrationClaimStore
         return $s;
     }
 
+    /** Insert a nonexclusive claim; caller supplies only sealed destination and digests. */
+    public function issue(array $claim):bool
+    {
+        if($this->pdo->inTransaction())throw new \LogicException('Nested transaction');
+        if(!in_array($claim['channel']??null,['email','phone'],true) ||
+            !preg_match('/\A[\x21-\x7e]{1,256}\z/D',$claim['applicationId']??'') ||
+            !preg_match('/\A[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\z/D',$claim['claimId']??''))throw new \InvalidArgumentException('Invalid claim');
+        foreach(['credentialDigest','destinationDigest','codeDigest'] as $field){
+            if(!is_string($claim[$field]??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$claim[$field]))throw new \InvalidArgumentException('Invalid claim digest');
+        }
+        if(!is_array($claim['destinationEnvelope']??null))throw new \InvalidArgumentException('Missing sealed destination');
+        try{
+            return $this->run('INSERT INTO shared_auth_registration_claims (application_id,claim_id,credential_digest,channel,destination_digest,destination_envelope,code_digest,expires_at,attempts_remaining) VALUES (?,?,?,?,?,?,?,UNIX_TIMESTAMP()+?,?)',
+                [$claim['applicationId'],$claim['claimId'],$claim['credentialDigest'],$claim['channel'],$claim['destinationDigest'],json_encode($claim['destinationEnvelope'],JSON_THROW_ON_ERROR),$claim['codeDigest'],RegistrationClaimCode::TTL_SECONDS,RegistrationClaimCode::MAX_ATTEMPTS])->rowCount()===1;
+        }catch(\PDOException $e){if(($e->errorInfo[1]??null)===1062)return false;throw $e;}
+    }
+
     /**
      * Trusted finalizer must use the supplied connection, must not commit,
      * and must return true only after account and verified contact insertion.
