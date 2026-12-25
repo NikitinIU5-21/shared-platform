@@ -724,3 +724,24 @@ dbAccountCheck(!$claimStore->confirm($claimApp,$retry['claimId'],$retry['credent
 $attempts->execute([$claimApp,$retry['claimId']]);dbAccountCheck((int)$attempts->fetchColumn()===5);
 dbAccountCheck($verifier->confirm($retry['claimId'],$retry['credential'],$retryCode,$input)['created']);
 echo "MySQL registration finalizer rollback passed\n";
+
+$locked=$issuer->issue('email','locked@example.test');$lockedCode=$delivered;
+$otherPdo=$connect();
+$otherPdo->exec('SET SESSION innodb_lock_wait_timeout=1');
+$otherStore=new \SharedPlatform\Auth\PdoRegistrationClaimStore($otherPdo);
+$blocked=false;
+dbAccountCheck($claimStore->confirm($claimApp,$locked['claimId'],$locked['credential'],$lockedCode,$proof,
+    static function(PDO $db,array $row)use($otherStore,$claimApp,$locked,$lockedCode,$proof,&$blocked):bool{
+        try{
+            $otherStore->confirm($claimApp,$locked['claimId'],$locked['credential'],$lockedCode,$proof,
+                static function():bool{throw new RuntimeException('Concurrent finalizer reached locked claim');});
+        }catch(PDOException $e){
+            if((int)($e->errorInfo[1]??0)!==1205)throw $e;
+            $blocked=true;
+        }
+        return $blocked;
+    }));
+dbAccountCheck($blocked&&!$otherPdo->inTransaction());
+dbAccountCheck(!$otherStore->confirm($claimApp,$locked['claimId'],$locked['credential'],$lockedCode,$proof,
+    static function():bool{throw new RuntimeException('Consumed claim reached finalizer');}));
+echo "MySQL registration claim lock isolation passed\n";
