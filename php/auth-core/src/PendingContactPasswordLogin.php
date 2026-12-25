@@ -60,8 +60,10 @@ final class PendingContactPasswordLogin
             ($account['subjectId']??null)===$claim['subjectId']&&self::validHash($hash)&&
             $claim['attemptCount']<20;
         $match=password_verify($password,$eligible?$hash:$this->dummyHash);
-        if($claim!==null)$this->claims->incrementAttempt($this->applicationId,$claim['claimId']);
-        if(!$eligible||!$match)return $deny;
+        if(!$eligible||!$match){
+            if($claim!==null)$this->claims->incrementAttempt($this->applicationId,$claim['claimId']);
+            return $deny;
+        }
         try {
             $keyId=$claim['envelope']['keyId']??null;
             if(!is_string($keyId))return $deny;
