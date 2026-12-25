@@ -30,7 +30,13 @@ final class PendingContactRegistration
         $channel=$input['channel']??null;$contact=$input['contact']??null;
         if(!in_array($channel,['email','phone'],true)||!is_string($contact)||$contact==='')
             return ['created'=>false,'reason'=>'unavailable'];
-        if($this->guard!==null&&($source===null||!$this->guard->allowIssue($source,$channel,trim($contact))))
+        try {
+            // Normalize before rate limiting so case/format variants share one destination bucket.
+            $lookup=$this->profiles->pendingContactLookup($channel,$contact);
+        } catch(\InvalidArgumentException|\RuntimeException) {
+            return ['created'=>false,'reason'=>'unavailable'];
+        }
+        if($this->guard!==null&&($source===null||!$this->guard->allowIssue($source,$channel,$lookup['normalizedContact'])))
             return ['created'=>false,'reason'=>'unavailable'];
         $decision=RegistrationPolicy::evaluate($this->policy,[
             'channel'=>'self','administratorAuthorized'=>false,'invitationVerified'=>false
@@ -43,7 +49,7 @@ final class PendingContactRegistration
                 'displayName'=>$input['displayName']??null,
                 'password'=>$input['password']??null
             ]);
-            $claim=$this->profiles->preparePendingContactClaim($record['subjectId'],$channel,$contact,self::uuid());
+            $claim=$this->profiles->preparePendingContactClaim($record['subjectId'],$channel,$lookup['normalizedContact'],self::uuid());
             $session=$this->store->createPendingWithContactClaim($record,$claim,$this->ttlSeconds,$persistProductData);
             return $session===null?['created'=>false,'reason'=>'unavailable']:['created'=>true]+$session;
         }catch(\InvalidArgumentException $e){
