@@ -239,3 +239,6 @@ Production запрещён, пока для конкретного прилож
 | Consent Core (10-й модуль) | PHP/MySQL, миграция 036, версии и SHA-256, принятие/отзыв/история, атомарность; PR #156 merged | MyVocalDiary CI #203 passed | Экспорт/удаление, retention, backup inventory, утверждённые тексты; issue #155 открыта |
 
 MyVocalDiary использует PHP/MySQL/PWA на REG.RU; Dell — целевое файловое хранилище. Render отменён. MySportDiary не мигрирован. Node/PostgreSQL parity новых функций не заявлена. Тег v0.1.0 неизменен. Production запрещён до выполнения критериев допуска. Контракты: [Consent](consent-core.md), [Auth](auth-mysql-verified-registration.md), [отложенная верификация](auth-deferred-contact-verification.md).
+
+### Consent lifecycle checkpoint — 25.12.2026
+PR #159 adds bounded subject export/cleanup primitives and tests; CI pending at commit 4dc8d0a. Orchestrator wiring, write barrier, legal retention and backup inventory remain open under #155. No production authorization.
