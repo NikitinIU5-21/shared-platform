@@ -111,3 +111,6 @@
 0.5 Pilot: connect a test environment of a new app, then controlled migration of an existing app.
 
 Later: user/legal/audit/notification/PWA/QR/UI/billing, as needed.
+
+## Срез после v0.1.0 — 25.12.2026
+Реализованы PHP/MySQL расширения Auth Core (#152/#154/#157) и Consent Core (#156). MyVocalDiary подключил оба блока, HTTPS CI #203 зелёный. Следующие обязательные шаги: реальная доставка, юридические тексты, ручная приёмка, lifecycle согласий и production gates. Node/PostgreSQL parity отложена. Issue #153/#155 остаются открыты. [Master Plan](MASTER-PLAN.md).
