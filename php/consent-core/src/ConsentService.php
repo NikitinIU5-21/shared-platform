@@ -17,6 +17,8 @@ final class ConsentService
     {
         if(!$this->pdo->inTransaction())throw new \LogicException('Registration transaction required');
         if(!preg_match('/\A[\x21-\x7e]{1,256}\z/D',$subjectId))throw new \InvalidArgumentException('Invalid subject');
+        $status=$this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$this->applicationId,$subjectId])->fetchColumn();
+        if(!in_array($status,['pending','active'],true))throw new \RuntimeException('Account unavailable for consent acceptance');
         $rows=$this->run('SELECT document_type,current_version,required_for_registration FROM shared_consent_documents WHERE application_id=? ORDER BY document_type FOR UPDATE',[$this->applicationId])->fetchAll(\PDO::FETCH_ASSOC);
         if(!$rows)throw new \RuntimeException('Documents not configured');
         $accepted=[];
