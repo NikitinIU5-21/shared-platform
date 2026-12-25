@@ -111,3 +111,18 @@ $pdo->commit();
 check($l->isEmpty('concurrent-user'));
 check(!$b->isEmpty('user'));
 echo "Consent deletion step tests passed\n";
+
+foreach(['001_sessions.sql','010_account_lifecycle.sql','015_auth_holds.sql','016_deletion_orchestrator.sql'] as $migration)
+    $pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/'.$migration));
+foreach(['AccountLifecycleStore','PersonalSnapshotStore','AccountLifecycle','PdoAccountLifecycleStore'] as $class)
+    require_once __DIR__.'/../../auth-core/src/'.$class.'.php';
+$seed->execute(['consent-test-a','final-user']);
+$pdo->beginTransaction();$s->acceptRegistration('final-user',['terms'=>['accepted'=>true,'version'=>'v3']]);$pdo->commit();
+$finalScope=['applicationId'=>'consent-test-a','subjectId'=>'final-user','requestId'=>str_repeat('a',64)];
+$store=new \SharedPlatform\Auth\PdoAccountLifecycleStore($pdo,$guard);
+check($store->freeze($finalScope)!==null);
+check(!$store->erase($finalScope));
+check($step['run']($finalScope));
+check($store->erase($finalScope));
+check($l->isEmpty('final-user'));
+echo "Consent final erasure integration passed\n";
