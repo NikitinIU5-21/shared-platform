@@ -59,17 +59,20 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
         });}catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
     }
     /** Trusted open-registration boundary; policy and input validation precede this call. */
-    public function createPendingWithOnboarding(array $record,int $ttl=3600,?\Closure $persistProductData=null):?array
+    public function createPendingWithOnboarding(array $record,int $ttl=3600,?\Closure $persistProductData=null,?int $resumeTtl=null):?array
     {
-        if(($record['status']??null)!=='pending'||$ttl<60||$ttl>86400)throw new \InvalidArgumentException('Invalid pending registration');
+        if(($record['status']??null)!=='pending'||$ttl<60||$ttl>86400||($resumeTtl!==null&&($resumeTtl<$ttl||$resumeTtl>604800)))throw new \InvalidArgumentException('Invalid pending registration');
         $token=bin2hex(random_bytes(32));
-        try{return $this->transaction(function()use($record,$ttl,$token,$persistProductData):array{
+        $resume=$resumeTtl===null?null:'r1_'.bin2hex(random_bytes(32));
+        try{return $this->transaction(function()use($record,$ttl,$token,$persistProductData,$resume,$resumeTtl):array{
             $this->run("INSERT INTO shared_auth_accounts (application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES (?,?,?,?,?,'pending',UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
                 [$record['applicationId'],$record['subjectId'],$record['login'],$record['displayName'],$record['passwordHash']]);
             $this->run('INSERT INTO shared_auth_onboarding_sessions(application_id,credential_digest,subject_id,created_at,expires_at) VALUES (?,?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?)',
                 [$record['applicationId'],hash('sha256',$token),$record['subjectId'],$ttl]);
+            if($resume!==null)$this->run('INSERT INTO shared_auth_onboarding_sessions(application_id,credential_digest,subject_id,created_at,expires_at) VALUES (?,?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?)',
+                [$record['applicationId'],PdoOnboardingSessionStore::resumeDigest($resume),$record['subjectId'],$resumeTtl]);
             if($persistProductData!==null)$persistProductData($this->pdo,$record['applicationId'],$record['subjectId']);
-            return ['subjectId'=>$record['subjectId'],'token'=>$token,'ttlSeconds'=>$ttl,'scope'=>'onboarding'];
+            return ['subjectId'=>$record['subjectId'],'token'=>$token,'ttlSeconds'=>$ttl,'scope'=>'onboarding']+($resume===null?[]:['resumeCredential'=>$resume,'resumeTtlSeconds'=>$resumeTtl]);
         });}catch(\PDOException $e){if(self::duplicate($e))return null;throw $e;}
     }
     /** Trusted proof finalizer; caller must roll back on false. */
