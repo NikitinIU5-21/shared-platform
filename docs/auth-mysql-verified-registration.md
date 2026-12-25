@@ -21,3 +21,11 @@ CI #891 passed at 226af98, including rejection of a deleted contact snapshot dur
 
 ## Recovery security verification
 CI #898 passed at 931c5af. MySQL recovery now rechecks verified contact ownership and digest under transaction locks before reset issuance. Contact deletion revokes all outstanding account reset tokens in the same transaction. Tests cover stale contact issuance and redemption after deletion. Lookup transition recovery fails closed. Existing non-MySQL recovery paths are unchanged. Remaining gates: deferred verification product policy, delivery providers, rate limiting, distinct-claim concurrency and product integration.
+
+## Product integration checklist (2026-12-25)
+- Apply migrations 034 and 035 after existing Auth/Security migrations in an isolated application database.
+- Configure RegistrationRateGuard with Security Core RateLimiter and PdoRateLimitStore, using a separate secret and trusted server-derived source identity. Pass the guard to DeferredRegistration, RegistrationClaimIssuer and VerifiedRegistration; never expose unguarded constructors through public endpoints. Fixed windows: 10 begins/source, 10 issues/source, 3 issues/normalized destination, 30 confirmations/source per 600 seconds. Five wrong codes per claim remain enforced.
+- Use issueForOnboarding for pending accounts and activate for confirmation; normal session TTL 86400 seconds, restricted session default 3600 seconds. Store tokens in secure HttpOnly cookies at the product boundary, enforce CSRF and scope authorization.
+- PdoRegistrationCleanup::purgeExpired removes expired claims and onboarding credentials only, default batch 500 per table, application scoped. Pending account deletion is deliberately not automatic; define retention and use lifecycle orchestration for related data. No scheduled job activated.
+- Real delivery provider, consent versions, password login/recovery rate limits and public endpoint security are product acceptance gates. No production PII until these are verified.
+- CI #915 passed bound proof and session activation; #921 failed on duplicate test migration initialization, fixed in d3133ba. #924 pending at time of writing.
