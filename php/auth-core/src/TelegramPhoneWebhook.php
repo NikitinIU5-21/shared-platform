@@ -26,6 +26,8 @@ final class TelegramPhoneWebhook
         $text=$m['text']??null;
         if(!is_string($text)||!preg_match('/\A\/start ([a-f0-9]{64})\z/D',$text,$match))return false;
         if(!$this->store->claim($match[1],$chat))return false;
-        return ($this->requestContact)($chat)===true;
+        try{if(($this->requestContact)($chat)===true)return true;}catch(\Throwable){}
+        $this->store->releaseFailedStart($updateId,$match[1],$chat);
+        return false;
     }
 }
