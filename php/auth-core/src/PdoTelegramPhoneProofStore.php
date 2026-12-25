@@ -1,0 +1,56 @@
+<?php
+declare(strict_types=1);
+namespace SharedPlatform\Auth;
+
+/** Internal adapter: caller authenticates webhook, rate limits and binds browser session.
+ * Consume and account activation must share the same PDO transaction.
+ */
+final class PdoTelegramPhoneProofStore
+{
+    public function __construct(private \PDO $pdo,private string $app,private string $bot,private string $key)
+    {
+        if(!preg_match('/^[A-Za-z0-9._-]{1,128}$/D',$app)||!preg_match('/^[1-9][0-9]{0,15}$/D',$bot)||strlen($key)!==32)
+            throw new \InvalidArgumentException('Invalid proof configuration');
+    }
+    private function digest(string $kind,string $value):string
+    {
+        return hash_hmac('sha256',implode("\0",[$this->app,$this->bot,$kind,$value]),$this->key);
+    }
+    public function begin(string $binding,string $phone):string
+    {
+        if(!preg_match('/^[a-f0-9]{64}$/D',$binding)||!preg_match('/^\\+[1-9][0-9]{6,14}$/D',$phone))
+            throw new \InvalidArgumentException('Invalid proof input');
+        $token=bin2hex(random_bytes(32));
+        $s=$this->pdo->prepare('INSERT INTO shared_auth_telegram_phone_proofs(application_id,bot_id,challenge_digest,binding_digest,phone_digest,expires_at) VALUES(?,?,?,?,?,UNIX_TIMESTAMP()+600)');
+        $s->execute([$this->app,$this->bot,$this->digest('challenge',$token),$this->digest('binding',$binding),$this->digest('phone',$phone)]);
+        return $token;
+    }
+    public function claim(string $token,string $chat):bool
+    {
+        if(!preg_match('/^[a-f0-9]{64}$/D',$token)||!preg_match('/^[1-9][0-9]{0,15}$/D',$chat))return false;
+        $s=$this->pdo->prepare('UPDATE shared_auth_telegram_phone_proofs SET chat_id=? WHERE application_id=? AND bot_id=? AND challenge_digest=? AND chat_id IS NULL AND expires_at>UNIX_TIMESTAMP() AND consumed_at IS NULL');
+        $s->execute([$chat,$this->app,$this->bot,$this->digest('challenge',$token)]);
+        return $s->rowCount()===1;
+    }
+    public function prove(string $token,string $phone,array $update):bool
+    {
+        $chat=(string)($update['message']['from']['id']??'');
+        if(!preg_match('/^[a-f0-9]{64}$/D',$token)||!TelegramContactProof::matches($update,$phone,$chat))return false;
+        $s=$this->pdo->prepare('UPDATE shared_auth_telegram_phone_proofs SET proved_at=UNIX_TIMESTAMP() WHERE application_id=? AND bot_id=? AND challenge_digest=? AND chat_id=? AND phone_digest=? AND proved_at IS NULL AND consumed_at IS NULL AND expires_at>UNIX_TIMESTAMP()');
+        $s->execute([$this->app,$this->bot,$this->digest('challenge',$token),$chat,$this->digest('phone',$phone)]);
+        return $s->rowCount()===1;
+    }
+    public function consume(string $token,string $binding,string $phone):?string
+    {
+        if(!$this->pdo->inTransaction())throw new \LogicException('Caller transaction required');
+        if(!preg_match('/^[a-f0-9]{64}$/D',$token)||!preg_match('/^[a-f0-9]{64}$/D',$binding)||!preg_match('/^\\+[1-9][0-9]{6,14}$/D',$phone))return null;
+        $args=[$this->app,$this->bot,$this->digest('challenge',$token),$this->digest('binding',$binding),$this->digest('phone',$phone)];
+        $where='application_id=? AND bot_id=? AND challenge_digest=? AND binding_digest=? AND phone_digest=? AND proved_at IS NOT NULL AND consumed_at IS NULL AND expires_at>UNIX_TIMESTAMP()';
+        $s=$this->pdo->prepare('SELECT chat_id FROM shared_auth_telegram_phone_proofs WHERE '.$where.' FOR UPDATE');
+        $s->execute($args);$chat=$s->fetchColumn();
+        if(!is_string($chat))return null;
+        $s=$this->pdo->prepare('UPDATE shared_auth_telegram_phone_proofs SET consumed_at=UNIX_TIMESTAMP() WHERE '.$where);
+        $s->execute($args);
+        return $s->rowCount()===1?$chat:null;
+    }
+}
