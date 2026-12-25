@@ -21,7 +21,7 @@ final class TelegramPasswordRecovery
         $token=bin2hex(random_bytes(32));$now=time();
         $this->pdo->beginTransaction();
         try{
-            if($this->proof->consume($challenge,$binding,$phone)===null||
+            if($this->proof->consume($challenge,$binding,$phone,'recovery')===null||
                 !(new PdoAccountStore($this->pdo))->replaceResetInTransaction([
                     'applicationId'=>$this->app,'subjectId'=>$verified['subjectId'],'digest'=>hash('sha256',$token),
                     'createdAt'=>$now,'expiresAt'=>$now+900,'contact'=>$context['contact']])){
