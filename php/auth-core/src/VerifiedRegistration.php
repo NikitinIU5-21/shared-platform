@@ -44,4 +44,31 @@ final class VerifiedRegistration
             });
         return $ok?['created'=>true,'subjectId'=>$record['subjectId']]:['created'=>false];
     }
+    /** Trusted server boundary; rate limit and protect requests before invoking. */
+    public function activate(string $onboardingToken,string $claimId,string $credential,string $code):array
+    {
+        $session=(new PdoOnboardingSessionStore($this->pdo))->resolve($this->applicationId,$onboardingToken);
+        if($session===null)return ['activated'=>false];
+        $subject=$session['subjectId'];
+        $accounts=new PdoAccountStore($this->pdo);
+        $claims=new PdoRegistrationClaimStore($this->pdo);
+        $ok=$claims->confirm($this->applicationId,$claimId,$credential,$code,$this->proof,
+            function(\PDO $db,array $row)use($accounts,$subject,$claimId,$onboardingToken):bool{
+                $e=json_decode($row['destination_envelope'],true,16,JSON_THROW_ON_ERROR);
+                $payload=json_decode(Envelope::decrypt($e,($this->keyResolver)($e['keyId']),$e['keyId'],
+                    ['applicationId'=>$this->applicationId,'ownerId'=>$claimId,'objectId'=>'registration-destination']),true,16,JSON_THROW_ON_ERROR);
+                $value=$payload['value']??null;
+                if(!is_string($value)||!in_array($row['channel'],['email','phone'],true))return false;
+                $digest=hash_hmac('sha256',$this->applicationId."\0".$row['channel']."\0".$value,$this->lookupKey);
+                if(!hash_equals($row['destination_digest'],$digest))return false;
+                $envelope=Envelope::encrypt(json_encode(['value'=>$value],JSON_THROW_ON_ERROR),($this->keyResolver)($this->keyId),$this->keyId,
+                    ['applicationId'=>$this->applicationId,'ownerId'=>$subject,'objectId'=>$claimId]);
+                return $accounts->activatePendingWithContact(['applicationId'=>$this->applicationId,'subjectId'=>$subject,
+                    'contactId'=>$claimId,'channel'=>$row['channel'],'lookupDigest'=>$digest,
+                    'lookupKeyTag'=>hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey),
+                    'envelope'=>$envelope],$onboardingToken);
+            });
+        return $ok?['activated'=>true,'subjectId'=>$subject]:['activated'=>false];
+    }
+
 }
