@@ -43,7 +43,7 @@ $pending=$deferred->begin(['displayName'=>'Telegram test','password'=>'Synthetic
 check($pending['created'],'pending account');
 $binding=hash('sha256',$pending['token']);
 $challenge=$s->begin($binding,$phone);
-check($s->claim($challenge,'12345')&&$s->prove($challenge,$phone,$u),'activation proof');
+check($s->claim($challenge,'12345')&&$s->proveContact($u),'activation proof');
 $encryptionKey=random_bytes(32);
 $verified=new \SharedPlatform\Auth\VerifiedRegistration($pdo,$app,random_bytes(32),random_bytes(32),'test-key',static fn($id)=>$encryptionKey,$policy,8);
 $result=$verified->activateTelegram($pending['token'],$challenge,$phone,$s);
@@ -51,3 +51,7 @@ check($result['activated']===true,'Telegram account activation');
 check($accounts->findBySubject($app,$pending['subjectId'])['status']==='active','active account');
 check((new \SharedPlatform\Auth\PdoOnboardingSessionStore($pdo))->resolve($app,$pending['token'])===null,'onboarding revoked');
 check(!$verified->activateTelegram($pending['token'],$challenge,$phone,$s)['activated'],'activation replay');
+
+$a=$s->begin($b,$phone);$c=$s->begin($b,$phone);
+check($s->claim($a,'12345')&&$s->claim($c,'12345'),'parallel challenges');
+check(!$s->proveContact($u),'ambiguous webhook fails closed');
