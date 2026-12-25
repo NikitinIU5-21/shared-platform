@@ -122,11 +122,11 @@ final class ProfileService
      */
     public function preparePendingContactClaim(string $subjectId,string $channel,string $value,string $claimId):array
     {
-        if(!self::id($subjectId)||!preg_match('/\\A[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\\z/D',$claimId))
-            throw new \\InvalidArgumentException('Invalid pending claim identity');
-        if($this->transition!==null)throw new \\RuntimeException('Pending registration unavailable during contact-key transition');
+        if(!self::id($subjectId)||!preg_match('/\A[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\z/D',$claimId))
+            throw new \InvalidArgumentException('Invalid pending claim identity');
+        if($this->transition!==null)throw new \RuntimeException('Pending registration unavailable during contact-key transition');
         $normalized=$this->normalizeContact($channel,$value);
-        $tag=hash_hmac('sha256',"contact-lookup-staging-v1\\0".$this->applicationId,$this->lookupKey);
+        $tag=hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey);
         $pair=$this->pair($channel,$normalized);
         return ['applicationId'=>$this->applicationId,'subjectId'=>$subjectId,'claimId'=>$claimId,
             'channel'=>$channel,'lookupKeyTag'=>$tag,'lookupDigest'=>$pair['lookupDigest'],
