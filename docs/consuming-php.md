@@ -48,3 +48,6 @@ The PHP package requires PHP 8.2+, PDO, JSON and OpenSSL. Database-specific PDO 
 - `SharedPlatform\\Media` — private encrypted media pipeline and object/metadata storage contracts.
 
 See the module guides for the exact adapter contracts and operational limitations. Keep the existing application's authentication and media behavior as the default until a separate test-only pilot passes and an explicit rollout is approved.
+
+## Auth and Consent additions (2026-12-25)
+The root package also exposes `SharedPlatform\\Consent` (DocumentRegistry, ConsentService). Apply MySQL migrations 034, 035 and 036 in order with their prerequisites. Use DeferredRegistration with a trusted transactional callback to persist product role and consent acceptance; do not commit inside the callback. Publish approved immutable document bytes and SHA-256 digests via DocumentRegistry. DisplayNameService accepts only trusted session-derived subjects; applications enforce authorization. See [Consent contract](consent-core.md) and [Auth registration](auth-mysql-verified-registration.md). MyVocalDiary integration tested at platform pin `84a1094e23e19f2110ad8acbf8c7685b4cd7fcab`; production admission remains separate.
