@@ -1,10 +1,10 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__,3).'/vendor/autoload.php';
-use SharedPlatform\\Auth\\PdoPendingContactClaimStore;
-use SharedPlatform\\Security\\Envelope;
+use SharedPlatform\Auth\PdoPendingContactClaimStore;
+use SharedPlatform\Security\Envelope;
 $dsn=getenv('TEST_MYSQL_DSN');$user=getenv('TEST_MYSQL_USER');$pass=getenv('TEST_MYSQL_PASSWORD');
-if(!$dsn||!$user) {fwrite(STDERR,"TEST_MYSQL_DSN and TEST_MYSQL_USER required\\n");exit(2);}
+if(!$dsn||!$user) {fwrite(STDERR,"TEST_MYSQL_DSN and TEST_MYSQL_USER required\n");exit(2);}
 $db=new PDO($dsn,$user,$pass,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
 $db->exec('DROP TABLE IF EXISTS shared_auth_pending_contact_claims');
 $sql=file_get_contents(dirname(__DIR__,3).'/database/mysql/036_pending_contact_claims.sql');
@@ -30,4 +30,4 @@ $db->beginTransaction();if($store->consume($app,$claimId)!==false)throw new Runt
 if(!$store->revoke($app,$claimId))throw new RuntimeException('claim revoke failed');
 if($store->findActive($app,'email',$claim['lookupKeyTag'],$claim['lookupDigest'])!==null)throw new RuntimeException('revoked claim still active');
 $db->exec('DROP TABLE shared_auth_pending_contact_claims');
-echo "PENDING_CONTACT_CLAIMS_MYSQL_OK\\n";
+echo "PENDING_CONTACT_CLAIMS_MYSQL_OK\n";
