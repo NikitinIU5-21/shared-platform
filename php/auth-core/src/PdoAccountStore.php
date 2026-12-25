@@ -125,9 +125,19 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     public function replaceReset(array $record):bool
     {
         return $this->transaction(function()use($record):bool{
+            if(isset($record['contact'])){
+                $c=$record['contact'];
+                $this->legacyLookupLock($record['applicationId'],$c['lookupKeyTag']);
+            }
             $a=$this->run("SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",
                 [$record['applicationId'],$record['subjectId']])->fetch(\PDO::FETCH_ASSOC);
             if(($a['status']??null)!=='active')return false;
+            if(isset($record['contact'])){
+                $c=$record['contact'];
+                $row=$this->run("SELECT contact_id FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND channel=? AND lookup_digest=? AND verified_at IS NOT NULL FOR UPDATE",
+                    [$record['applicationId'],$record['subjectId'],$c['contactId'],$c['channel'],$c['lookupDigest']])->fetch(\PDO::FETCH_ASSOC);
+                if(!$row)return false;
+            }
             $this->run("DELETE FROM shared_auth_password_resets WHERE application_id=? AND subject_id=?",
                 [$record['applicationId'],$record['subjectId']]);
             $this->run("INSERT INTO shared_auth_password_resets (application_id,digest,subject_id,created_at,expires_at) VALUES (?,?,?,?,?)",
