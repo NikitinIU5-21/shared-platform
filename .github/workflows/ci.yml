@@ -126,6 +126,7 @@ jobs:
       - run: php php/auth-core/tests/sessions.php
       - run: php -l php/notification-core/src/NotificationService.php && php php/notification-core/tests/notifications.php
       - run: php -l php/notification-core/src/Transports.php && php php/notification-core/tests/transports.php
+      - run: php -l php/auth-core/src/TelegramContactProof.php && php -l php/auth-core/src/PdoTelegramPhoneProofStore.php && php php/auth-core/tests/telegram-contact-proof.php
       - run: php -l php/notification-core/src/TelegramLink.php && php php/notification-core/tests/telegram-link.php
       - run: php -l php/notification-core/src/MaxLink.php && php -l php/notification-core/src/MaxTransport.php && php -l php/notification-core/src/PdoMaxStore.php && php php/notification-core/tests/max.php
       - run: php -l php/notification-core/src/NotificationQueueStore.php && php -l php/notification-core/src/NotificationQueue.php && php -l php/notification-core/src/NotificationWorker.php && php php/notification-core/tests/queue.php

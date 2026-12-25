@@ -35,3 +35,17 @@ transportCheck(!$telegram(array_replace($m,['kind'=>'contact_verification']))&&c
 $fail=Transports::telegram($token,5000,static fn()=>['ok'=>false]);transportCheck(!$fail($m));
 $mismatch=Transports::telegram($token,5000,static fn()=>['ok'=>true,'result'=>['message_id'=>1,'chat'=>['id'=>9,'type'=>'private']]]);transportCheck(!$mismatch($m));
 echo "Notification transport tests passed\n";
+
+$requests=[];
+$request=Transports::telegramContactRequest($token,5000,static function($url,$json,$timeout)use(&$requests){
+    $requests[]=json_decode($json,true,16,JSON_THROW_ON_ERROR);
+    return ['ok'=>true,'result'=>['message_id'=>1,'chat'=>['id'=>12345,'type'=>'private']]];
+});
+transportCheck($request('12345'));
+transportCheck($requests[0]['reply_markup']['keyboard'][0][0]['request_contact']===true);
+transportCheck($requests[0]['protect_content']===true&&!isset($requests[0]['allow_paid_broadcast']));
+foreach(['-123','@user','9007199254740991'] as $bad)transportCheck(!$request($bad));
+transportCheck(count($requests)===1);
+$fail=Transports::telegramContactRequest($token,5000,static fn()=>['ok'=>false]);transportCheck(!$fail('12345'));
+$wrong=Transports::telegramContactRequest($token,5000,static fn()=>['ok'=>true,'result'=>['message_id'=>1,'chat'=>['id'=>9,'type'=>'private']]]);transportCheck(!$wrong('12345'));
+echo "Telegram contact request transport tests passed\n";

@@ -247,3 +247,13 @@ PR #159 adds bounded subject export/cleanup primitives and tests; CI pending at 
 PR #160 implements account-locked acceptance/withdrawal and bounded ConsentDeletionStep. Initial CI green (51798558025, 51798558049); expanded withdrawal tests pending at 3594e77. Product wiring, finalization race protection, legal retention and backup inventory remain open under #155.
 
 PR #160 checkpoint: transactional finalEraseGuard and ConsentDeletionStep guard implemented; Auth + Consent final erasure integration passed at 8e5f95c, run 51799199541. Explicit product wiring, retention, full orchestrator and backup gates remain open.
+
+## Telegram phone proof / shared delivery (2026-12-25)
+Issue #161 / draft PR #162. Reuse existing Notification Core Transports::smtp and Transports::telegram, TelegramLink, preferences and queue; do not duplicate transport. Existing TelegramLink requires verified reauthenticated session and proves chat ownership, not phone ownership. Auth onboarding/recovery needs a separate expiring contact-proof challenge and atomic consumption. Telegram transport currently permits password_changed, reminder and system only; review sensitive recovery delivery separately before enabling. Future calendar events reuse notification routing. No paid SMS, no deployment.
+
+### Telegram phone proof — 2026-12-25
+PR #162 / issue #161: migration 037, scoped HMAC challenges, own-contact validation, tokenless webhook correlation, transactional pending-account activation and bounded expiry cleanup. CI 51805937673 and 51805937660 passed including MySQL activation. Ambiguous challenges fail closed. Remaining: authenticated webhook orchestration, rate limits, recovery, Notification Core recipient binding, product integration and live acceptance. No deployment or scheduled cleanup enabled.
+
+Telegram milestone update: authenticated webhook and Notification Core contact-request transport implemented; atomic password reset issuance and redemption passed CI 51808220711/51808220701. Purpose-separated binding passed 51808492265/51808492242. Scoped update deduplication and bounded expiry cleanup implemented, latest CI pending. Remaining: retry-safe delivery, actual rate-limit wiring, recipient binding and MyVocalDiary integration. No live bot or scheduled cleanup.
+
+Telegram proof: retry of failed contact keyboard delivery and scoped deduplication passed CI 51808985359/51808985333. Security Core rate guard and deep-link issuer passed CI 51810329209/51810329139. Product must wire trusted source/session binding, webhook chat guard and finish guard. Live delivery, recipient binding and product acceptance remain outstanding.
