@@ -11,3 +11,6 @@ Withdrawal requires a trusted authorized subject and caller transaction. Status 
 Before production: integrate subject export/deletion, retention and backup inventory; verify document publication and operator details, authorization, HTTP/CSRF controls, and audit administrative actions. No real personal data before these gates. MyVocalDiary is the first consumer; no MySportDiary migration in this PR.
 
 Tests: php/consent-core/tests/mysql.php on an empty disposable MySQL database. CI workflow Consent MySQL. Concurrent lock tests use two PDO connections. Node/PostgreSQL parity is deferred.
+
+## Lifecycle primitives (2026-12-25)
+ConsentLifecycle exports ascending event-id pages with immutable document digest, erases bounded batches only in a caller transaction with strict-true policy callback, and verifies absence of subject events. The caller must enforce a durable write barrier and legal retention; these methods do not freeze accounts, handle backups or certify complete deletion. Tests cover pagination, rollback and isolation. PR #159; CI pending at this checkpoint.
