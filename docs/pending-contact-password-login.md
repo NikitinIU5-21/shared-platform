@@ -69,3 +69,8 @@ Any failure rolls back all mutations. Existing verified contacts are never reass
 ## Rollout
 
 Schema migration first; deploy library and app integration with registration disabled; run migration and integration tests on staging; inspect logs for PII; then Preview and explicit Apply. No production config or registration flag is changed by this branch.
+
+
+## Migration 036 storage notes
+
+Migration `036_pending_contact_claims.sql` creates app-scoped storage with an authenticated-encryption envelope, HMAC lookup digest, bounded attempts, explicit lifecycle state and a generated nullable active digest enforcing one active claim per application/channel/key-tag/digest. Expired claims must be atomically transitioned to `expired` before a new claim is accepted; do not rely on a time-dependent generated index. Until a reviewed cleanup worker exists, expired active rows fail closed and may temporarily block reuse. Key rotation must use the existing contact lookup campaign and must not allow parallel active claims under different key tags; implementation must check every accepted lookup key version under a shared lock before insert.
