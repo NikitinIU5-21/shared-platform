@@ -45,6 +45,18 @@ final class PasswordLogin
 
     public function login(array $input): array
     {
+        return $this->authenticate($input,null);
+    }
+
+    /** Trusted server entrypoint; contact snapshot must originate from verified lookup. */
+    public function loginWithVerifiedContact(array $input,array $contact):array
+    {
+        if(!$this->store instanceof PdoAccountStore)return ['authenticated'=>false];
+        return $this->authenticate($input,$contact);
+    }
+
+    private function authenticate(array $input,?array $contact):array
+    {
         $deny = ['authenticated'=>false];
         $login = $input['login'] ?? null;
         $password = $input['password'] ?? null;
@@ -57,7 +69,7 @@ final class PasswordLogin
             ($account['login'] ?? null)===$login && self::id($account['subjectId'] ?? null) &&
             ($account['status'] ?? null)==='active' && self::validHash($account['passwordHash'] ?? null);
         $match = password_verify($password,$eligible ? $account['passwordHash'] : $this->dummyHash);
-        if (!$eligible || !$match) return $deny;
+        if (!$eligible || !$match || ($contact!==null && ($contact['subjectId']??null)!==$account['subjectId'])) return $deny;
         $createdAt = ($this->clock)();
         if (!is_int($createdAt) || $createdAt<0 || $createdAt>self::MAX_TIME) throw new \InvalidArgumentException('Invalid timestamp');
         $expiresAt = $createdAt + $this->ttlSeconds;
@@ -66,6 +78,7 @@ final class PasswordLogin
             'login'=>$login,'passwordHash'=>$account['passwordHash']];
         $session = ['applicationId'=>$this->applicationId,'subjectId'=>$account['subjectId'],
             'digest'=>hash('sha256',$token),'createdAt'=>$createdAt,'expiresAt'=>$expiresAt];
+        if($contact!==null)$snapshot['contact']=$contact;
         if (!$this->store->commitSessionIfCurrent($snapshot,$session)) return $deny;
         return ['authenticated'=>true,'subjectId'=>$account['subjectId'],'token'=>$token,'expiresAt'=>$expiresAt];
     }

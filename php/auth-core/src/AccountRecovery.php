@@ -26,7 +26,9 @@ final class AccountRecovery
         catch(\InvalidArgumentException){return $generic;}
         if($verified===null||!is_string($verified['subjectId']??null)||($verified['channel']??null)!==$channel||
             !is_string($verified['value']??null)||$verified['value']==='')return $generic;
-        $issued=$this->passwordReset->issue($verified['subjectId'],['recoveryAuthorized'=>true]);
+        try{$context=$this->profiles->recoveryContext($verified);}
+        catch(\InvalidArgumentException){return $generic;}
+        $issued=$this->passwordReset->issue($verified['subjectId'],['recoveryAuthorized'=>true]+$context);
         if($issued===null)return $generic;
         $url=self::httpsUrl(($this->buildResetUrl)(['token'=>$issued['token'],'expiresAt'=>$issued['expiresAt']]));
         try{($this->deliver)(['channel'=>$channel,'destination'=>$verified['value'],'resetUrl'=>$url,'expiresAt'=>$issued['expiresAt']]);}

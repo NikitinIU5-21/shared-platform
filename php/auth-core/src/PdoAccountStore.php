@@ -58,10 +58,75 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
             return true;
         });}catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
     }
+    /** Trusted open-registration boundary; policy and input validation precede this call. */
+    public function createPendingWithOnboarding(array $record,int $ttl=3600):?array
+    {
+        if(($record['status']??null)!=='pending'||$ttl<60||$ttl>86400)throw new \InvalidArgumentException('Invalid pending registration');
+        $token=bin2hex(random_bytes(32));
+        try{return $this->transaction(function()use($record,$ttl,$token):array{
+            $this->run("INSERT INTO shared_auth_accounts (application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES (?,?,?,?,?,'pending',UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
+                [$record['applicationId'],$record['subjectId'],$record['login'],$record['displayName'],$record['passwordHash']]);
+            $this->run('INSERT INTO shared_auth_onboarding_sessions(application_id,credential_digest,subject_id,created_at,expires_at) VALUES (?,?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?)',
+                [$record['applicationId'],hash('sha256',$token),$record['subjectId'],$ttl]);
+            return ['subjectId'=>$record['subjectId'],'token'=>$token,'ttlSeconds'=>$ttl,'scope'=>'onboarding'];
+        });}catch(\PDOException $e){if(self::duplicate($e))return null;throw $e;}
+    }
+    /** Trusted proof finalizer; caller must roll back on false. */
+    public function activatePendingWithContact(array $contact,string $onboardingToken,?string $sessionDigest=null,int $ttlSeconds=86400):bool
+    {
+        if(!$this->pdo->inTransaction())throw new \LogicException('Activation requires caller transaction');
+        if($sessionDigest!==null&&(!preg_match('/\A[a-f0-9]{64}\z/D',$sessionDigest)||$ttlSeconds<60||$ttlSeconds>2592000))throw new \InvalidArgumentException('Invalid activation session');
+        if(!preg_match('/\A[a-f0-9]{64}\z/D',$onboardingToken)||!in_array($contact['channel'],['email','phone'],true))return false;
+        $app=$contact['applicationId'];$subject=$contact['subjectId'];
+        $this->legacyLookupLock($app,$contact['lookupKeyTag']);
+        $campaign=$this->run('SELECT consolidation_state FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$app])->fetchColumn();
+        if($campaign!==false&&$campaign!=='done')return false;
+        if($this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$app,$subject])->fetchColumn()!=='pending')return false;
+        if(!$this->run('SELECT credential_digest FROM shared_auth_onboarding_sessions WHERE application_id=? AND subject_id=? AND credential_digest=? AND revoked_at IS NULL AND expires_at>UNIX_TIMESTAMP() FOR UPDATE',[$app,$subject,hash('sha256',$onboardingToken)])->fetchColumn())return false;
+        try{
+            $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
+                [$app,$contact['contactId'],$subject,$contact['channel'],$contact['lookupDigest'],json_encode($contact['envelope'],JSON_THROW_ON_ERROR)]);
+            if($this->run("UPDATE shared_auth_accounts SET status='active',updated_at=UNIX_TIMESTAMP() WHERE application_id=? AND subject_id=? AND status='pending'",[$app,$subject])->rowCount()!==1)return false;
+            $this->run('UPDATE shared_auth_onboarding_sessions SET revoked_at=UNIX_TIMESTAMP() WHERE application_id=? AND subject_id=? AND revoked_at IS NULL',[$app,$subject]);
+            if($sessionDigest!==null)$this->run('INSERT INTO shared_auth_sessions (application_id,digest,subject_id,created_at,expires_at) VALUES (?,?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?)',[$app,$sessionDigest,$subject,$ttlSeconds]);
+            return true;
+        }catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
+    }
+    /** Trusted proof finalizer only; caller owns transaction and must roll back on false. */
+    public function insertVerifiedRegistration(array $record,array $contact):bool
+    {
+        if(!$this->pdo->inTransaction())throw new \LogicException('Registration requires caller transaction');
+        if(($record['status']??null)!=='pending' ||
+            $record['applicationId']!==$contact['applicationId'] ||
+            $record['subjectId']!==$contact['subjectId'] ||
+            !in_array($contact['channel'],['email','phone'],true) ||
+            !preg_match('/\A[a-f0-9]{64}\z/D',$contact['lookupKeyTag']??'') ||
+            !preg_match('/\A[a-f0-9]{64}\z/D',$contact['lookupDigest']??'')) {
+            throw new \InvalidArgumentException('Invalid verified registration');
+        }
+        $this->legacyLookupLock($record['applicationId'],$contact['lookupKeyTag']);
+        $campaign=$this->run('SELECT consolidation_state FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$record['applicationId']])->fetchColumn();
+        if($campaign!==false && $campaign!=='done')throw new \RuntimeException('Registration unavailable during lookup transition');
+        try {
+            $this->run("INSERT INTO shared_auth_accounts (application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES (?,?,?,?,?,'active',UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
+                [$record['applicationId'],$record['subjectId'],$record['login'],$record['displayName'],$record['passwordHash']]);
+            $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
+                [$contact['applicationId'],$contact['contactId'],$contact['subjectId'],$contact['channel'],$contact['lookupDigest'],json_encode($contact['envelope'],JSON_THROW_ON_ERROR)]);
+            return true;
+        }catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
+    }
+
     public function findByLogin(string $applicationId,string $login):?array
     {
         $r=$this->run("SELECT application_id,subject_id,login,display_name,password_hash,status FROM shared_auth_accounts WHERE application_id=? AND login=?",
             [$applicationId,$login])->fetch(\PDO::FETCH_ASSOC);
+        return $r?['applicationId'=>$r['application_id'],'subjectId'=>$r['subject_id'],'login'=>$r['login'],
+            'displayName'=>$r['display_name'],'passwordHash'=>$r['password_hash'],'status'=>$r['status']]:null;
+    }
+    public function findBySubject(string $applicationId,string $subjectId):?array
+    {
+        $r=$this->run("SELECT application_id,subject_id,login,display_name,password_hash,status FROM shared_auth_accounts WHERE application_id=? AND subject_id=?",
+            [$applicationId,$subjectId])->fetch(\PDO::FETCH_ASSOC);
         return $r?['applicationId'=>$r['application_id'],'subjectId'=>$r['subject_id'],'login'=>$r['login'],
             'displayName'=>$r['display_name'],'passwordHash'=>$r['password_hash'],'status'=>$r['status']]:null;
     }
@@ -73,9 +138,19 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     public function commitSessionIfCurrent(array $snapshot,array $session):bool
     {
         return $this->transaction(function()use($snapshot,$session):bool{
+            if(isset($snapshot['contact'])){
+                $c=$snapshot['contact'];
+                $this->legacyLookupLock($snapshot['applicationId'],$c['lookupKeyTag']);
+            }
             $a=$this->run("SELECT login,password_hash,status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",
                 [$snapshot['applicationId'],$snapshot['subjectId']])->fetch(\PDO::FETCH_ASSOC);
             if(!$a||$a['status']!=='active'||$a['login']!==$snapshot['login']||$a['password_hash']!==$snapshot['passwordHash'])return false;
+            if(isset($snapshot['contact'])){
+                $c=$snapshot['contact'];
+                $row=$this->run("SELECT contact_id FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND channel=? AND lookup_digest=? AND verified_at IS NOT NULL FOR UPDATE",
+                    [$snapshot['applicationId'],$snapshot['subjectId'],$c['contactId'],$c['channel'],$c['lookupDigest']])->fetch(\PDO::FETCH_ASSOC);
+                if(!$row)return false;
+            }
             $this->run("INSERT INTO shared_auth_sessions (application_id,digest,subject_id,created_at,expires_at) VALUES (?,?,?,?,?)",
                 [$session['applicationId'],$session['digest'],$session['subjectId'],$session['createdAt'],$session['expiresAt']]);
             return true;
@@ -84,9 +159,19 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     public function replaceReset(array $record):bool
     {
         return $this->transaction(function()use($record):bool{
+            if(isset($record['contact'])){
+                $c=$record['contact'];
+                $this->legacyLookupLock($record['applicationId'],$c['lookupKeyTag']);
+            }
             $a=$this->run("SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",
                 [$record['applicationId'],$record['subjectId']])->fetch(\PDO::FETCH_ASSOC);
             if(($a['status']??null)!=='active')return false;
+            if(isset($record['contact'])){
+                $c=$record['contact'];
+                $row=$this->run("SELECT contact_id FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND channel=? AND lookup_digest=? AND verified_at IS NOT NULL FOR UPDATE",
+                    [$record['applicationId'],$record['subjectId'],$c['contactId'],$c['channel'],$c['lookupDigest']])->fetch(\PDO::FETCH_ASSOC);
+                if(!$row)return false;
+            }
             $this->run("DELETE FROM shared_auth_password_resets WHERE application_id=? AND subject_id=?",
                 [$record['applicationId'],$record['subjectId']]);
             $this->run("INSERT INTO shared_auth_password_resets (application_id,digest,subject_id,created_at,expires_at) VALUES (?,?,?,?,?)",
@@ -261,8 +346,10 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     {
         return $this->transaction(function()use($applicationId,$subjectId,$contactId):bool{
             if($this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$applicationId,$subjectId])->fetchColumn()!=='active')return false;
-            return $this->run("DELETE FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
+             $deleted=$this->run("DELETE FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
             [$applicationId,$subjectId,$contactId])->rowCount()===1;
+            if($deleted)$this->run('DELETE FROM shared_auth_password_resets WHERE application_id=? AND subject_id=?',[$applicationId,$subjectId]);
+            return $deleted;
         });
     }
     public function recordConsent(array $record):bool

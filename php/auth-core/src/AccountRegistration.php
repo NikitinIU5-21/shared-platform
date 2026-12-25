@@ -35,6 +35,13 @@ final class AccountRegistration
             'invitationVerified'=>$invitationDigest !== null
         ]);
         if (!$decision['allowed']) { return ['created'=>false,'reason'=>'denied']; }
+        $record = $this->prepareAccount($input);
+        if (!$this->store->create($record,$invitationDigest)) { return ['created'=>false,'reason'=>'denied']; }
+        return ['created'=>true,'account'=>['subjectId'=>$record['subjectId'],'login'=>$record['login'],'displayName'=>$record['displayName'],'status'=>'pending']];
+    }
+    /** Prepare a pending record without persistence; trusted internal callers must enforce registration policy. */
+    public function prepareAccount(array $input): array
+    {
         $login = $input['login'] ?? null;
         if (!is_string($login) || !preg_match('/\A[a-zA-Z0-9._-]{3,64}\z/D', $login)) {
             throw new \InvalidArgumentException('Invalid login');
@@ -58,9 +65,7 @@ final class AccountRegistration
         $bytes[8] = chr((ord($bytes[8]) & 63) | 128);
         $h = bin2hex($bytes);
         $subject = substr($h,0,8).'-'.substr($h,8,4).'-'.substr($h,12,4).'-'.substr($h,16,4).'-'.substr($h,20);
-        $record = ['applicationId'=>$this->applicationId,'subjectId'=>$subject,'login'=>$login,
+        return ['applicationId'=>$this->applicationId,'subjectId'=>$subject,'login'=>$login,
             'displayName'=>$name,'passwordHash'=>$hash,'status'=>'pending'];
-        if (!$this->store->create($record,$invitationDigest)) { return ['created'=>false,'reason'=>'denied']; }
-        return ['created'=>true,'account'=>['subjectId'=>$subject,'login'=>$login,'displayName'=>$name,'status'=>'pending']];
     }
 }

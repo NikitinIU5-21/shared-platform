@@ -147,6 +147,15 @@ final class ProfileService
         if(($payload['value']??null)!==$normalized)return null;
         return ['subjectId'=>$r['subjectId'],'contactId'=>$r['contactId'],'channel'=>$channel,'value'=>$payload['value']];
     }
+    /** Internal recovery snapshot; never expose lookup digests to clients. */
+    public function recoveryContext(array $verified):array
+    {
+        if(!$this->store instanceof PdoAccountStore)return [];
+        if($this->transition!==null)throw new \InvalidArgumentException('Recovery unavailable during lookup transition');
+        return ['contact'=>['contactId'=>$verified['contactId'],'channel'=>$verified['channel'],
+            'lookupDigest'=>$this->digest($verified['channel'],$verified['value']),
+            'lookupKeyTag'=>hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey)]];
+    }
     public function findVerifiedContact(string $channel,string $value):?array
     {
         $r=$this->getVerifiedContact($channel,$value);

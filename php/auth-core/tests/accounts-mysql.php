@@ -674,3 +674,224 @@ foreach(['telegram','max'] as $channel){
     dbAccountCheck($other->getDestination($subject)==='333333');
 }
 echo "MySQL bot lookup rotation passed\n";
+
+foreach(['RegistrationClaimCode','PdoRegistrationClaimStore','RegistrationClaimIssuer','VerifiedRegistration'] as $class)require_once __DIR__.'/../src/'.$class.'.php';
+$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/034_registration_claims.sql'));
+$claimApp='claim-it-'.bin2hex(random_bytes(8));
+$codeKey=random_bytes(32);$lookupKey=random_bytes(32);$encKey=random_bytes(32);
+$delivered=null;
+$issuer=new \SharedPlatform\Auth\RegistrationClaimIssuer(new \SharedPlatform\Auth\PdoRegistrationClaimStore($pdo),$claimApp,$codeKey,$lookupKey,$encKey,'test-key',
+    static function(array $message)use(&$delivered):bool{$delivered=$message['code'];return true;});
+$verifier=new \SharedPlatform\Auth\VerifiedRegistration($pdo,$claimApp,$codeKey,$lookupKey,'test-key',static fn($id)=>$encKey,['mode'=>'open','allowAdminCreation'=>false],8);
+$input=['displayName'=>'Synthetic student','password'=>'test-passphrase'];
+$first=$issuer->issue('email','student@example.test');$firstCode=$delivered;
+$second=$issuer->issue('email','student@example.test');$secondCode=$delivered;
+dbAccountCheck($first['issued']&&$second['issued']);
+$wrong=$firstCode==='000000'?'111111':'000000';
+dbAccountCheck(!$verifier->confirm($first['claimId'],$first['credential'],$wrong,$input)['created']);
+$createdClaim=$verifier->confirm($first['claimId'],$first['credential'],$firstCode,$input);
+dbAccountCheck($createdClaim['created']);
+dbAccountCheck(!$verifier->confirm($first['claimId'],$first['credential'],$firstCode,$input)['created']);
+dbAccountCheck(!$verifier->confirm($second['claimId'],$second['credential'],$secondCode,$input)['created']);
+$count=$pdo->prepare('SELECT COUNT(*) FROM shared_auth_accounts WHERE application_id=?');$count->execute([$claimApp]);dbAccountCheck((int)$count->fetchColumn()===1);
+$profile=new ProfileService(new PdoAccountStore($pdo),$claimApp,'test-key',static fn($id)=>$encKey,$lookupKey);
+dbAccountCheck($profile->findVerifiedContact('email','student@example.test')['subjectId']===$createdClaim['subjectId']);
+$expired=$issuer->issue('email','expired@example.test');$expiredCode=$delivered;
+$s=$pdo->prepare('UPDATE shared_auth_registration_claims SET expires_at=UNIX_TIMESTAMP()-1 WHERE application_id=? AND claim_id=?');$s->execute([$claimApp,$expired['claimId']]);
+dbAccountCheck(!$verifier->confirm($expired['claimId'],$expired['credential'],$expiredCode,$input)['created']);
+echo "MySQL verified registration passed\n";
+
+$limited=$issuer->issue('email','limited@example.test');$limitedCode=$delivered;
+$wrong=$limitedCode==='000000'?'111111':'000000';
+$attempts=$pdo->prepare('SELECT attempts_remaining FROM shared_auth_registration_claims WHERE application_id=? AND claim_id=?');
+dbAccountCheck(!$verifier->confirm($limited['claimId'],str_repeat('0',64),$wrong,$input)['created']);
+$attempts->execute([$claimApp,$limited['claimId']]);dbAccountCheck((int)$attempts->fetchColumn()===5);
+for($i=0;$i<5;$i++){
+    dbAccountCheck(!$verifier->confirm($limited['claimId'],$limited['credential'],$wrong,$input)['created']);
+    $attempts->execute([$claimApp,$limited['claimId']]);dbAccountCheck((int)$attempts->fetchColumn()===4-$i);
+}
+dbAccountCheck(!$verifier->confirm($limited['claimId'],$limited['credential'],$limitedCode,$input)['created']);
+echo "MySQL registration attempt limits passed\n";
+
+$retry=$issuer->issue('email','retry@example.test');$retryCode=$delivered;
+$claimStore=new \SharedPlatform\Auth\PdoRegistrationClaimStore($pdo);
+$proof=new \SharedPlatform\Auth\RegistrationClaimCode($claimApp,$codeKey);
+dbAccountCheck(!$claimStore->confirm($claimApp,$retry['claimId'],$retry['credential'],$retryCode,$proof,
+    static function(PDO $db,array $row):bool{
+        $s=$db->prepare('UPDATE shared_auth_registration_claims SET attempts_remaining=0 WHERE application_id=? AND claim_id=?');
+        $s->execute([$row['application_id'],$row['claim_id']]);return false;
+    }));
+$attempts->execute([$claimApp,$retry['claimId']]);dbAccountCheck((int)$attempts->fetchColumn()===5);
+dbAccountCheck($verifier->confirm($retry['claimId'],$retry['credential'],$retryCode,$input)['created']);
+echo "MySQL registration finalizer rollback passed\n";
+
+$locked=$issuer->issue('email','locked@example.test');$lockedCode=$delivered;
+$otherPdo=$connect();
+$otherPdo->exec('SET SESSION innodb_lock_wait_timeout=1');
+$otherStore=new \SharedPlatform\Auth\PdoRegistrationClaimStore($otherPdo);
+$blocked=false;
+dbAccountCheck($claimStore->confirm($claimApp,$locked['claimId'],$locked['credential'],$lockedCode,$proof,
+    static function(PDO $db,array $row)use($otherStore,$claimApp,$locked,$lockedCode,$proof,&$blocked):bool{
+        try{
+            $otherStore->confirm($claimApp,$locked['claimId'],$locked['credential'],$lockedCode,$proof,
+                static function():bool{throw new RuntimeException('Concurrent finalizer reached locked claim');});
+        }catch(PDOException $e){
+            if((int)($e->errorInfo[1]??0)!==1205)throw $e;
+            $blocked=true;
+        }
+        return $blocked;
+    }));
+dbAccountCheck($blocked&&!$otherPdo->inTransaction());
+dbAccountCheck(!$otherStore->confirm($claimApp,$locked['claimId'],$locked['credential'],$lockedCode,$proof,
+    static function():bool{throw new RuntimeException('Consumed claim reached finalizer');}));
+echo "MySQL registration claim lock isolation passed\n";
+
+require_once __DIR__.'/../src/ContactPasswordLogin.php';
+$dummyContactHash=password_hash('synthetic-dummy',PASSWORD_ARGON2ID,['memory_cost'=>65536,'time_cost'=>3,'threads'=>1]);
+$contactLogin=new \SharedPlatform\Auth\ContactPasswordLogin(new PdoAccountStore($pdo),$claimApp,'test-key',static fn($id)=>$encKey,$lookupKey,$dummyContactHash);
+$emailInput=['channel'=>'email','contact'=>' STUDENT@example.test ','password'=>$input['password']];
+$logged=$contactLogin->login($emailInput);
+dbAccountCheck($logged['authenticated']&&$logged['subjectId']===$createdClaim['subjectId']);
+dbAccountCheck(!$contactLogin->login(array_replace($emailInput,['password'=>'wrong-password']))['authenticated']);
+dbAccountCheck(!$contactLogin->login(array_replace($emailInput,['contact'=>'missing@example.test']))['authenticated']);
+$phone=$issuer->issue('phone','+12025550123');$phoneCode=$delivered;
+$phoneAccount=$verifier->confirm($phone['claimId'],$phone['credential'],$phoneCode,$input);
+dbAccountCheck($phoneAccount['created']);
+$phoneLogin=$contactLogin->login(['channel'=>'phone','contact'=>'+1 (202) 555-0123','password'=>$input['password']]);
+dbAccountCheck($phoneLogin['authenticated']&&$phoneLogin['subjectId']===$phoneAccount['subjectId']);
+$unverified=$profile->setContact($createdClaim['subjectId'],'email','unverified@example.test');
+dbAccountCheck(is_string($unverified));
+dbAccountCheck(!$contactLogin->login(array_replace($emailInput,['contact'=>'unverified@example.test']))['authenticated']);
+echo "MySQL contact password login passed\n";
+
+$authStore=new PdoAccountStore($pdo);
+$verified=$profile->getVerifiedContact('email','student@example.test');
+$account=$authStore->findBySubject($claimApp,$createdClaim['subjectId']);
+$contactSnapshot=['subjectId'=>$account['subjectId'],'contactId'=>$verified['contactId'],'channel'=>'email',
+    'lookupDigest'=>hash_hmac('sha256',$claimApp."\0email\0".$verified['value'],$lookupKey),
+    'lookupKeyTag'=>hash_hmac('sha256',"contact-lookup-staging-v1\0".$claimApp,$lookupKey)];
+$trustedLogin=new \SharedPlatform\Auth\PasswordLogin($authStore,$claimApp,$dummyContactHash);
+dbAccountCheck($profile->deleteContact($account['subjectId'],$verified['contactId']));
+dbAccountCheck(!$trustedLogin->loginWithVerifiedContact(['login'=>$account['login'],'password'=>$input['password']],$contactSnapshot)['authenticated']);
+dbAccountCheck(!$contactLogin->login($emailInput)['authenticated']);
+echo "MySQL stale contact snapshot rejection passed\n";
+
+require_once __DIR__.'/../src/AccountRecovery.php';
+$resetService=new \SharedPlatform\Auth\PasswordReset($authStore,$claimApp,900,null,8);
+$recoveryMessage=null;$recoveryToken=null;
+$recovery=new \SharedPlatform\Auth\AccountRecovery($profile,$resetService,
+    static function(array $proof)use(&$recoveryToken):string{$recoveryToken=$proof['token'];return 'https://example.test/reset?token='.$proof['token'];},
+    static function(array $message)use(&$recoveryMessage):void{$recoveryMessage=$message;});
+dbAccountCheck($recovery->request(['channel'=>'email','contact'=>'unverified@example.test'])===['requested'=>true]);
+dbAccountCheck($recoveryMessage===null);
+dbAccountCheck($recovery->request(['channel'=>'phone','contact'=>'+12025550123'])===['requested'=>true]);
+dbAccountCheck($recoveryMessage['destination']==='+12025550123'&&is_string($recoveryToken));
+dbAccountCheck($resetService->redeem(['token'=>$recoveryToken,'newPassword'=>'new-passphrase'])['reset']);
+dbAccountCheck(!$resetService->redeem(['token'=>$recoveryToken,'newPassword'=>'other-passphrase'])['reset']);
+dbAccountCheck(!$contactLogin->login(['channel'=>'phone','contact'=>'+12025550123','password'=>$input['password']])['authenticated']);
+dbAccountCheck($contactLogin->login(['channel'=>'phone','contact'=>'+12025550123','password'=>'new-passphrase'])['authenticated']);
+echo "MySQL registered contact recovery passed\n";
+
+$phoneVerified=$profile->getVerifiedContact('phone','+12025550123');
+dbAccountCheck(is_array($phoneVerified));
+$recoveryContext=$profile->recoveryContext($phoneVerified);
+$issuedBeforeRemoval=$resetService->issue($phoneVerified['subjectId'],['recoveryAuthorized'=>true]+$recoveryContext);
+dbAccountCheck(is_array($issuedBeforeRemoval));
+dbAccountCheck($profile->deleteContact($phoneVerified['subjectId'],$phoneVerified['contactId']));
+dbAccountCheck(!$resetService->redeem(['token'=>$issuedBeforeRemoval['token'],'newPassword'=>'another-passphrase'])['reset']);
+dbAccountCheck($resetService->issue($phoneVerified['subjectId'],['recoveryAuthorized'=>true]+$recoveryContext)===null);
+echo "MySQL stale recovery contact and reset revocation passed\n";
+
+require_once __DIR__.'/../src/PdoOnboardingSessionStore.php';
+$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/035_registration_onboarding_sessions.sql'));
+$onboarding=new \SharedPlatform\Auth\PdoOnboardingSessionStore($pdo);
+$pendingRegistration=new \SharedPlatform\Auth\AccountRegistration($authStore,$claimApp,['mode'=>'open','allowAdminCreation'=>false],true,8);
+$pendingRecord=$pendingRegistration->prepareAccount(['login'=>bin2hex(random_bytes(24)),'displayName'=>'Pending synthetic','password'=>'test-passphrase']);
+dbAccountCheck($authStore->create($pendingRecord,null));
+$pendingSubject=$pendingRecord['subjectId'];
+$restricted=$onboarding->issue($claimApp,$pendingSubject);
+dbAccountCheck(is_array($restricted)&&$restricted['scope']==='onboarding');
+dbAccountCheck($onboarding->resolve($claimApp,$restricted['token'])===['subjectId'=>$pendingSubject,'scope'=>'onboarding']);
+dbAccountCheck($onboarding->resolve('other-app',$restricted['token'])===null);
+dbAccountCheck($onboarding->issue($claimApp,$createdClaim['subjectId'])===null);
+$onboarding->revoke($claimApp,$restricted['token']);
+dbAccountCheck($onboarding->resolve($claimApp,$restricted['token'])===null);
+$expiredOnboarding=$onboarding->issue($claimApp,$pendingSubject);
+$expireSession=$pdo->prepare('UPDATE shared_auth_onboarding_sessions SET created_at=UNIX_TIMESTAMP()-120,expires_at=UNIX_TIMESTAMP()-1 WHERE application_id=? AND credential_digest=?');
+$expireSession->execute([$claimApp,hash('sha256',$expiredOnboarding['token'])]);
+dbAccountCheck($onboarding->resolve($claimApp,$expiredOnboarding['token'])===null);
+echo "MySQL restricted onboarding sessions passed\n";
+
+require_once __DIR__.'/../src/DeferredRegistration.php';
+$deferred=new \SharedPlatform\Auth\DeferredRegistration($authStore,$claimApp,['mode'=>'open','allowAdminCreation'=>false],8);
+$deferredResult=$deferred->begin(['displayName'=>'Deferred synthetic','password'=>'test-passphrase']);
+dbAccountCheck($deferredResult['created']&&$deferredResult['scope']==='onboarding');
+$deferredAccount=$authStore->findBySubject($claimApp,$deferredResult['subjectId']);
+dbAccountCheck($deferredAccount['status']==='pending');
+dbAccountCheck($onboarding->resolve($claimApp,$deferredResult['token'])['subjectId']===$deferredResult['subjectId']);
+dbAccountCheck(!$trustedLogin->login(['login'=>$deferredAccount['login'],'password'=>'test-passphrase'])['authenticated']);
+$closedDeferred=new \SharedPlatform\Auth\DeferredRegistration($authStore,$claimApp,['mode'=>'closed','allowAdminCreation'=>false],8);
+dbAccountCheck($closedDeferred->begin(['displayName'=>'Denied synthetic','password'=>'test-passphrase'])===['created'=>false]);
+echo "MySQL deferred registration passed\n";
+
+$activationClaim=$issuer->issueForOnboarding($onboarding,$deferredResult['token'],'email','deferred@example.test');$activationCode=$delivered;
+$otherPending=$deferred->begin(['displayName'=>'Other synthetic','password'=>'test-passphrase']);
+dbAccountCheck(!$issuer->issueForOnboarding($onboarding,str_repeat('0',64),'email','deferred@example.test')['issued']);
+dbAccountCheck(!$verifier->activate($otherPending['token'],$activationClaim['claimId'],$activationClaim['credential'],$activationCode)['activated']);
+dbAccountCheck(!$verifier->confirm($activationClaim['claimId'],$activationClaim['credential'],$activationCode,['displayName'=>'Other synthetic','password'=>'test-passphrase'])['created']);
+$wrong=$activationCode==='000000'?'111111':'000000';
+dbAccountCheck(!$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$wrong)['activated']);
+$activated=$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$activationCode);
+dbAccountCheck($activated['activated']&&$activated['subjectId']===$deferredResult['subjectId']);
+dbAccountCheck(preg_match('/\\A[a-f0-9]{64}\\z/D',$activated['token'])===1);
+$activationSession=$pdo->prepare('SELECT subject_id,expires_at-created_at AS ttl FROM shared_auth_sessions WHERE application_id=? AND digest=?');
+$activationSession->execute([$claimApp,hash('sha256',$activated['token'])]);
+$sessionRow=$activationSession->fetch(\PDO::FETCH_ASSOC);
+dbAccountCheck($sessionRow['subject_id']===$deferredResult['subjectId']&&(int)$sessionRow['ttl']===86400);
+
+dbAccountCheck($onboarding->resolve($claimApp,$deferredResult['token'])===null);
+dbAccountCheck(!$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$activationCode)['activated']);
+dbAccountCheck($contactLogin->login(['channel'=>'email','contact'=>'deferred@example.test','password'=>'test-passphrase'])['subjectId']===$deferredResult['subjectId']);
+$duplicatePending=$deferred->begin(['displayName'=>'Duplicate synthetic','password'=>'test-passphrase']);
+$duplicateClaim=$issuer->issueForOnboarding($onboarding,$duplicatePending['token'],'email','deferred@example.test');$duplicateCode=$delivered;
+dbAccountCheck(!$verifier->activate($duplicatePending['token'],$duplicateClaim['claimId'],$duplicateClaim['credential'],$duplicateCode)['activated']);
+dbAccountCheck($authStore->findBySubject($claimApp,$duplicatePending['subjectId'])['status']==='pending');
+dbAccountCheck($onboarding->resolve($claimApp,$duplicatePending['token'])!==null);
+echo "MySQL deferred activation passed\n";
+
+require_once __DIR__.'/../../security-core/src/RateLimitStore.php';
+require_once __DIR__.'/../../security-core/src/PdoRateLimitStore.php';
+require_once __DIR__.'/../../security-core/src/RateLimiter.php';
+require_once __DIR__.'/../src/RegistrationRateGuard.php';
+$pdo->exec(str_replace('CREATE TABLE ','CREATE TABLE IF NOT EXISTS ',file_get_contents(__DIR__.'/../../../database/mysql/007_request_security.sql')));
+$rateLimiter=new \SharedPlatform\Security\RateLimiter(new \SharedPlatform\Security\PdoRateLimitStore($pdo,$claimApp),$claimApp,random_bytes(32),static fn():int=>1800000000);
+$guard=new \SharedPlatform\Auth\RegistrationRateGuard($rateLimiter);
+$guardedIssuer=new \SharedPlatform\Auth\RegistrationClaimIssuer(new \SharedPlatform\Auth\PdoRegistrationClaimStore($pdo),$claimApp,$codeKey,$lookupKey,$encKey,'test-key',static fn(array $message):bool=>true,$guard);
+dbAccountCheck(!$guardedIssuer->issue('email','limit@example.test')['issued']);
+foreach(['LIMIT@example.test','limit@example.test',' limit@example.test '] as $destination){
+    dbAccountCheck($guardedIssuer->issue('email',$destination,'source-a')['issued']);
+}
+dbAccountCheck(!$guardedIssuer->issue('email','limit@example.test','source-b')['issued']);
+for($i=0;$i<10;$i++)dbAccountCheck($guard->allowBegin('source-c'));
+dbAccountCheck(!$guard->allowBegin('source-c'));
+for($i=0;$i<30;$i++)dbAccountCheck($guard->allowConfirm('source-d'));
+dbAccountCheck(!$guard->allowConfirm('source-d'));
+echo "MySQL registration rate limits passed\n";
+
+require_once __DIR__.'/../src/PdoRegistrationCleanup.php';
+$cleanup=new \SharedPlatform\Auth\PdoRegistrationCleanup($pdo);
+$cleanupClaim=$issuer->issue('email','cleanup@example.test');
+$cleanupSession=$onboarding->issue($claimApp,$pendingSubject);
+$expireClaim=$pdo->prepare('UPDATE shared_auth_registration_claims SET expires_at=UNIX_TIMESTAMP()-1 WHERE application_id=? AND claim_id=?');
+$expireClaim->execute([$claimApp,$cleanupClaim['claimId']]);
+$expireSession->execute([$claimApp,hash('sha256',$cleanupSession['token'])]);
+$counts=$cleanup->purgeExpired($claimApp);
+dbAccountCheck($counts['claims']>=1&&$counts['onboarding']>=1);
+$checkClaim=$pdo->prepare('SELECT COUNT(*) FROM shared_auth_registration_claims WHERE application_id=? AND claim_id=?');
+$checkClaim->execute([$claimApp,$cleanupClaim['claimId']]);
+dbAccountCheck((int)$checkClaim->fetchColumn()===0);
+$checkClaim->execute([$claimApp,$duplicateClaim['claimId']]);
+dbAccountCheck((int)$checkClaim->fetchColumn()===1);
+dbAccountCheck($onboarding->resolve($claimApp,$duplicatePending['token'])!==null);
+dbAccountCheck($authStore->findBySubject($claimApp,$deferredResult['subjectId'])['status']==='active');
+echo "MySQL expired registration cleanup passed\n";

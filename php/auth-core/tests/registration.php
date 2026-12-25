@@ -23,3 +23,20 @@ foreach ($registrationCases as [$mode,$admin,$context,$allowed,$reason]) {
     }
 }
 echo "Registration policy tests passed\n";
+
+require_once __DIR__ . '/../src/RegistrationClaimCode.php';
+$key=str_repeat('k',32);
+$a=new \SharedPlatform\Auth\RegistrationClaimCode('app-a',$key);
+$b=new \SharedPlatform\Auth\RegistrationClaimCode('app-b',$key);
+$p=$a->issue();$q=$a->issue();
+if(!preg_match('/\A[0-9]{6}\z/D',$p['code']) ||
+    !$a->matchesCredential($p['credential'],$p['credentialDigest']) ||
+    $a->matchesCredential($q['credential'],$p['credentialDigest']) ||
+    $a->matchesCredential('invalid',$p['credentialDigest']) ||
+    $p['codeDigest']!==$a->digest($p['claimId'],$p['code']) ||
+    $p['codeDigest']===$b->digest($p['claimId'],$p['code']) ||
+    $p['codeDigest']===$a->digest($q['claimId'],$p['code']))
+    throw new RuntimeException('Registration claim secret test failed');
+try{$a->digest($p['claimId'],'12345');throw new RuntimeException('Invalid code accepted');}
+catch(InvalidArgumentException){}
+echo "Registration claim secret tests passed\n";
