@@ -89,3 +89,10 @@ check($recovery->issue($rt,$rb,$phone)===null,'recovery replay rejected');
 $resetService=new \SharedPlatform\Auth\PasswordReset($accounts,$app,900,null,8);
 check($resetService->redeem(['token'=>$reset['token'],'newPassword'=>'New-synthetic-123'])['reset'],'recovery password reset');
 check(!$resetService->redeem(['token'=>$reset['token'],'newPassword'=>'New-synthetic-456'])['reset'],'reset replay rejected');
+
+$retryToken=$ws->begin($b,$phone);$attempts=0;
+$retry=new \SharedPlatform\Auth\TelegramPhoneWebhook($ws,$secret,static function($chat)use(&$attempts){return ++$attempts===2;},static fn()=>true);
+$retryUpdate=$start;$retryUpdate['update_id']=102;$retryUpdate['message']['text']='/start '.$retryToken;
+check(!$retry->handle($secret,$retryUpdate),'temporary delivery failure');
+check($retry->handle($secret,$retryUpdate),'retry after delivery failure');
+check(!$retry->handle($secret,$retryUpdate)&&$attempts===2,'successful delivery not repeated');
