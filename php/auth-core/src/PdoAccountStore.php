@@ -58,6 +58,30 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
             return true;
         });}catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
     }
+    /** Trusted proof finalizer only; caller owns transaction and must roll back on false. */
+    public function insertVerifiedRegistration(array $record,array $contact):bool
+    {
+        if(!$this->pdo->inTransaction())throw new \LogicException('Registration requires caller transaction');
+        if(($record['status']??null)!=='pending' ||
+            $record['applicationId']!==$contact['applicationId'] ||
+            $record['subjectId']!==$contact['subjectId'] ||
+            !in_array($contact['channel'],['email','phone'],true) ||
+            !preg_match('/\A[a-f0-9]{64}\z/D',$contact['lookupKeyTag']??'') ||
+            !preg_match('/\A[a-f0-9]{64}\z/D',$contact['lookupDigest']??'')) {
+            throw new \InvalidArgumentException('Invalid verified registration');
+        }
+        $this->legacyLookupLock($record['applicationId'],$contact['lookupKeyTag']);
+        $campaign=$this->run('SELECT consolidation_state FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$record['applicationId']])->fetchColumn();
+        if($campaign!==false && $campaign!=='done')throw new \RuntimeException('Registration unavailable during lookup transition');
+        try {
+            $this->run("INSERT INTO shared_auth_accounts (application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES (?,?,?,?,?,'active',UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
+                [$record['applicationId'],$record['subjectId'],$record['login'],$record['displayName'],$record['passwordHash']]);
+            $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
+                [$contact['applicationId'],$contact['contactId'],$contact['subjectId'],$contact['channel'],$contact['lookupDigest'],json_encode($contact['envelope'],JSON_THROW_ON_ERROR)]);
+            return true;
+        }catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
+    }
+
     public function findByLogin(string $applicationId,string $login):?array
     {
         $r=$this->run("SELECT application_id,subject_id,login,display_name,password_hash,status FROM shared_auth_accounts WHERE application_id=? AND login=?",
