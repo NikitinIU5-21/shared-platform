@@ -17,12 +17,12 @@ final class PendingContactPasswordLogin
         private PdoPendingContactClaimStore $claims,
         private PdoOnboardingSessionStore $sessions,
         private string $applicationId,
-        private string $lookupKey,
+        private ProfileService $profiles,
         callable $keyResolver,
         private string $dummyHash,
         private int $ttlSeconds=3600
     ) {
-        if(!preg_match('/\A[\x21-\x7e]{1,256}\z/D',$applicationId)||strlen($lookupKey)<32||
+        if(!preg_match('/\A[\x21-\x7e]{1,256}\z/D',$applicationId)||
             $ttlSeconds<60||$ttlSeconds>86400)throw new \InvalidArgumentException('Invalid pending login configuration');
         $info=password_get_info($dummyHash);
         if($info['algoName']!=='argon2id'||($info['options']['memory_cost']??null)!==65536||
@@ -51,16 +51,12 @@ final class PendingContactPasswordLogin
             password_verify(is_string($password)?$password:'invalid',$this->dummyHash);
             return $deny;
         }
-        $value=trim($value);
-        if($channel==='email'){
-            if(!filter_var($value,FILTER_VALIDATE_EMAIL))return $deny;
-            $value=strtolower($value);
-        } else {
-            $value=preg_replace('/[ ()-]/','',$value);
-            if(!preg_match('/\A\+[1-9][0-9]{7,14}\z/D',$value))return $deny;
-        }
-        $tag=hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey);
-        $digest=hash_hmac('sha256',$this->applicationId."\0".$channel."\0".$value,$this->lookupKey);
+        try {
+            $lookup=$this->profiles->pendingContactLookup($channel,$value);
+            $value=$lookup['normalizedContact'];
+            $tag=$lookup['lookupKeyTag'];
+            $digest=$lookup['lookupDigest'];
+        } catch(\Throwable) { return $deny; }
         $claim=$this->claims->findActive($this->applicationId,$channel,$tag,$digest);
         $account=$claim===null?null:$this->accounts->findBySubject($this->applicationId,$claim['subjectId']);
         $hash=$account['passwordHash']??$this->dummyHash;
