@@ -12,6 +12,7 @@ final class PdoTelegramPhoneProofStore
         if(!preg_match('/^[A-Za-z0-9._-]{1,128}$/D',$app)||!preg_match('/^[1-9][0-9]{0,15}$/D',$bot)||strlen($key)!==32)
             throw new \InvalidArgumentException('Invalid proof configuration');
     }
+    public function belongsTo(string $app, \PDO $pdo):bool {return $this->app===$app&&$this->pdo===$pdo;}
     private function digest(string $kind,string $value):string
     {
         return hash_hmac('sha256',implode("\0",[$this->app,$this->bot,$kind,$value]),$this->key);
