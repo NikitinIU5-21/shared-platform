@@ -133,6 +133,17 @@ final class ProfileService
             'envelope'=>$this->seal(['value'=>$normalized],$subjectId,$claimId),'normalizedContact'=>$normalized];
     }
 
+    /** Server-side lookup material for pending claims; never expose this to HTTP clients. */
+    public function pendingContactLookup(string $channel,string $value):array
+    {
+        if($this->transition!==null)throw new \\RuntimeException('Pending registration unavailable during contact-key transition');
+        $normalized=$this->normalizeContact($channel,$value);
+        $pair=$this->pair($channel,$normalized);
+        return ['channel'=>$channel,'normalizedContact'=>$normalized,
+            'lookupKeyTag'=>hash_hmac('sha256',"contact-lookup-staging-v1\\0".$this->applicationId,$this->lookupKey),
+            'lookupDigest'=>$pair['lookupDigest']];
+    }
+
     public function setContact(string $subjectId,string $channel,string $value,bool $primary=false):?string
     {
         if(!self::id($subjectId))throw new \InvalidArgumentException('Invalid account ID');
