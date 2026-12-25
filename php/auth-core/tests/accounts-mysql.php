@@ -694,7 +694,7 @@ dbAccountCheck($createdClaim['created']);
 dbAccountCheck(!$verifier->confirm($first['claimId'],$first['credential'],$firstCode,$input)['created']);
 dbAccountCheck(!$verifier->confirm($second['claimId'],$second['credential'],$secondCode,$input)['created']);
 $count=$pdo->prepare('SELECT COUNT(*) FROM shared_auth_accounts WHERE application_id=?');$count->execute([$claimApp]);dbAccountCheck((int)$count->fetchColumn()===1);
-$profile=new ProfileService($store,$claimApp,'test-key',static fn($id)=>$encKey,$lookupKey);
+$profile=new ProfileService(new PdoAccountStore($pdo),$claimApp,'test-key',static fn($id)=>$encKey,$lookupKey);
 dbAccountCheck($profile->findVerifiedContact('email','student@example.test')['subjectId']===$createdClaim['subjectId']);
 $expired=$issuer->issue('email','expired@example.test');$expiredCode=$delivered;
 $s=$pdo->prepare('UPDATE shared_auth_registration_claims SET expires_at=UNIX_TIMESTAMP()-1 WHERE application_id=? AND claim_id=?');$s->execute([$claimApp,$expired['claimId']]);
