@@ -17,11 +17,12 @@ final class PendingContactPasswordLogin
         private PdoPendingContactClaimStore $claims,
         private PdoOnboardingSessionStore $sessions,
         private string $applicationId,
+        private string $lookupKey,
         callable $keyResolver,
         private string $dummyHash,
         private int $ttlSeconds=3600
     ) {
-        if(!preg_match('/\\A[\\x21-\\x7e]{1,256}\\z/D',$applicationId)||
+        if(!preg_match('/\\A[\\x21-\\x7e]{1,256}\\z/D',$applicationId)||strlen($lookupKey)<32||
             $ttlSeconds<60||$ttlSeconds>86400)throw new \\InvalidArgumentException('Invalid pending login configuration');
         $info=password_get_info($dummyHash);
         if($info['algoName']!=='argon2id'||($info['options']['memory_cost']??null)!==65536||
@@ -44,14 +45,22 @@ final class PendingContactPasswordLogin
     {
         $deny=['authenticated'=>false,'onboarding'=>false];
         $channel=$input['channel']??null;$value=$input['contact']??null;$password=$input['password']??null;
-        $tag=$input['lookupKeyTag']??null;$digest=$input['lookupDigest']??null;
         if(!in_array($channel,['email','phone'],true)||!is_string($value)||$value===''||
             strlen($value)>254||!is_string($password)||strlen($password)<1||strlen($password)>1024||
-            !preg_match('//u',$password)||!is_string($tag)||!preg_match('/\\A[a-f0-9]{64}\\z/D',$tag)||
-            !is_string($digest)||!preg_match('/\\A[a-f0-9]{64}\\z/D',$digest)) {
+            !preg_match('//u',$password)) {
             password_verify(is_string($password)?$password:'invalid',$this->dummyHash);
             return $deny;
         }
+        $value=trim($value);
+        if($channel==='email'){
+            if(!filter_var($value,FILTER_VALIDATE_EMAIL))return $deny;
+            $value=strtolower($value);
+        } else {
+            $value=preg_replace('/[ ()-]/','',$value);
+            if(!preg_match('/\\A\\+[1-9][0-9]{7,14}\\z/D',$value))return $deny;
+        }
+        $tag=hash_hmac('sha256',"contact-lookup-staging-v1\\0".$this->applicationId,$this->lookupKey);
+        $digest=hash_hmac('sha256',$this->applicationId."\\0".$channel."\\0".$value,$this->lookupKey);
         $claim=$this->claims->findActive($this->applicationId,$channel,$tag,$digest);
         $account=$claim===null?null:$this->accounts->findBySubject($this->applicationId,$claim['subjectId']);
         $hash=$account['passwordHash']??$this->dummyHash;
