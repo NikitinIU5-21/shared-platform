@@ -159,7 +159,12 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     }
     public function replaceReset(array $record):bool
     {
-        return $this->transaction(function()use($record):bool{
+        return $this->transaction(fn():bool=>$this->replaceResetInTransaction($record));
+    }
+    /** Trusted caller owns rollback on failure. */
+    public function replaceResetInTransaction(array $record):bool
+    {
+        if(!$this->pdo->inTransaction())throw new \LogicException('Transaction required');
             if(isset($record['contact'])){
                 $c=$record['contact'];
                 $this->legacyLookupLock($record['applicationId'],$c['lookupKeyTag']);
@@ -178,7 +183,6 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
             $this->run("INSERT INTO shared_auth_password_resets (application_id,digest,subject_id,created_at,expires_at) VALUES (?,?,?,?,?)",
                 [$record['applicationId'],$record['digest'],$record['subjectId'],$record['createdAt'],$record['expiresAt']]);
             return true;
-        });
     }
     public function findReset(string $applicationId,string $digest):?array
     {
