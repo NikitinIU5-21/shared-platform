@@ -41,6 +41,30 @@ final class PdoTelegramPhoneProofStore
         $s->execute([$this->app,$this->bot,$this->digest('challenge',$token),$chat,$this->digest('phone',$phone)]);
         return $s->rowCount()===1;
     }
+    /** Contact updates do not contain the deep-link token. Match only a unique
+     * outstanding challenge for this authenticated private chat and phone.
+     * Ambiguous challenges fail closed; the user must restart after expiry.
+     */
+    public function proveContact(array $update):bool
+    {
+        $raw=$update['message']['contact']['phone_number']??null;
+        $sender=$update['message']['from']['id']??null;
+        if(!is_string($raw)||!is_int($sender))return false;
+        $phone='+'.ltrim($raw,'+');$chat=(string)$sender;
+        if(!TelegramContactProof::matches($update,$phone,$chat))return false;
+        if($this->pdo->inTransaction())throw new \LogicException('Own transaction required');
+        $this->pdo->beginTransaction();
+        try{
+            $args=[$this->app,$this->bot,$chat,$this->digest('phone',$phone)];
+            $where='application_id=? AND bot_id=? AND chat_id=? AND phone_digest=? AND proved_at IS NULL AND consumed_at IS NULL AND expires_at>UNIX_TIMESTAMP()';
+            $s=$this->pdo->prepare('SELECT challenge_digest FROM shared_auth_telegram_phone_proofs WHERE '.$where.' FOR UPDATE');
+            $s->execute($args);$rows=$s->fetchAll(\PDO::FETCH_COLUMN);
+            if(count($rows)!==1){$this->pdo->rollBack();return false;}
+            $s=$this->pdo->prepare('UPDATE shared_auth_telegram_phone_proofs SET proved_at=UNIX_TIMESTAMP() WHERE '.$where.' AND challenge_digest=?');
+            $s->execute([...$args,$rows[0]]);
+            $ok=$s->rowCount()===1;$this->pdo->commit();return $ok;
+        }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
     public function consume(string $token,string $binding,string $phone):?string
     {
         if(!$this->pdo->inTransaction())throw new \LogicException('Caller transaction required');
