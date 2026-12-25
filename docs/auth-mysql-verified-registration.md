@@ -8,7 +8,10 @@ VerifiedRegistration enforces open self-registration policy, prepares account us
 
 ## Boundaries
 Internal services only. Never expose raw preparation/finalizer methods as HTTP endpoints. Caller must enforce request security, rate limits before issuance and expensive password hashing, safe delivery and generic responses. Use the same application scope and PDO connection throughout. No real personal data or production deployment yet.
-Deferred verification is a separate unresolved flow; do not mark unverified contacts verified. Contact-based password login, role assignment and product UI integration remain pending. SMS provider not selected.
+Deferred verification is a separate unresolved flow; do not mark unverified contacts verified. Contact-based password login is implemented for verified contacts through ContactPasswordLogin, reusing PasswordLogin and atomic contact recheck. Role assignment and product UI integration remain pending. SMS provider not selected.
 
 ## Verification
 CI #880 passed at aeef12b: secret scope, MySQL registration, duplicate rollback, replay, expiry, attempt exhaustion and invalid credential. Rollback/retry test at 6064296 awaiting CI #881. Concurrent independent connection tests, application scope mismatch checks, migration lifecycle/cleanup and production gates remain required.
+
+## Update: CI #888
+Commit 8294955 passed full CI, including normalized email/phone login, wrong password, missing and unverified contact rejection. CI #883 passed independent connection claim lock isolation. Deferred verification proposal is documented separately. Full concurrent distinct-claim account creation, stale contact snapshot regression, rate limiting, recovery and delivery integration remain open under #153.
