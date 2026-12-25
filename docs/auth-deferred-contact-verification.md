@@ -14,3 +14,6 @@ MyVocalDiary requires immediate access to a minimal cabinet after registration. 
 
 ## Open decisions
 Product acceptance of restricted cabinet and return-after-browser-close UX; pending retention duration; email/SMS delivery provider. No implementation or production approval implied.
+
+## MyVocalDiary product decision (2026-12-25)
+User approved proceeding with restricted onboarding: cabinet, own profile and private calendar settings allowed; invitations, teacher/student linking, lesson booking, contact/password login and recovery require verified contact. Activation preserves the same subject. Restricted credentials must not authorize normal application sessions. This is product policy, not yet implementation. Retention and delivery provider remain undecided.
