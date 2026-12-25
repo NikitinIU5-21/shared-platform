@@ -116,6 +116,23 @@ final class ProfileService
         return $this->store->putProfile(['applicationId'=>$this->applicationId,'subjectId'=>$subjectId,
             'schemaVersion'=>1,'envelope'=>$this->seal($next,$subjectId,'profile'),'updatedAt'=>time()]);
     }
+    /**
+     * Prepare an encrypted, unverified claim for atomic persistence by the registration orchestrator.
+     * Fails closed during lookup-key rotation; this first version supports only the stable staging key.
+     */
+    public function preparePendingContactClaim(string $subjectId,string $channel,string $value,string $claimId):array
+    {
+        if(!self::id($subjectId)||!preg_match('/\\A[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\\z/D',$claimId))
+            throw new \\InvalidArgumentException('Invalid pending claim identity');
+        if($this->transition!==null)throw new \\RuntimeException('Pending registration unavailable during contact-key transition');
+        $normalized=$this->normalizeContact($channel,$value);
+        $tag=hash_hmac('sha256',"contact-lookup-staging-v1\\0".$this->applicationId,$this->lookupKey);
+        $pair=$this->pair($channel,$normalized);
+        return ['applicationId'=>$this->applicationId,'subjectId'=>$subjectId,'claimId'=>$claimId,
+            'channel'=>$channel,'lookupKeyTag'=>$tag,'lookupDigest'=>$pair['lookupDigest'],
+            'envelope'=>$this->seal(['value'=>$normalized],$subjectId,$claimId),'normalizedContact'=>$normalized];
+    }
+
     public function setContact(string $subjectId,string $channel,string $value,bool $primary=false):?string
     {
         if(!self::id($subjectId))throw new \InvalidArgumentException('Invalid account ID');
