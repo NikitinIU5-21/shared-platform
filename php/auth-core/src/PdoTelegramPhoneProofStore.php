@@ -54,4 +54,13 @@ final class PdoTelegramPhoneProofStore
         $s->execute($args);
         return $s->rowCount()===1?$chat:null;
     }
+
+    /** Bounded cleanup, called by trusted maintenance; never schedule implicitly. */
+    public function purgeExpired(int $limit=500):int
+    {
+        if($limit<1||$limit>1000)throw new \InvalidArgumentException('Invalid cleanup limit');
+        $s=$this->pdo->prepare('DELETE FROM shared_auth_telegram_phone_proofs WHERE application_id=? AND bot_id=? AND expires_at<=UNIX_TIMESTAMP() ORDER BY expires_at LIMIT '.(int)$limit);
+        $s->execute([$this->app,$this->bot]);
+        return $s->rowCount();
+    }
 }
