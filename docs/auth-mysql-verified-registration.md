@@ -15,3 +15,6 @@ CI #880 passed at aeef12b: secret scope, MySQL registration, duplicate rollback,
 
 ## Update: CI #888
 Commit 8294955 passed full CI, including normalized email/phone login, wrong password, missing and unverified contact rejection. CI #883 passed independent connection claim lock isolation. Deferred verification proposal is documented separately. Full concurrent distinct-claim account creation, stale contact snapshot regression, rate limiting, recovery and delivery integration remain open under #153.
+
+## Recovery and stale contacts
+CI #891 passed at 226af98, including rejection of a deleted contact snapshot during session creation. Existing AccountRecovery and PasswordReset are reused; integration test f64ae70 covers phone recovery, unverified denial, token replay and changed password (CI #892 pending). Delivery is synthetic. Recovery currently resolves contact before issuing a reset; review atomic contact binding at issuance and redemption, including removal/reassignment and invalidation of outstanding reset tokens, before public rollout. Do not treat successful basic recovery tests as completion of this security gate.
