@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-require dirname(__DIR__,3).'/vendor/autoload.php';
+require_once dirname(__DIR__).'/src/PdoPendingContactClaimStore.php';
+require_once dirname(__DIR__,2).'/security-core/src/Envelope.php';
 use SharedPlatform\Auth\PdoPendingContactClaimStore;
 use SharedPlatform\Security\Envelope;
 $dsn=getenv('TEST_MYSQL_DSN');$user=getenv('TEST_MYSQL_USER');$pass=getenv('TEST_MYSQL_PASSWORD');
