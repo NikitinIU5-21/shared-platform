@@ -302,8 +302,10 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     {
         return $this->transaction(function()use($applicationId,$subjectId,$contactId):bool{
             if($this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$applicationId,$subjectId])->fetchColumn()!=='active')return false;
-            return $this->run("DELETE FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
+             $deleted=$this->run("DELETE FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND EXISTS (SELECT 1 FROM shared_auth_accounts a WHERE a.application_id=shared_auth_contacts.application_id AND a.subject_id=shared_auth_contacts.subject_id AND a.status='active')",
             [$applicationId,$subjectId,$contactId])->rowCount()===1;
+            if($deleted)$this->run('DELETE FROM shared_auth_password_resets WHERE application_id=? AND subject_id=?',[$applicationId,$subjectId]);
+            return $deleted;
         });
     }
     public function recordConsent(array $record):bool
