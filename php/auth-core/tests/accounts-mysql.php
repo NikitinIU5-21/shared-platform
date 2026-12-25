@@ -801,3 +801,23 @@ dbAccountCheck($profile->deleteContact($phoneVerified['subjectId'],$phoneVerifie
 dbAccountCheck(!$resetService->redeem(['token'=>$issuedBeforeRemoval['token'],'newPassword'=>'another-passphrase'])['reset']);
 dbAccountCheck($resetService->issue($phoneVerified['subjectId'],['recoveryAuthorized'=>true]+$recoveryContext)===null);
 echo "MySQL stale recovery contact and reset revocation passed\n";
+
+require_once __DIR__.'/../src/PdoOnboardingSessionStore.php';
+$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/035_registration_onboarding_sessions.sql'));
+$onboarding=new \SharedPlatform\Auth\PdoOnboardingSessionStore($pdo);
+$pendingRegistration=new \SharedPlatform\Auth\AccountRegistration($authStore,$claimApp,['mode'=>'open','allowAdminCreation'=>false],true,8);
+$pendingRecord=$pendingRegistration->prepareAccount(['login'=>bin2hex(random_bytes(24)),'displayName'=>'Pending synthetic','password'=>'test-passphrase']);
+dbAccountCheck($authStore->create($pendingRecord,null));
+$pendingSubject=$pendingRecord['subjectId'];
+$restricted=$onboarding->issue($claimApp,$pendingSubject);
+dbAccountCheck(is_array($restricted)&&$restricted['scope']==='onboarding');
+dbAccountCheck($onboarding->resolve($claimApp,$restricted['token'])===['subjectId'=>$pendingSubject,'scope'=>'onboarding']);
+dbAccountCheck($onboarding->resolve('other-app',$restricted['token'])===null);
+dbAccountCheck($onboarding->issue($claimApp,$createdClaim['subjectId'])===null);
+$onboarding->revoke($claimApp,$restricted['token']);
+dbAccountCheck($onboarding->resolve($claimApp,$restricted['token'])===null);
+$expiredOnboarding=$onboarding->issue($claimApp,$pendingSubject);
+$expireSession=$pdo->prepare('UPDATE shared_auth_onboarding_sessions SET created_at=UNIX_TIMESTAMP()-120,expires_at=UNIX_TIMESTAMP()-1 WHERE application_id=? AND credential_digest=?');
+$expireSession->execute([$claimApp,hash('sha256',$expiredOnboarding['token'])]);
+dbAccountCheck($onboarding->resolve($claimApp,$expiredOnboarding['token'])===null);
+echo "MySQL restricted onboarding sessions passed\n";
