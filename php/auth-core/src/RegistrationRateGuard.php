@@ -18,6 +18,11 @@ final class RegistrationRateGuard
     {
         return $this->limiter->consume('registration.confirm.source',$source,30,600)['allowed'];
     }
+    public function allowResume(string $source,string $credentialDigest):bool
+    {
+        return $this->limiter->consume('registration.resume.source',$source,10,600)['allowed']
+            && $this->limiter->consume('registration.resume.credential',$credentialDigest,5,600)['allowed'];
+    }
     public function allowBegin(string $source):bool
     {
         return $this->limiter->consume('registration.begin.source',$source,10,600)['allowed'];

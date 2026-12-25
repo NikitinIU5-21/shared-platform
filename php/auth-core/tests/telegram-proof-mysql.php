@@ -110,3 +110,57 @@ for($i=0;$i<3;$i++){
 check($issuer->issue('other-source',$b,$phone,'recovery')===null,'phone limit shared across purposes');
 for($i=0;$i<20;$i++)check($guard->allowChat('12345'),'webhook within limit');
 check(!$guard->allowChat('12345'),'webhook limit exceeded');
+
+
+// The continuation uses the same deferred account and schema; only a password-bound
+// continuation credential can rotate the short onboarding session.
+$resumeApp=$app.'-resume';
+$resumeLimiter=new \SharedPlatform\Security\RateLimiter(new \SharedPlatform\Security\PdoRateLimitStore($pdo,$resumeApp),$resumeApp,random_bytes(32),static fn()=>1200);
+$resumeGuard=new \SharedPlatform\Auth\RegistrationRateGuard($resumeLimiter);
+$dummy=password_hash(bin2hex(random_bytes(32)),PASSWORD_ARGON2ID,['memory_cost'=>65536,'time_cost'=>3,'threads'=>1]);
+$deferredResume=new \SharedPlatform\Auth\DeferredRegistration($accounts,$resumeApp,$policy,8,3600,$resumeGuard,86400);
+$onboarding=new \SharedPlatform\Auth\PdoOnboardingSessionStore($pdo);
+$resumer=new \SharedPlatform\Auth\OnboardingResume($onboarding,$resumeApp,$resumeGuard,$dummy);
+$pw='Synthetic-resume-123';
+$input=['displayName'=>'Resume test','password'=>$pw];
+$pending=$deferredResume->begin($input,'create');
+check($pending['created']&&isset($pending['resumeCredential']),'opt-in continuation issued');
+check($onboarding->resolve($resumeApp,$pending['resumeCredential'])===null,'continuation cannot authorize cabinet');
+check(!$resumer->resume('resume',$pending['resumeCredential'],'wrong')['onboarding'],'wrong password rejected');
+$otherResumer=new \SharedPlatform\Auth\OnboardingResume($onboarding,$resumeApp.'-other',$resumeGuard,$dummy);
+check(!$otherResumer->resume('other',$pending['resumeCredential'],$pw)['onboarding'],'continuation app isolation');
+$resumed=$resumer->resume('resume',$pending['resumeCredential'],$pw);
+check($resumed['onboarding']&&!$resumed['authenticated']&&$resumed['subjectId']===$pending['subjectId'],'same subject restricted continuation');
+check($resumed['resumeTtlSeconds']<=$pending['resumeTtlSeconds'],'absolute continuation expiry not extended');
+check($onboarding->resolve($resumeApp,$pending['token'])===null,'old cabinet token revoked');
+check(!$resumer->resume('resume',$pending['resumeCredential'],$pw)['onboarding'],'old continuation replay rejected');
+check($onboarding->resolve($resumeApp,$resumed['token'])['subjectId']===$pending['subjectId'],'new cabinet token valid');
+check((new \SharedPlatform\Auth\PdoSessionStore($pdo))->find($resumeApp,hash('sha256',$resumed['token']))===null,'no ordinary session issued');
+
+// Existing email claim mechanism permits multiple pending claims for one destination;
+// the verified owner alone gets a normal session.
+$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/034_registration_claims.sql'));
+$second=$deferredResume->begin($input,'create');
+$email='resume@example.invalid';
+$proofKey=random_bytes(32);$codes=[];
+$claimIssuer=new \SharedPlatform\Auth\RegistrationClaimIssuer(new \SharedPlatform\Auth\PdoRegistrationClaimStore($pdo),$resumeApp,$proofKey,$lookupKey,$encryptionKey,'test-key',static function($message)use(&$codes){$codes[]=$message['code'];return true;});
+$one=$claimIssuer->issueForOnboarding($onboarding,$resumed['token'],'email',$email);
+$two=$claimIssuer->issueForOnboarding($onboarding,$second['token'],'email',$email);
+check($one['issued']&&$two['issued'],'unverified claims remain nonexclusive');
+$contactLogin=new \SharedPlatform\Auth\ContactPasswordLogin($accounts,$resumeApp,'test-key',static fn($id)=>$encryptionKey,$lookupKey,$dummy);
+check(!$contactLogin->login(['channel'=>'email','contact'=>$email,'password'=>$pw])['authenticated'],'unverified contact login denied');
+$activation=new \SharedPlatform\Auth\VerifiedRegistration($pdo,$resumeApp,$proofKey,$lookupKey,'test-key',static fn($id)=>$encryptionKey,$policy,8);
+$done=$activation->activate($resumed['token'],$one['claimId'],$one['credential'],$codes[0]);
+check($done['activated']&&$done['subjectId']===$pending['subjectId'],'existing email activation preserves subject');
+check(!$activation->activate($second['token'],$two['claimId'],$two['credential'],$codes[1])['activated'],'verified owner cannot be displaced');
+check(!$resumer->resume('after-activation',$resumed['resumeCredential'],$pw)['onboarding'],'activation revokes continuation');
+check($contactLogin->login(['channel'=>'email','contact'=>$email,'password'=>$pw])['authenticated'],'verified contact login unchanged');
+check($accounts->findBySubject($resumeApp,$second['subjectId'])['status']==='pending','other account not merged or activated');
+check($onboarding->revokeAll($resumeApp,$second['token']),'explicit sign-out revokes all onboarding credentials');
+check(!$resumer->resume('sign-out',$second['resumeCredential'],$pw)['onboarding'],'signed out continuation denied');
+$expired=$deferredResume->begin($input,'create');
+$pdo->prepare('UPDATE shared_auth_onboarding_sessions SET created_at=1,expires_at=2 WHERE application_id=? AND subject_id=?')->execute([$resumeApp,$expired['subjectId']]);
+check(!$resumer->resume('expired',$expired['resumeCredential'],$pw)['onboarding'],'expired continuation denied');
+$limited=$deferredResume->begin($input,'create');
+for($i=0;$i<5;$i++)check(!$resumer->resume('wrong-'.$i,$limited['resumeCredential'],'wrong')['onboarding'],'wrong password generic denial');
+check(!$resumer->resume('new-source',$limited['resumeCredential'],$pw)['onboarding'],'continuation rate limit across sources');
