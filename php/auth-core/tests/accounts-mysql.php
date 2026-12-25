@@ -674,3 +674,29 @@ foreach(['telegram','max'] as $channel){
     dbAccountCheck($other->getDestination($subject)==='333333');
 }
 echo "MySQL bot lookup rotation passed\n";
+
+foreach(['RegistrationClaimCode','PdoRegistrationClaimStore','RegistrationClaimIssuer','VerifiedRegistration'] as $class)require_once __DIR__.'/../src/'.$class.'.php';
+$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/034_registration_claims.sql'));
+$claimApp='claim-it-'.bin2hex(random_bytes(8));
+$codeKey=random_bytes(32);$lookupKey=random_bytes(32);$encKey=random_bytes(32);
+$delivered=null;
+$issuer=new \SharedPlatform\Auth\RegistrationClaimIssuer(new \SharedPlatform\Auth\PdoRegistrationClaimStore($pdo),$claimApp,$codeKey,$lookupKey,$encKey,'test-key',
+    static function(array $message)use(&$delivered):bool{$delivered=$message['code'];return true;});
+$verifier=new \SharedPlatform\Auth\VerifiedRegistration($pdo,$claimApp,$codeKey,$lookupKey,'test-key',static fn($id)=>$encKey,['mode'=>'open','allowAdminCreation'=>false],8);
+$input=['displayName'=>'Synthetic student','password'=>'test-passphrase'];
+$first=$issuer->issue('email','student@example.test');$firstCode=$delivered;
+$second=$issuer->issue('email','student@example.test');$secondCode=$delivered;
+dbAccountCheck($first['issued']&&$second['issued']);
+$wrong=$firstCode==='000000'?'111111':'000000';
+dbAccountCheck(!$verifier->confirm($first['claimId'],$first['credential'],$wrong,$input)['created']);
+$createdClaim=$verifier->confirm($first['claimId'],$first['credential'],$firstCode,$input);
+dbAccountCheck($createdClaim['created']);
+dbAccountCheck(!$verifier->confirm($first['claimId'],$first['credential'],$firstCode,$input)['created']);
+dbAccountCheck(!$verifier->confirm($second['claimId'],$second['credential'],$secondCode,$input)['created']);
+$count=$pdo->prepare('SELECT COUNT(*) FROM shared_auth_accounts WHERE application_id=?');$count->execute([$claimApp]);dbAccountCheck((int)$count->fetchColumn()===1);
+$profile=new ProfileService($store,$claimApp,'test-key',static fn($id)=>$encKey,$lookupKey);
+dbAccountCheck($profile->findVerifiedContact('email','student@example.test')['subjectId']===$createdClaim['subjectId']);
+$expired=$issuer->issue('email','expired@example.test');$expiredCode=$delivered;
+$s=$pdo->prepare('UPDATE shared_auth_registration_claims SET expires_at=UNIX_TIMESTAMP()-1 WHERE application_id=? AND claim_id=?');$s->execute([$claimApp,$expired['claimId']]);
+dbAccountCheck(!$verifier->confirm($expired['claimId'],$expired['credential'],$expiredCode,$input)['created']);
+echo "MySQL verified registration passed\n";
