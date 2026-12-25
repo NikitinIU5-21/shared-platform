@@ -14,3 +14,6 @@ Tests: php/consent-core/tests/mysql.php on an empty disposable MySQL database. C
 
 ## Lifecycle primitives (2026-12-25)
 ConsentLifecycle exports ascending event-id pages with immutable document digest, erases bounded batches only in a caller transaction with strict-true policy callback, and verifies absence of subject events. The caller must enforce a durable write barrier and legal retention; these methods do not freeze accounts, handle backups or certify complete deletion. Tests cover pagination, rollback and isolation. PR #159; CI pending at this checkpoint.
+
+## Auth lifecycle adapter
+ConsentService now requires migration 002 and an existing account; acceptance locks the account and permits pending/active only. Withdrawal locks the account and permits disabled accounts until final erasure. ConsentDeletionStep::definition() supplies the consent-events orchestrator step, with a disabled-account lock, bounded transaction and strict host policy. The host must serialize finalization with withdrawal, verify legal retention/holds and enforce a durable barrier. No automatic final erasure or backup cleanup.
