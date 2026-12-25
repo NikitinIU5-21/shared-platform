@@ -24,6 +24,20 @@ final class PdoTelegramPhoneProofStore
         $s=$this->pdo->prepare('INSERT IGNORE INTO shared_auth_telegram_phone_updates(application_id,bot_id,update_id,expires_at) VALUES(?,?,?,UNIX_TIMESTAMP()+86400)');
         $s->execute([$this->app,$this->bot,$id]);return $s->rowCount()===1;
     }
+    /** Release a failed start so the same authenticated update can be retried. */
+    public function releaseFailedStart(int $id,string $token,string $chat):void
+    {
+        $this->pdo->beginTransaction();
+        try{
+            $s=$this->pdo->prepare('UPDATE shared_auth_telegram_phone_proofs SET chat_id=NULL WHERE application_id=? AND bot_id=? AND challenge_digest=? AND chat_id=? AND proved_at IS NULL AND consumed_at IS NULL');
+            $s->execute([$this->app,$this->bot,$this->digest('challenge',$token),$chat]);
+            if($s->rowCount()===1){
+                $s=$this->pdo->prepare('DELETE FROM shared_auth_telegram_phone_updates WHERE application_id=? AND bot_id=? AND update_id=?');
+                $s->execute([$this->app,$this->bot,$id]);
+            }
+            $this->pdo->commit();
+        }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
     public function begin(string $binding,string $phone,string $purpose='registration'):string
     {
         if(!preg_match('/^[a-f0-9]{64}$/D',$binding)||!preg_match('/^\\+[1-9][0-9]{6,14}$/D',$phone))
