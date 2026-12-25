@@ -1,0 +1,26 @@
+name: Consent MySQL
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  consent:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_only
+          MYSQL_DATABASE: consent_test
+          MYSQL_USER: ci_user
+          MYSQL_PASSWORD: ci_only_password
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - run: find php/consent-core -name '*.php' -exec php -l {} \;
+      - run: php php/consent-core/tests/mysql.php
+        env:
+          TEST_MYSQL_DSN: mysql:host=127.0.0.1;port=3306;dbname=consent_test;charset=utf8mb4
+          TEST_MYSQL_USER: ci_user
+          TEST_MYSQL_PASSWORD: ci_only_password

@@ -21,7 +21,8 @@
       "SharedPlatform\\Media\\": "php/media-core/src/",
       "SharedPlatform\\Backup\\": "php/backup-core/src/",
       "SharedPlatform\\Crm\\": "php/crm-core/src/",
-      "SharedPlatform\\ApiCore\\": "packages/api-core/"
+      "SharedPlatform\\ApiCore\\": "packages/api-core/",
+      "SharedPlatform\\Consent\\": "php/consent-core/src/"
     },
     "classmap": [
       "packages/api-core/ApiHandler.php"
