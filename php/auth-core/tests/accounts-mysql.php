@@ -745,3 +745,21 @@ dbAccountCheck($blocked&&!$otherPdo->inTransaction());
 dbAccountCheck(!$otherStore->confirm($claimApp,$locked['claimId'],$locked['credential'],$lockedCode,$proof,
     static function():bool{throw new RuntimeException('Consumed claim reached finalizer');}));
 echo "MySQL registration claim lock isolation passed\n";
+
+require_once __DIR__.'/../src/ContactPasswordLogin.php';
+$dummyContactHash=password_hash('synthetic-dummy',PASSWORD_ARGON2ID,['memory_cost'=>65536,'time_cost'=>3,'threads'=>1]);
+$contactLogin=new \SharedPlatform\Auth\ContactPasswordLogin(new PdoAccountStore($pdo),$claimApp,'test-key',static fn($id)=>$encKey,$lookupKey,$dummyContactHash);
+$emailInput=['channel'=>'email','contact'=>' STUDENT@example.test ','password'=>$input['password']];
+$logged=$contactLogin->login($emailInput);
+dbAccountCheck($logged['authenticated']&&$logged['subjectId']===$createdClaim['subjectId']);
+dbAccountCheck(!$contactLogin->login(array_replace($emailInput,['password'=>'wrong-password']))['authenticated']);
+dbAccountCheck(!$contactLogin->login(array_replace($emailInput,['contact'=>'missing@example.test']))['authenticated']);
+$phone=$issuer->issue('phone','+12025550123');$phoneCode=$delivered;
+$phoneAccount=$verifier->confirm($phone['claimId'],$phone['credential'],$phoneCode,$input);
+dbAccountCheck($phoneAccount['created']);
+$phoneLogin=$contactLogin->login(['channel'=>'phone','contact'=>'+1 (202) 555-0123','password'=>$input['password']]);
+dbAccountCheck($phoneLogin['authenticated']&&$phoneLogin['subjectId']===$phoneAccount['subjectId']);
+$unverified=$profile->setContact($createdClaim['subjectId'],'email','unverified@example.test');
+dbAccountCheck(is_string($unverified));
+dbAccountCheck(!$contactLogin->login(array_replace($emailInput,['contact'=>'unverified@example.test']))['authenticated']);
+echo "MySQL contact password login passed\n";
