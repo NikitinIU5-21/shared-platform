@@ -59,6 +59,7 @@ final class VerifiedRegistration
                 $e=json_decode($row['destination_envelope'],true,16,JSON_THROW_ON_ERROR);
                 $payload=json_decode(Envelope::decrypt($e,($this->keyResolver)($e['keyId']),$e['keyId'],
                     ['applicationId'=>$this->applicationId,'ownerId'=>$claimId,'objectId'=>'registration-destination']),true,16,JSON_THROW_ON_ERROR);
+                if(($payload['onboardingSubject']??null)!==$subject)return false;
                 $value=$payload['value']??null;
                 if(!is_string($value)||!in_array($row['channel'],['email','phone'],true))return false;
                 $digest=hash_hmac('sha256',$this->applicationId."\0".$row['channel']."\0".$value,$this->lookupKey);
