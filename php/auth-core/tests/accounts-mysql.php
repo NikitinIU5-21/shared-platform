@@ -843,6 +843,12 @@ $wrong=$activationCode==='000000'?'111111':'000000';
 dbAccountCheck(!$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$wrong)['activated']);
 $activated=$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$activationCode);
 dbAccountCheck($activated['activated']&&$activated['subjectId']===$deferredResult['subjectId']);
+dbAccountCheck(preg_match('/\\A[a-f0-9]{64}\\z/D',$activated['token'])===1);
+$activationSession=$pdo->prepare('SELECT subject_id,expires_at-created_at AS ttl FROM shared_auth_sessions WHERE application_id=? AND digest=?');
+$activationSession->execute([$claimApp,hash('sha256',$activated['token'])]);
+$sessionRow=$activationSession->fetch(\PDO::FETCH_ASSOC);
+dbAccountCheck($sessionRow['subject_id']===$deferredResult['subjectId']&&(int)$sessionRow['ttl']===86400);
+
 dbAccountCheck($onboarding->resolve($claimApp,$deferredResult['token'])===null);
 dbAccountCheck(!$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$activationCode)['activated']);
 dbAccountCheck($contactLogin->login(['channel'=>'email','contact'=>'deferred@example.test','password'=>'test-passphrase'])['subjectId']===$deferredResult['subjectId']);
