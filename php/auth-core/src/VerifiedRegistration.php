@@ -76,4 +76,31 @@ final class VerifiedRegistration
         return $ok?['activated'=>true,'subjectId'=>$subject,'token'=>$token,'ttlSeconds'=>86400]:['activated'=>false];
     }
 
+
+    /** Trusted server boundary: proof consumption and activation share one transaction.
+     * Caller must supply a store scoped to this application and the configured bot.
+     */
+    public function activateTelegram(string $onboardingToken,string $challenge,string $phone,PdoTelegramPhoneProofStore $proof,?string $source=null):array
+    {
+        if($this->guard!==null&&($source===null||!$this->guard->allowConfirm($source)))return ['activated'=>false];
+        if(!$proof->belongsTo($this->applicationId,$this->pdo))return ['activated'=>false];
+        $session=(new PdoOnboardingSessionStore($this->pdo))->resolve($this->applicationId,$onboardingToken);
+        if($session===null)return ['activated'=>false];
+        $subject=$session['subjectId'];$token=bin2hex(random_bytes(32));$contactId=bin2hex(random_bytes(32));
+        $this->pdo->beginTransaction();
+        try{
+            $chat=$proof->consume($challenge,hash('sha256',$onboardingToken),$phone);
+            if($chat===null){$this->pdo->rollBack();return ['activated'=>false];}
+            $digest=hash_hmac('sha256',$this->applicationId."\0phone\0".$phone,$this->lookupKey);
+            $envelope=Envelope::encrypt(json_encode(['value'=>$phone],JSON_THROW_ON_ERROR),($this->keyResolver)($this->keyId),$this->keyId,
+                ['applicationId'=>$this->applicationId,'ownerId'=>$subject,'objectId'=>$contactId]);
+            $ok=(new PdoAccountStore($this->pdo))->activatePendingWithContact(['applicationId'=>$this->applicationId,'subjectId'=>$subject,
+                'contactId'=>$contactId,'channel'=>'phone','lookupDigest'=>$digest,
+                'lookupKeyTag'=>hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey),
+                'envelope'=>$envelope],$onboardingToken,hash('sha256',$token));
+            if(!$ok){$this->pdo->rollBack();return ['activated'=>false];}
+            $this->pdo->commit();
+            return ['activated'=>true,'subjectId'=>$subject,'token'=>$token,'ttlSeconds'=>86400];
+        }catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
+    }
 }
