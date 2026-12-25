@@ -1,0 +1,14 @@
+# PHP/MySQL verified self-registration
+
+Draft PR #152. Target consumer: MyVocalDiary on PHP/MySQL, REG.RU. Existing consumers remain unchanged.
+
+## Flow
+RegistrationClaimIssuer normalizes email or E.164 phone, seals destination with Envelope, stores nonexclusive claim and sends a six-digit code via trusted delivery callback. Credential is random 32 bytes, stored as SHA-256; code is scoped HMAC. TTL 600 seconds, five attempts.
+VerifiedRegistration enforces open self-registration policy, prepares account using AccountRegistration, then confirms under MySQL row lock. PdoAccountStore inserts active account and verified contact in caller transaction. Duplicate contact causes rollback. Claim is consumed in the same transaction. Lookup transition blocks finalization; changed lookup key invalidates outstanding claims.
+
+## Boundaries
+Internal services only. Never expose raw preparation/finalizer methods as HTTP endpoints. Caller must enforce request security, rate limits before issuance and expensive password hashing, safe delivery and generic responses. Use the same application scope and PDO connection throughout. No real personal data or production deployment yet.
+Deferred verification is a separate unresolved flow; do not mark unverified contacts verified. Contact-based password login, role assignment and product UI integration remain pending. SMS provider not selected.
+
+## Verification
+CI #880 passed at aeef12b: secret scope, MySQL registration, duplicate rollback, replay, expiry, attempt exhaustion and invalid credential. Rollback/retry test at 6064296 awaiting CI #881. Concurrent independent connection tests, application scope mismatch checks, migration lifecycle/cleanup and production gates remain required.
