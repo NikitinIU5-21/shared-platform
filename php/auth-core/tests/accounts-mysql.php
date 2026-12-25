@@ -858,3 +858,22 @@ dbAccountCheck(!$verifier->activate($duplicatePending['token'],$duplicateClaim['
 dbAccountCheck($authStore->findBySubject($claimApp,$duplicatePending['subjectId'])['status']==='pending');
 dbAccountCheck($onboarding->resolve($claimApp,$duplicatePending['token'])!==null);
 echo "MySQL deferred activation passed\n";
+
+require_once __DIR__.'/../../security-core/src/RateLimitStore.php';
+require_once __DIR__.'/../../security-core/src/PdoRateLimitStore.php';
+require_once __DIR__.'/../../security-core/src/RateLimiter.php';
+require_once __DIR__.'/../src/RegistrationRateGuard.php';
+$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/007_request_security.sql'));
+$rateLimiter=new \SharedPlatform\Security\RateLimiter(new \SharedPlatform\Security\PdoRateLimitStore($pdo,$claimApp),$claimApp,random_bytes(32),static fn():int=>1800000000);
+$guard=new \SharedPlatform\Auth\RegistrationRateGuard($rateLimiter);
+$guardedIssuer=new \SharedPlatform\Auth\RegistrationClaimIssuer(new \SharedPlatform\Auth\PdoRegistrationClaimStore($pdo),$claimApp,$codeKey,$lookupKey,$encKey,'test-key',static fn(array $message):bool=>true,$guard);
+dbAccountCheck(!$guardedIssuer->issue('email','limit@example.test')['issued']);
+foreach(['LIMIT@example.test','limit@example.test',' limit@example.test '] as $destination){
+    dbAccountCheck($guardedIssuer->issue('email',$destination,'source-a')['issued']);
+}
+dbAccountCheck(!$guardedIssuer->issue('email','limit@example.test','source-b')['issued']);
+for($i=0;$i<10;$i++)dbAccountCheck($guard->allowBegin('source-c'));
+dbAccountCheck(!$guard->allowBegin('source-c'));
+for($i=0;$i<30;$i++)dbAccountCheck($guard->allowConfirm('source-d'));
+dbAccountCheck(!$guard->allowConfirm('source-d'));
+echo "MySQL registration rate limits passed\n";
