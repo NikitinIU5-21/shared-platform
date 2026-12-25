@@ -20,6 +20,8 @@ final class TelegramPhoneWebhook
             if(array_key_exists($field,$m))return false;
         $chat=(string)$id;
         if(($this->allowChat)($chat)!==true)return false;
+        $updateId=$update['update_id']??null;
+        if(!is_int($updateId)||!$this->store->reserveUpdate($updateId))return false;
         if(isset($m['contact']))return $this->store->proveContact($update);
         $text=$m['text']??null;
         if(!is_string($text)||!preg_match('/\A\/start ([a-f0-9]{64})\z/D',$text,$match))return false;
