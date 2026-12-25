@@ -700,3 +700,15 @@ $expired=$issuer->issue('email','expired@example.test');$expiredCode=$delivered;
 $s=$pdo->prepare('UPDATE shared_auth_registration_claims SET expires_at=UNIX_TIMESTAMP()-1 WHERE application_id=? AND claim_id=?');$s->execute([$claimApp,$expired['claimId']]);
 dbAccountCheck(!$verifier->confirm($expired['claimId'],$expired['credential'],$expiredCode,$input)['created']);
 echo "MySQL verified registration passed\n";
+
+$limited=$issuer->issue('email','limited@example.test');$limitedCode=$delivered;
+$wrong=$limitedCode==='000000'?'111111':'000000';
+$attempts=$pdo->prepare('SELECT attempts_remaining FROM shared_auth_registration_claims WHERE application_id=? AND claim_id=?');
+dbAccountCheck(!$verifier->confirm($limited['claimId'],str_repeat('0',64),$wrong,$input)['created']);
+$attempts->execute([$claimApp,$limited['claimId']]);dbAccountCheck((int)$attempts->fetchColumn()===5);
+for($i=0;$i<5;$i++){
+    dbAccountCheck(!$verifier->confirm($limited['claimId'],$limited['credential'],$wrong,$input)['created']);
+    $attempts->execute([$claimApp,$limited['claimId']]);dbAccountCheck((int)$attempts->fetchColumn()===4-$i);
+}
+dbAccountCheck(!$verifier->confirm($limited['claimId'],$limited['credential'],$limitedCode,$input)['created']);
+echo "MySQL registration attempt limits passed\n";
