@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-namespace SharedPlatform\\Auth;
+namespace SharedPlatform\Auth;
 
 /**
  * Public registration orchestration for unverified email/phone.
@@ -17,7 +17,7 @@ final class PendingContactRegistration
         private int $minPasswordLength=15,
         private int $ttlSeconds=3600
     ) {
-        if($ttlSeconds<60||$ttlSeconds>86400)throw new \\InvalidArgumentException('Invalid onboarding TTL');
+        if($ttlSeconds<60||$ttlSeconds>86400)throw new \InvalidArgumentException('Invalid onboarding TTL');
     }
     private static function uuid():string
     {
@@ -25,7 +25,7 @@ final class PendingContactRegistration
         $h=bin2hex($b);return substr($h,0,8).'-'.substr($h,8,4).'-'.substr($h,12,4).'-'.substr($h,16,4).'-'.substr($h,20);
     }
     /** Returns a generic result to avoid disclosing whether a verified contact is already registered. */
-    public function begin(array $input,?string $source=null,?\\Closure $persistProductData=null):array
+    public function begin(array $input,?string $source=null,?\Closure $persistProductData=null):array
     {
         $channel=$input['channel']??null;$contact=$input['contact']??null;
         if(!in_array($channel,['email','phone'],true)||!is_string($contact)||$contact==='')
@@ -46,7 +46,7 @@ final class PendingContactRegistration
             $claim=$this->profiles->preparePendingContactClaim($record['subjectId'],$channel,$contact,self::uuid());
             $session=$this->store->createPendingWithContactClaim($record,$claim,$this->ttlSeconds,$persistProductData);
             return $session===null?['created'=>false,'reason'=>'unavailable']:['created'=>true]+$session;
-        }catch(\\InvalidArgumentException $e){
+        }catch(\InvalidArgumentException $e){
             return ['created'=>false,'reason'=>'unavailable'];
         }
     }
