@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace SharedPlatform\Auth;
 
-/** Trusted maintenance job. Does not delete accounts or active credentials. */
+/** Trusted maintenance job. Purges expired claims/sessions and aged unverified pending accounts only. */
 final class PdoRegistrationCleanup
 {
     public function __construct(private \PDO $pdo)
