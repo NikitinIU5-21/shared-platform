@@ -74,4 +74,21 @@ final class Transports
             }catch(\Throwable){return false;}
         };
     }
+
+    /** Immediate authentication interaction, not a queued notification. */
+    public static function telegramContactRequest(string $botToken,int $timeoutMs=5000,?\Closure $http=null):\Closure
+    {
+        if(strlen($botToken)>256||!preg_match('/\A[0-9]{1,20}:[A-Za-z0-9_-]{20,200}\z/D',$botToken)||$timeoutMs<1000||$timeoutMs>15000)
+            throw new \InvalidArgumentException('Invalid Telegram configuration');
+        $url='https://api.telegram.org/bot'.$botToken.'/sendMessage';$post=$http??self::post(...);
+        return static function(string $id)use($url,$post,$timeoutMs):bool{
+            if(!preg_match('/\A[1-9][0-9]{0,15}\z/D',$id)||$id>4503599627370495)return false;
+            try{
+                $r=$post($url,json_encode(['chat_id'=>(int)$id,'text'=>'Подтвердите свой номер телефона кнопкой ниже.','protect_content'=>true,
+                    'reply_markup'=>['keyboard'=>[[['text'=>'Поделиться своим номером','request_contact'=>true]]],'resize_keyboard'=>true,'one_time_keyboard'=>true]],JSON_THROW_ON_ERROR),$timeoutMs);
+                return ($r['ok']??null)===true&&is_int($r['result']['message_id']??null)&&$r['result']['message_id']>0&&
+                    ($r['result']['chat']['type']??null)==='private'&&(string)($r['result']['chat']['id']??'')===$id;
+            }catch(\Throwable){return false;}
+        };
+    }
 }
