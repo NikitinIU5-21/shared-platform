@@ -41,8 +41,9 @@ final class PdoPendingContactClaimStore
             !self::validId($claim['claimId'])||!in_array($claim['channel'],['email','phone'],true)||
             !self::validDigest($claim['lookupKeyTag'])||!self::validDigest($claim['lookupDigest'])||
             !is_array($claim['envelope'])||($claim['envelope']['version']??null)!==1||
-            !is_string($claim['envelope']['ciphertext']??null)||
-            !is_string($claim['envelope']['keyId']??null))
+            !is_string($claim['envelope']['keyId']??null)||
+            !is_string($claim['envelope']['iv']??null)||!is_string($claim['envelope']['tag']??null)||
+            !is_string($claim['envelope']['data']??null))
             throw new \\InvalidArgumentException('Invalid pending claim');
         $ttl=$claim['ttlSeconds']??3600;
         if(!is_int($ttl)||$ttl<60||$ttl>86400)throw new \\InvalidArgumentException('Invalid claim lifetime');
