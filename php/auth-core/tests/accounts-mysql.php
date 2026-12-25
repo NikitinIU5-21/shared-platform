@@ -833,3 +833,18 @@ dbAccountCheck(!$trustedLogin->login(['login'=>$deferredAccount['login'],'passwo
 $closedDeferred=new \SharedPlatform\Auth\DeferredRegistration($authStore,$claimApp,['mode'=>'closed','allowAdminCreation'=>false],8);
 dbAccountCheck($closedDeferred->begin(['displayName'=>'Denied synthetic','password'=>'test-passphrase'])===['created'=>false]);
 echo "MySQL deferred registration passed\n";
+
+$activationClaim=$issuer->issue('email','deferred@example.test');$activationCode=$delivered;
+$wrong=$activationCode==='000000'?'111111':'000000';
+dbAccountCheck(!$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$wrong)['activated']);
+$activated=$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$activationCode);
+dbAccountCheck($activated['activated']&&$activated['subjectId']===$deferredResult['subjectId']);
+dbAccountCheck($onboarding->resolve($claimApp,$deferredResult['token'])===null);
+dbAccountCheck(!$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$activationCode)['activated']);
+dbAccountCheck($contactLogin->login(['channel'=>'email','contact'=>'deferred@example.test','password'=>'test-passphrase'])['subjectId']===$deferredResult['subjectId']);
+$duplicatePending=$deferred->begin(['displayName'=>'Duplicate synthetic','password'=>'test-passphrase']);
+$duplicateClaim=$issuer->issue('email','deferred@example.test');$duplicateCode=$delivered;
+dbAccountCheck(!$verifier->activate($duplicatePending['token'],$duplicateClaim['claimId'],$duplicateClaim['credential'],$duplicateCode)['activated']);
+dbAccountCheck($authStore->findBySubject($claimApp,$duplicatePending['subjectId'])['status']==='pending');
+dbAccountCheck($onboarding->resolve($claimApp,$duplicatePending['token'])!==null);
+echo "MySQL deferred activation passed\n";
