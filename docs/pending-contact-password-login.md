@@ -74,3 +74,8 @@ Schema migration first; deploy library and app integration with registration dis
 ## Migration 036 storage notes
 
 Migration `036_pending_contact_claims.sql` creates app-scoped storage with an authenticated-encryption envelope, HMAC lookup digest, bounded attempts, explicit lifecycle state and a generated nullable active digest enforcing one active claim per application/channel/key-tag/digest. Expired claims must be atomically transitioned to `expired` before a new claim is accepted; do not rely on a time-dependent generated index. Until a reviewed cleanup worker exists, expired active rows fail closed and may temporarily block reuse. Key rotation must use the existing contact lookup campaign and must not allow parallel active claims under different key tags; implementation must check every accepted lookup key version under a shared lock before insert.
+
+
+## Canonical lookup integration
+
+Pending registration and pending password re-entry must use `ProfileService::preparePendingContactClaim()` and `ProfileService::pendingContactLookup()` respectively. This keeps normalization, HMAC digest derivation, encryption envelope AAD and key-version transition behavior inside the existing profile security boundary. Pending login must not accept lookup digests or tags from an HTTP caller and must fail closed while lookup-key transition is configured.
