@@ -89,6 +89,13 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
         return $r?['applicationId'=>$r['application_id'],'subjectId'=>$r['subject_id'],'login'=>$r['login'],
             'displayName'=>$r['display_name'],'passwordHash'=>$r['password_hash'],'status'=>$r['status']]:null;
     }
+    public function findBySubject(string $applicationId,string $subjectId):?array
+    {
+        $r=$this->run("SELECT application_id,subject_id,login,display_name,password_hash,status FROM shared_auth_accounts WHERE application_id=? AND subject_id=?",
+            [$applicationId,$subjectId])->fetch(\PDO::FETCH_ASSOC);
+        return $r?['applicationId'=>$r['application_id'],'subjectId'=>$r['subject_id'],'login'=>$r['login'],
+            'displayName'=>$r['display_name'],'passwordHash'=>$r['password_hash'],'status'=>$r['status']]:null;
+    }
     public function activatePending(string $applicationId,string $subjectId):bool
     {
         return $this->run("UPDATE shared_auth_accounts SET status='active',updated_at=UNIX_TIMESTAMP() WHERE application_id=? AND subject_id=? AND status='pending'",
