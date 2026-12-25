@@ -96,3 +96,15 @@ $retryUpdate=$start;$retryUpdate['update_id']=102;$retryUpdate['message']['text'
 check(!$retry->handle($secret,$retryUpdate),'temporary delivery failure');
 check($retry->handle($secret,$retryUpdate),'retry after delivery failure');
 check(!$retry->handle($secret,$retryUpdate)&&$attempts===2,'successful delivery not repeated');
+
+$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/007_request_security.sql'));
+$limiter=new \SharedPlatform\Security\RateLimiter(new \SharedPlatform\Security\PdoRateLimitStore($pdo),$app,random_bytes(32));
+$guard=new \SharedPlatform\Auth\TelegramProofRateGuard($limiter);
+$issuer=new \SharedPlatform\Auth\TelegramProofIssuer($s,$guard,'SyntheticTestBot');
+for($i=0;$i<3;$i++){
+    $issued=$issuer->issue('source-test',$b,$phone,'registration');
+    check(is_array($issued)&&$issued['url']==='https://t.me/SyntheticTestBot?start='.$issued['challenge']&&$issued['ttlSeconds']===600,'rate limited deep link');
+}
+check($issuer->issue('other-source',$b,$phone,'recovery')===null,'phone limit shared across purposes');
+for($i=0;$i<20;$i++)check($guard->allowChat('12345'),'webhook within limit');
+check(!$guard->allowChat('12345'),'webhook limit exceeded');
