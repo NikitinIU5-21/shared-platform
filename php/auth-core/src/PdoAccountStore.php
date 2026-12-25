@@ -104,9 +104,19 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     public function commitSessionIfCurrent(array $snapshot,array $session):bool
     {
         return $this->transaction(function()use($snapshot,$session):bool{
+            if(isset($snapshot['contact'])){
+                $c=$snapshot['contact'];
+                $this->legacyLookupLock($snapshot['applicationId'],$c['lookupKeyTag']);
+            }
             $a=$this->run("SELECT login,password_hash,status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE",
                 [$snapshot['applicationId'],$snapshot['subjectId']])->fetch(\PDO::FETCH_ASSOC);
             if(!$a||$a['status']!=='active'||$a['login']!==$snapshot['login']||$a['password_hash']!==$snapshot['passwordHash'])return false;
+            if(isset($snapshot['contact'])){
+                $c=$snapshot['contact'];
+                $row=$this->run("SELECT contact_id FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND channel=? AND lookup_digest=? AND verified_at IS NOT NULL FOR UPDATE",
+                    [$snapshot['applicationId'],$snapshot['subjectId'],$c['contactId'],$c['channel'],$c['lookupDigest']])->fetch(\PDO::FETCH_ASSOC);
+                if(!$row)return false;
+            }
             $this->run("INSERT INTO shared_auth_sessions (application_id,digest,subject_id,created_at,expires_at) VALUES (?,?,?,?,?)",
                 [$session['applicationId'],$session['digest'],$session['subjectId'],$session['createdAt'],$session['expiresAt']]);
             return true;
