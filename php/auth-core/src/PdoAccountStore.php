@@ -58,6 +58,19 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
             return true;
         });}catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
     }
+    /** Trusted open-registration boundary; policy and input validation precede this call. */
+    public function createPendingWithOnboarding(array $record,int $ttl=3600):?array
+    {
+        if(($record['status']??null)!=='pending'||$ttl<60||$ttl>86400)throw new \InvalidArgumentException('Invalid pending registration');
+        $token=bin2hex(random_bytes(32));
+        try{return $this->transaction(function()use($record,$ttl,$token):array{
+            $this->run("INSERT INTO shared_auth_accounts (application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES (?,?,?,?,?,'pending',UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
+                [$record['applicationId'],$record['subjectId'],$record['login'],$record['displayName'],$record['passwordHash']]);
+            $this->run('INSERT INTO shared_auth_onboarding_sessions(application_id,credential_digest,subject_id,created_at,expires_at) VALUES (?,?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?)',
+                [$record['applicationId'],hash('sha256',$token),$record['subjectId'],$ttl]);
+            return ['subjectId'=>$record['subjectId'],'token'=>$token,'ttlSeconds'=>$ttl,'scope'=>'onboarding'];
+        });}catch(\PDOException $e){if(self::duplicate($e))return null;throw $e;}
+    }
     /** Trusted proof finalizer only; caller owns transaction and must roll back on false. */
     public function insertVerifiedRegistration(array $record,array $contact):bool
     {
