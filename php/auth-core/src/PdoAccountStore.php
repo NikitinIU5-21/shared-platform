@@ -72,9 +72,10 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
         });}catch(\PDOException $e){if(self::duplicate($e))return null;throw $e;}
     }
     /** Trusted proof finalizer; caller must roll back on false. */
-    public function activatePendingWithContact(array $contact,string $onboardingToken):bool
+    public function activatePendingWithContact(array $contact,string $onboardingToken,?string $sessionDigest=null,int $ttlSeconds=86400):bool
     {
         if(!$this->pdo->inTransaction())throw new \LogicException('Activation requires caller transaction');
+        if($sessionDigest!==null&&(!preg_match('/\A[a-f0-9]{64}\z/D',$sessionDigest)||$ttlSeconds<60||$ttlSeconds>2592000))throw new \InvalidArgumentException('Invalid activation session');
         if(!preg_match('/\A[a-f0-9]{64}\z/D',$onboardingToken)||!in_array($contact['channel'],['email','phone'],true))return false;
         $app=$contact['applicationId'];$subject=$contact['subjectId'];
         $this->legacyLookupLock($app,$contact['lookupKeyTag']);
@@ -87,6 +88,7 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
                 [$app,$contact['contactId'],$subject,$contact['channel'],$contact['lookupDigest'],json_encode($contact['envelope'],JSON_THROW_ON_ERROR)]);
             if($this->run("UPDATE shared_auth_accounts SET status='active',updated_at=UNIX_TIMESTAMP() WHERE application_id=? AND subject_id=? AND status='pending'",[$app,$subject])->rowCount()!==1)return false;
             $this->run('UPDATE shared_auth_onboarding_sessions SET revoked_at=UNIX_TIMESTAMP() WHERE application_id=? AND subject_id=? AND revoked_at IS NULL',[$app,$subject]);
+            if($sessionDigest!==null)$this->run('INSERT INTO shared_auth_sessions (application_id,digest,subject_id,created_at,expires_at) VALUES (?,?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?)',[$app,$sessionDigest,$subject,$ttlSeconds]);
             return true;
         }catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
     }
