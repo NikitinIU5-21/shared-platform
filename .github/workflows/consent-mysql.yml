@@ -24,9 +24,11 @@ jobs:
           TEST_MYSQL_DSN: mysql:host=127.0.0.1;port=3306;dbname=consent_test;charset=utf8mb4
           TEST_MYSQL_USER: ci_user
           TEST_MYSQL_PASSWORD: ci_only_password
+      - name: Create isolated Telegram test database
+        run: docker exec ${{ job.services.mysql.id }} mysql -uroot -pci_root_only -e "CREATE DATABASE telegram_test; GRANT ALL ON telegram_test.* TO 'ci_user'@'%';"
       - run: composer install --no-interaction --no-progress --no-scripts
       - run: php php/auth-core/tests/telegram-proof-mysql.php
         env:
-          TEST_MYSQL_DSN: mysql:host=127.0.0.1;port=3306;dbname=consent_test;charset=utf8mb4
+          TEST_MYSQL_DSN: mysql:host=127.0.0.1;port=3306;dbname=telegram_test;charset=utf8mb4
           TEST_MYSQL_USER: ci_user
           TEST_MYSQL_PASSWORD: ci_only_password
