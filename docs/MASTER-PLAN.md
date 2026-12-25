@@ -242,3 +242,6 @@ MyVocalDiary использует PHP/MySQL/PWA на REG.RU; Dell — целев
 
 ### Consent lifecycle checkpoint — 25.12.2026
 PR #159 adds bounded subject export/cleanup primitives and tests; CI pending at commit 4dc8d0a. Orchestrator wiring, write barrier, legal retention and backup inventory remain open under #155. No production authorization.
+
+### Consent deletion adapter — 25.12.2026
+PR #160 implements account-locked acceptance/withdrawal and bounded ConsentDeletionStep. Initial CI green (51798558025, 51798558049); expanded withdrawal tests pending at 3594e77. Product wiring, finalization race protection, legal retention and backup inventory remain open under #155.
