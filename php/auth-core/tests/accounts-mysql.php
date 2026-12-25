@@ -712,3 +712,15 @@ for($i=0;$i<5;$i++){
 }
 dbAccountCheck(!$verifier->confirm($limited['claimId'],$limited['credential'],$limitedCode,$input)['created']);
 echo "MySQL registration attempt limits passed\n";
+
+$retry=$issuer->issue('email','retry@example.test');$retryCode=$delivered;
+$claimStore=new \SharedPlatform\Auth\PdoRegistrationClaimStore($pdo);
+$proof=new \SharedPlatform\Auth\RegistrationClaimCode($claimApp,$codeKey);
+dbAccountCheck(!$claimStore->confirm($claimApp,$retry['claimId'],$retry['credential'],$retryCode,$proof,
+    static function(PDO $db,array $row):bool{
+        $s=$db->prepare('UPDATE shared_auth_registration_claims SET attempts_remaining=0 WHERE application_id=? AND claim_id=?');
+        $s->execute([$row['application_id'],$row['claim_id']]);return false;
+    }));
+$attempts->execute([$claimApp,$retry['claimId']]);dbAccountCheck((int)$attempts->fetchColumn()===5);
+dbAccountCheck($verifier->confirm($retry['claimId'],$retry['credential'],$retryCode,$input)['created']);
+echo "MySQL registration finalizer rollback passed\n";
