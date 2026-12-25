@@ -775,3 +775,19 @@ dbAccountCheck($profile->deleteContact($account['subjectId'],$verified['contactI
 dbAccountCheck(!$trustedLogin->loginWithVerifiedContact(['login'=>$account['login'],'password'=>$input['password']],$contactSnapshot)['authenticated']);
 dbAccountCheck(!$contactLogin->login($emailInput)['authenticated']);
 echo "MySQL stale contact snapshot rejection passed\n";
+
+require_once __DIR__.'/../src/AccountRecovery.php';
+$resetService=new \SharedPlatform\Auth\PasswordReset($authStore,$claimApp,900,null,8);
+$recoveryMessage=null;$recoveryToken=null;
+$recovery=new \SharedPlatform\Auth\AccountRecovery($profile,$resetService,
+    static function(array $proof)use(&$recoveryToken):string{$recoveryToken=$proof['token'];return 'https://example.test/reset?token='.$proof['token'];},
+    static function(array $message)use(&$recoveryMessage):void{$recoveryMessage=$message;});
+dbAccountCheck($recovery->request(['channel'=>'email','contact'=>'unverified@example.test'])===['requested'=>true]);
+dbAccountCheck($recoveryMessage===null);
+dbAccountCheck($recovery->request(['channel'=>'phone','contact'=>'+12025550123'])===['requested'=>true]);
+dbAccountCheck($recoveryMessage['destination']==='+12025550123'&&is_string($recoveryToken));
+dbAccountCheck($resetService->redeem(['token'=>$recoveryToken,'newPassword'=>'new-passphrase'])['reset']);
+dbAccountCheck(!$resetService->redeem(['token'=>$recoveryToken,'newPassword'=>'other-passphrase'])['reset']);
+dbAccountCheck(!$contactLogin->login(['channel'=>'phone','contact'=>'+12025550123','password'=>$input['password']])['authenticated']);
+dbAccountCheck($contactLogin->login(['channel'=>'phone','contact'=>'+12025550123','password'=>'new-passphrase'])['authenticated']);
+echo "MySQL registered contact recovery passed\n";
