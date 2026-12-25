@@ -1,0 +1,29 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../src/TelegramContactProof.php';
+require __DIR__.'/../src/PdoTelegramPhoneProofStore.php';
+use SharedPlatform\Auth\PdoTelegramPhoneProofStore as Store;
+function check(bool $ok,string $label):void{if(!$ok)throw new RuntimeException($label);echo "OK $label\n";}
+$pdo=new PDO(getenv('TEST_MYSQL_DSN'),getenv('TEST_MYSQL_USER'),getenv('TEST_MYSQL_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
+$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/037_telegram_phone_proof.sql'));
+$key=random_bytes(32);$app='test-'.bin2hex(random_bytes(8));$s=new Store($pdo,$app,'123',$key);
+$other=new Store($pdo,$app.'-other','123',$key);$otherBot=new Store($pdo,$app,'124',$key);
+$b=bin2hex(random_bytes(32));$phone='+79991234567';$t=$s->begin($b,$phone);
+$u=['message'=>['chat'=>['type'=>'private','id'=>12345],'from'=>['id'=>12345,'is_bot'=>false],'contact'=>['user_id'=>12345,'phone_number'=>'79991234567']]];
+check(!$other->claim($t,'12345'),'app isolation');
+check(!$otherBot->claim($t,'12345'),'bot isolation');
+check($s->claim($t,'12345'),'claim');
+check(!$s->claim($t,'12346'),'claim replay');
+$pdo->beginTransaction();check($s->consume($t,$b,$phone)===null,'unproved');$pdo->commit();
+check(!$s->prove($t,'+79991234568',$u),'wrong phone');
+check($s->prove($t,$phone,$u),'proof');
+check(!$s->prove($t,$phone,$u),'proof replay');
+$pdo->beginTransaction();
+check($s->consume($t,str_repeat('a',64),$phone)===null,'wrong binding');
+check($s->consume($t,$b,$phone)==='12345','consume');
+$pdo->rollBack();
+$pdo->beginTransaction();check($s->consume($t,$b,$phone)==='12345','rollback restores proof');$pdo->commit();
+$pdo->beginTransaction();check($s->consume($t,$b,$phone)===null,'consume replay');$pdo->commit();
+$expired=$s->begin($b,$phone);
+$q=$pdo->prepare('UPDATE shared_auth_telegram_phone_proofs SET expires_at=0 WHERE application_id=?');$q->execute([$app]);
+check(!$s->claim($expired,'12345'),'expired');
