@@ -895,3 +895,30 @@ dbAccountCheck((int)$checkClaim->fetchColumn()===1);
 dbAccountCheck($onboarding->resolve($claimApp,$duplicatePending['token'])!==null);
 dbAccountCheck($authStore->findBySubject($claimApp,$deferredResult['subjectId'])['status']==='active');
 echo "MySQL expired registration cleanup passed\n";
+
+$pdo->exec('CREATE TABLE test_registration_extension (application_id VARCHAR(256) NOT NULL,subject_id VARCHAR(256) NOT NULL,PRIMARY KEY(application_id,subject_id)) ENGINE=InnoDB');
+$persist=static function(\PDO $db,string $app,string $subject):void{
+    dbAccountCheck($db->inTransaction());
+    $db->prepare('INSERT INTO test_registration_extension VALUES (?,?)')->execute([$app,$subject]);
+};
+$extended=$deferred->begin(['displayName'=>'Extended synthetic','password'=>'test-passphrase'],null,$persist);
+dbAccountCheck($extended['created']);
+$check=$pdo->prepare('SELECT COUNT(*) FROM test_registration_extension WHERE application_id=? AND subject_id=?');
+$check->execute([$claimApp,$extended['subjectId']]);
+dbAccountCheck((int)$check->fetchColumn()===1);
+$failedSubject=null;
+try{
+    $deferred->begin(['displayName'=>'Rollback synthetic','password'=>'test-passphrase'],null,
+        static function(\PDO $db,string $app,string $subject)use($persist,&$failedSubject):void{
+            $failedSubject=$subject;$persist($db,$app,$subject);
+            throw new \RuntimeException('synthetic product failure');
+        });
+    throw new \LogicException('Expected rollback');
+}catch(\RuntimeException $e){dbAccountCheck($e->getMessage()==='synthetic product failure');}
+dbAccountCheck(is_string($failedSubject));
+foreach(['shared_auth_accounts','shared_auth_onboarding_sessions','test_registration_extension'] as $table){
+    $check=$pdo->prepare("SELECT COUNT(*) FROM $table WHERE application_id=? AND subject_id=?");
+    $check->execute([$claimApp,$failedSubject]);
+    dbAccountCheck((int)$check->fetchColumn()===0);
+}
+echo "MySQL registration product extension atomicity passed\n";
