@@ -51,10 +51,11 @@ final class VerifiedRegistration
         $session=(new PdoOnboardingSessionStore($this->pdo))->resolve($this->applicationId,$onboardingToken);
         if($session===null)return ['activated'=>false];
         $subject=$session['subjectId'];
+        $token=bin2hex(random_bytes(32));
         $accounts=new PdoAccountStore($this->pdo);
         $claims=new PdoRegistrationClaimStore($this->pdo);
         $ok=$claims->confirm($this->applicationId,$claimId,$credential,$code,$this->proof,
-            function(\PDO $db,array $row)use($accounts,$subject,$claimId,$onboardingToken):bool{
+            function(\PDO $db,array $row)use($accounts,$subject,$claimId,$onboardingToken,$token):bool{
                 $e=json_decode($row['destination_envelope'],true,16,JSON_THROW_ON_ERROR);
                 $payload=json_decode(Envelope::decrypt($e,($this->keyResolver)($e['keyId']),$e['keyId'],
                     ['applicationId'=>$this->applicationId,'ownerId'=>$claimId,'objectId'=>'registration-destination']),true,16,JSON_THROW_ON_ERROR);
@@ -67,9 +68,9 @@ final class VerifiedRegistration
                 return $accounts->activatePendingWithContact(['applicationId'=>$this->applicationId,'subjectId'=>$subject,
                     'contactId'=>$claimId,'channel'=>$row['channel'],'lookupDigest'=>$digest,
                     'lookupKeyTag'=>hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey),
-                    'envelope'=>$envelope],$onboardingToken);
+                    'envelope'=>$envelope],$onboardingToken,hash('sha256',$token));
             });
-        return $ok?['activated'=>true,'subjectId'=>$subject]:['activated'=>false];
+        return $ok?['activated'=>true,'subjectId'=>$subject,'token'=>$token,'ttlSeconds'=>86400]:['activated'=>false];
     }
 
 }
