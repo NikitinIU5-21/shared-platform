@@ -86,7 +86,7 @@ final class VerifiedRegistration
         if(!$proof->belongsTo($this->applicationId,$this->pdo))return ['activated'=>false];
         $session=(new PdoOnboardingSessionStore($this->pdo))->resolve($this->applicationId,$onboardingToken);
         if($session===null)return ['activated'=>false];
-        $subject=$session['subjectId'];$token=bin2hex(random_bytes(32));$contactId=bin2hex(random_bytes(32));
+        $subject=$session['subjectId'];$token=bin2hex(random_bytes(32));$contactId=bin2hex(random_bytes(16));
         $this->pdo->beginTransaction();
         try{
             $chat=$proof->consume($challenge,hash('sha256',$onboardingToken),$phone);
