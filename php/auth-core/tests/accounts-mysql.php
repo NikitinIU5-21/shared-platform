@@ -763,3 +763,15 @@ $unverified=$profile->setContact($createdClaim['subjectId'],'email','unverified@
 dbAccountCheck(is_string($unverified));
 dbAccountCheck(!$contactLogin->login(array_replace($emailInput,['contact'=>'unverified@example.test']))['authenticated']);
 echo "MySQL contact password login passed\n";
+
+$authStore=new PdoAccountStore($pdo);
+$verified=$profile->getVerifiedContact('email','student@example.test');
+$account=$authStore->findBySubject($claimApp,$createdClaim['subjectId']);
+$contactSnapshot=['subjectId'=>$account['subjectId'],'contactId'=>$verified['contactId'],'channel'=>'email',
+    'lookupDigest'=>hash_hmac('sha256',$claimApp."\0email\0".$verified['value'],$lookupKey),
+    'lookupKeyTag'=>hash_hmac('sha256',"contact-lookup-staging-v1\0".$claimApp,$lookupKey)];
+$trustedLogin=new \SharedPlatform\Auth\PasswordLogin($authStore,$claimApp,$dummyContactHash);
+dbAccountCheck($profile->deleteContact($account['subjectId'],$verified['contactId']));
+dbAccountCheck(!$trustedLogin->loginWithVerifiedContact(['login'=>$account['login'],'password'=>$input['password']],$contactSnapshot)['authenticated']);
+dbAccountCheck(!$contactLogin->login($emailInput)['authenticated']);
+echo "MySQL stale contact snapshot rejection passed\n";
