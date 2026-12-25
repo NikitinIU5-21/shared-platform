@@ -863,7 +863,7 @@ require_once __DIR__.'/../../security-core/src/RateLimitStore.php';
 require_once __DIR__.'/../../security-core/src/PdoRateLimitStore.php';
 require_once __DIR__.'/../../security-core/src/RateLimiter.php';
 require_once __DIR__.'/../src/RegistrationRateGuard.php';
-$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/007_request_security.sql'));
+$pdo->exec(str_replace('CREATE TABLE ','CREATE TABLE IF NOT EXISTS ',file_get_contents(__DIR__.'/../../../database/mysql/007_request_security.sql')));
 $rateLimiter=new \SharedPlatform\Security\RateLimiter(new \SharedPlatform\Security\PdoRateLimitStore($pdo,$claimApp),$claimApp,random_bytes(32),static fn():int=>1800000000);
 $guard=new \SharedPlatform\Auth\RegistrationRateGuard($rateLimiter);
 $guardedIssuer=new \SharedPlatform\Auth\RegistrationClaimIssuer(new \SharedPlatform\Auth\PdoRegistrationClaimStore($pdo),$claimApp,$codeKey,$lookupKey,$encKey,'test-key',static fn(array $message):bool=>true,$guard);
