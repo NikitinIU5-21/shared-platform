@@ -38,6 +38,10 @@ final class PasswordReset
         $token=bin2hex(random_bytes(32));
         $record=['applicationId'=>$this->applicationId,'subjectId'=>$subjectId,
             'digest'=>hash('sha256',$token),'createdAt'=>$createdAt,'expiresAt'=>$expiresAt];
+        if(isset($context['contact'])){
+            if(!$this->store instanceof PdoAccountStore)return null;
+            $record['contact']=$context['contact'];
+        }
         if (!$this->store->replaceReset($record)) return null;
         return ['token'=>$token,'expiresAt'=>$expiresAt];
     }
