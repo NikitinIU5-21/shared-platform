@@ -208,6 +208,9 @@ jobs:
           php -l php/auth-core/src/PdoAccountStore.php
           php -l php/auth-core/src/PdoPendingContactClaimStore.php
           php -l php/auth-core/src/PendingContactPasswordLogin.php
+          php -l php/auth-core/src/PendingContactRegistration.php
+          php -l php/auth-core/src/ProfileService.php
+          php -l php/auth-core/src/PdoAccountStore.php
           php -l php/auth-core/tests/pending-contact-claims-mysql.php
           php php/auth-core/tests/pending-contact-claims-mysql.php
           php -l php/auth-core/src/ProfileService.php
