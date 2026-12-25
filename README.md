@@ -56,3 +56,8 @@ npm test
 ## Перед production
 
 Нужны: пакетная ротация записей в приложениях, backup/restore drills, подключение framework-specific middleware и durable rate-limit/audit stores в каждом приложении, экспорт/удаление данных и сроки хранения. Request-security primitives and storage contracts are available; see docs/request-security.md. Контракт key provider и ротация одного envelope реализованы в Security Core; это не заменяет secret manager или резервное восстановление. Приложения владеют бизнес-логикой, БД, ключами, провайдерскими credentials и UI.
+
+## Дополнения после v0.1.0 (25.12.2026)
+- Consent Core — десятый модуль, PHP/MySQL: реестр редакций документов, SHA-256, принятие и отзыв, история, атомарная регистрация. [Контракт](docs/consent-core.md), PR #156, issue #155.
+- Auth Core: регистрация и вход по email/телефону, отложенное подтверждение, восстановление, расширение транзакции регистрации, редактирование имени (PR #152, #154, #157). [Контракт](docs/auth-mysql-verified-registration.md).
+- MyVocalDiary: PHP/MySQL, интеграционные и HTTPS-тесты CI #203 успешны; ручная приёмка и production gates не завершены. Тег v0.1.0 не изменён.
