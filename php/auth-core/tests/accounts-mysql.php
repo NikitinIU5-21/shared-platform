@@ -821,3 +821,15 @@ $expireSession=$pdo->prepare('UPDATE shared_auth_onboarding_sessions SET created
 $expireSession->execute([$claimApp,hash('sha256',$expiredOnboarding['token'])]);
 dbAccountCheck($onboarding->resolve($claimApp,$expiredOnboarding['token'])===null);
 echo "MySQL restricted onboarding sessions passed\n";
+
+require_once __DIR__.'/../src/DeferredRegistration.php';
+$deferred=new \SharedPlatform\Auth\DeferredRegistration($authStore,$claimApp,['mode'=>'open','allowAdminCreation'=>false],8);
+$deferredResult=$deferred->begin(['displayName'=>'Deferred synthetic','password'=>'test-passphrase']);
+dbAccountCheck($deferredResult['created']&&$deferredResult['scope']==='onboarding');
+$deferredAccount=$authStore->findBySubject($claimApp,$deferredResult['subjectId']);
+dbAccountCheck($deferredAccount['status']==='pending');
+dbAccountCheck($onboarding->resolve($claimApp,$deferredResult['token'])['subjectId']===$deferredResult['subjectId']);
+dbAccountCheck(!$trustedLogin->login(['login'=>$deferredAccount['login'],'password'=>'test-passphrase'])['authenticated']);
+$closedDeferred=new \SharedPlatform\Auth\DeferredRegistration($authStore,$claimApp,['mode'=>'closed','allowAdminCreation'=>false],8);
+dbAccountCheck($closedDeferred->begin(['displayName'=>'Denied synthetic','password'=>'test-passphrase'])===['created'=>false]);
+echo "MySQL deferred registration passed\n";
