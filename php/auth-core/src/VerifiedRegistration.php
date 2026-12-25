@@ -8,17 +8,18 @@ final class VerifiedRegistration
     private RegistrationClaimCode $proof;
     public function __construct(private \PDO $pdo,private string $applicationId,string $codeKey,
         private string $lookupKey,private string $keyId,private \Closure $keyResolver,
-        private array $policy,private int $minPasswordLength=15)
+        private array $policy,private int $minPasswordLength=15,private ?RegistrationRateGuard $guard=null)
     {
         $this->proof=new RegistrationClaimCode($applicationId,$codeKey);
         if(strlen($lookupKey)<32||$keyId===''||$minPasswordLength<8||$minPasswordLength>1024)
             throw new \InvalidArgumentException('Invalid registration configuration');
     }
     /** Internal service; caller enforces rate limits and request security. */
-    public function confirm(string $claimId,string $credential,string $code,array $input):array
+    public function confirm(string $claimId,string $credential,string $code,array $input,?string $source=null):array
     {
         if(!RegistrationPolicy::evaluate($this->policy,['channel'=>'self','administratorAuthorized'=>false,'invitationVerified'=>false])['allowed'])
             return ['created'=>false];
+        if($this->guard!==null&&($source===null||!$this->guard->allowConfirm($source)))return ['created'=>false];
         $accounts=new PdoAccountStore($this->pdo);
         $registration=new AccountRegistration($accounts,$this->applicationId,$this->policy,true,$this->minPasswordLength);
         $record=$registration->prepareAccount(['login'=>bin2hex(random_bytes(24)),
@@ -46,8 +47,9 @@ final class VerifiedRegistration
         return $ok?['created'=>true,'subjectId'=>$record['subjectId']]:['created'=>false];
     }
     /** Trusted server boundary; rate limit and protect requests before invoking. */
-    public function activate(string $onboardingToken,string $claimId,string $credential,string $code):array
+    public function activate(string $onboardingToken,string $claimId,string $credential,string $code,?string $source=null):array
     {
+        if($this->guard!==null&&($source===null||!$this->guard->allowConfirm($source)))return ['activated'=>false];
         $session=(new PdoOnboardingSessionStore($this->pdo))->resolve($this->applicationId,$onboardingToken);
         if($session===null)return ['activated'=>false];
         $subject=$session['subjectId'];
