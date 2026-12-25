@@ -16,6 +16,16 @@ final class ConsentDeletionStep
             && is_string($scope['subjectId']??null)
             && ($this->policy)($scope)===true;
     }
+    /** Pass to PdoAccountLifecycleStore; invoked under its account lock. */
+    public function finalEraseGuard():\Closure
+    {
+        return function(array $scope,\PDO $pdo):bool{
+            if($pdo!==$this->pdo||!$pdo->inTransaction()||!$this->allowed($scope))return false;
+            $q=$pdo->prepare('SELECT event_id FROM shared_consent_events WHERE application_id=? AND subject_id=? LIMIT 1 FOR UPDATE');
+            $q->execute([$this->applicationId,$scope['subjectId']]);
+            return $q->fetchColumn()===false;
+        };
+    }
     public function definition():array
     {
         $lifecycle=new ConsentLifecycle($this->pdo,$this->applicationId);
