@@ -72,6 +72,39 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
             return ['subjectId'=>$record['subjectId'],'token'=>$token,'ttlSeconds'=>$ttl,'scope'=>'onboarding'];
         });}catch(\PDOException $e){if(self::duplicate($e))return null;throw $e;}
     }
+    /**
+     * Atomically create pending account, onboarding session and encrypted contact claim.
+     * The shared lookup lock serializes this check with verified-contact writes.
+     */
+    public function createPendingWithContactClaim(array $record,array $claim,int $ttl=3600,?\\Closure $persistProductData=null):?array
+    {
+        if(($record['status']??null)!=='pending'||$ttl<60||$ttl>86400||
+            ($record['applicationId']??null)!==($claim['applicationId']??null)||
+            ($record['subjectId']??null)!==($claim['subjectId']??null)||
+            !in_array($claim['channel']??null,['email','phone'],true)||
+            !preg_match('/\\A[a-f0-9]{64}\\z/D',$claim['lookupKeyTag']??'')||
+            !preg_match('/\\A[a-f0-9]{64}\\z/D',$claim['lookupDigest']??'')||
+            !preg_match('/\\A[a-f0-9-]{36}\\z/D',$claim['claimId']??'')||
+            !is_array($claim['envelope']??null))throw new \\InvalidArgumentException('Invalid pending registration');
+        $token=bin2hex(random_bytes(32));
+        try{return $this->transaction(function()use($record,$claim,$ttl,$token,$persistProductData):array{
+            $app=$record['applicationId'];
+            $this->legacyLookupLock($app,$claim['lookupKeyTag']);
+            $campaign=$this->run('SELECT consolidation_state FROM shared_auth_contact_lookup_campaigns WHERE application_id=? FOR SHARE',[$app])->fetchColumn();
+            if($campaign!==false&&$campaign!=='done'&&$campaign!==null)throw new \\RuntimeException('Contact lookup maintenance active');
+            $owner=$this->run("SELECT c.subject_id FROM shared_auth_contacts c JOIN shared_auth_accounts a ON a.application_id=c.application_id AND a.subject_id=c.subject_id WHERE c.application_id=? AND c.channel=? AND c.lookup_digest=? AND c.verified_at IS NOT NULL AND a.status='active' LIMIT 1 FOR UPDATE",[$app,$claim['channel'],$claim['lookupDigest']])->fetchColumn();
+            if($owner!==false)return null;
+            $this->run("INSERT INTO shared_auth_accounts (application_id,subject_id,login,display_name,password_hash,status,created_at,updated_at) VALUES (?,?,?,?,?,'pending',UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
+                [$app,$record['subjectId'],$record['login'],$record['displayName'],$record['passwordHash']]);
+            $this->run('INSERT INTO shared_auth_onboarding_sessions(application_id,credential_digest,subject_id,created_at,expires_at) VALUES (?,?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?)',
+                [$app,hash('sha256',$token),$record['subjectId'],$ttl]);
+            $this->run("INSERT INTO shared_auth_pending_contact_claims (application_id,claim_id,subject_id,channel,lookup_key_tag,lookup_digest,contact_envelope,claim_state,attempt_count,created_at,expires_at) VALUES (?,?,?,?,?,?,?,'active',0,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?)",
+                [$app,$claim['claimId'],$record['subjectId'],$claim['channel'],$claim['lookupKeyTag'],$claim['lookupDigest'],json_encode($claim['envelope'],JSON_THROW_ON_ERROR),$ttl]);
+            if($persistProductData!==null)$persistProductData($this->pdo,$app,$record['subjectId']);
+            return ['subjectId'=>$record['subjectId'],'token'=>$token,'ttlSeconds'=>$ttl,'scope'=>'onboarding'];
+        });}catch(\\PDOException $e){if(self::duplicate($e))return null;throw $e;}
+    }
+
     /** Trusted proof finalizer; caller must roll back on false. */
     public function activatePendingWithContact(array $contact,string $onboardingToken,?string $sessionDigest=null,int $ttlSeconds=86400):bool
     {
