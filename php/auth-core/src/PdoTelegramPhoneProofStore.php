@@ -17,6 +17,13 @@ final class PdoTelegramPhoneProofStore
     {
         return hash_hmac('sha256',implode("\0",[$this->app,$this->bot,$kind,$value]),$this->key);
     }
+    /** Reserve an authenticated Telegram update ID once per app and bot. */
+    public function reserveUpdate(int $id):bool
+    {
+        if($id<0||$id>9007199254740991)return false;
+        $s=$this->pdo->prepare('INSERT IGNORE INTO shared_auth_telegram_phone_updates(application_id,bot_id,update_id,expires_at) VALUES(?,?,?,UNIX_TIMESTAMP()+86400)');
+        $s->execute([$this->app,$this->bot,$id]);return $s->rowCount()===1;
+    }
     public function begin(string $binding,string $phone,string $purpose='registration'):string
     {
         if(!preg_match('/^[a-f0-9]{64}$/D',$binding)||!preg_match('/^\\+[1-9][0-9]{6,14}$/D',$phone))
