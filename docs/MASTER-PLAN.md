@@ -247,3 +247,6 @@ PR #159 adds bounded subject export/cleanup primitives and tests; CI pending at 
 PR #160 implements account-locked acceptance/withdrawal and bounded ConsentDeletionStep. Initial CI green (51798558025, 51798558049); expanded withdrawal tests pending at 3594e77. Product wiring, finalization race protection, legal retention and backup inventory remain open under #155.
 
 PR #160 checkpoint: transactional finalEraseGuard and ConsentDeletionStep guard implemented; Auth + Consent final erasure integration passed at 8e5f95c, run 51799199541. Explicit product wiring, retention, full orchestrator and backup gates remain open.
+
+## Telegram phone proof / shared delivery (2026-12-25)
+Issue #161 / draft PR #162. Reuse existing Notification Core Transports::smtp and Transports::telegram, TelegramLink, preferences and queue; do not duplicate transport. Existing TelegramLink requires verified reauthenticated session and proves chat ownership, not phone ownership. Auth onboarding/recovery needs a separate expiring contact-proof challenge and atomic consumption. Telegram transport currently permits password_changed, reminder and system only; review sensitive recovery delivery separately before enabling. Future calendar events reuse notification routing. No paid SMS, no deployment.
