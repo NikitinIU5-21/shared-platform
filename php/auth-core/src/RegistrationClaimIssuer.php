@@ -16,7 +16,19 @@ final class RegistrationClaimIssuer
     }
 
     /** Caller must enforce request and destination rate limits before issuance. */
-    public function issue(string $channel,string $destination,?string $onboardingSubject=null):array
+    public function issue(string $channel,string $destination):array
+    {
+        return $this->issueBound($channel,$destination,null);
+    }
+
+    public function issueForOnboarding(PdoOnboardingSessionStore $sessions,string $token,string $channel,string $destination):array
+    {
+        $session=$sessions->resolve($this->applicationId,$token);
+        if($session===null)return ['issued'=>false];
+        return $this->issueBound($channel,$destination,$session['subjectId']);
+    }
+
+    private function issueBound(string $channel,string $destination,?string $onboardingSubject):array
     {
         if(strlen($destination)>254||preg_match('/[\x00-\x1f\x7f]/',$destination))return ['issued'=>false];
         $destination=trim($destination);
