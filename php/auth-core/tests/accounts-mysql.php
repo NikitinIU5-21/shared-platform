@@ -791,3 +791,13 @@ dbAccountCheck(!$resetService->redeem(['token'=>$recoveryToken,'newPassword'=>'o
 dbAccountCheck(!$contactLogin->login(['channel'=>'phone','contact'=>'+12025550123','password'=>$input['password']])['authenticated']);
 dbAccountCheck($contactLogin->login(['channel'=>'phone','contact'=>'+12025550123','password'=>'new-passphrase'])['authenticated']);
 echo "MySQL registered contact recovery passed\n";
+
+$phoneVerified=$profile->getVerifiedContact('phone','+12025550123');
+dbAccountCheck(is_array($phoneVerified));
+$recoveryContext=$profile->recoveryContext($phoneVerified);
+$issuedBeforeRemoval=$resetService->issue($phoneVerified['subjectId'],['recoveryAuthorized'=>true]+$recoveryContext);
+dbAccountCheck(is_array($issuedBeforeRemoval));
+dbAccountCheck($profile->deleteContact($phoneVerified['subjectId'],$phoneVerified['contactId']));
+dbAccountCheck(!$resetService->redeem(['token'=>$issuedBeforeRemoval['token'],'newPassword'=>'another-passphrase'])['reset']);
+dbAccountCheck($resetService->issue($phoneVerified['subjectId'],['recoveryAuthorized'=>true]+$recoveryContext)===null);
+echo "MySQL stale recovery contact and reset revocation passed\n";
