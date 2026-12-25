@@ -31,3 +31,23 @@ check(!$s->claim($expired,'12345'),'expired');
 $otherToken=$other->begin($b,$phone);
 check($s->purgeExpired(1)===1,'bounded cleanup');
 check($other->claim($otherToken,'12345'),'cleanup preserves other app');
+
+require __DIR__.'/../../../vendor/autoload.php';
+foreach(['001_sessions.sql','002_accounts_profiles.sql','018_contact_lookup_staging.sql','019_contact_lookup_active.sql','020_contact_lookup_consolidation.sql','021_contact_lookup_repeat.sql','035_registration_onboarding_sessions.sql'] as $migration){
+    $pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/'.$migration));
+}
+$policy=['mode'=>'open','allowAdminCreation'=>false];
+$accounts=new \SharedPlatform\Auth\PdoAccountStore($pdo);
+$deferred=new \SharedPlatform\Auth\DeferredRegistration($accounts,$app,$policy,8);
+$pending=$deferred->begin(['displayName'=>'Telegram test','password'=>'Synthetic-pass-123']);
+check($pending['created'],'pending account');
+$binding=hash('sha256',$pending['token']);
+$challenge=$s->begin($binding,$phone);
+check($s->claim($challenge,'12345')&&$s->prove($challenge,$phone,$u),'activation proof');
+$encryptionKey=random_bytes(32);
+$verified=new \SharedPlatform\Auth\VerifiedRegistration($pdo,$app,random_bytes(32),random_bytes(32),'test-key',static fn($id)=>$encryptionKey,$policy,8);
+$result=$verified->activateTelegram($pending['token'],$challenge,$phone,$s);
+check($result['activated']===true,'Telegram account activation');
+check($accounts->findBySubject($app,$pending['subjectId'])['status']==='active','active account');
+check((new \SharedPlatform\Auth\PdoOnboardingSessionStore($pdo))->resolve($app,$pending['token'])===null,'onboarding revoked');
+check(!$verified->activateTelegram($pending['token'],$challenge,$phone,$s)['activated'],'activation replay');
