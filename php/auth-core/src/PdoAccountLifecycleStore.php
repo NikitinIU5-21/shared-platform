@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace SharedPlatform\Auth;
 final class PdoAccountLifecycleStore implements AccountLifecycleStore, PersonalSnapshotStore
 {
-    public function __construct(private \PDO $pdo)
+    public function __construct(private \PDO $pdo,private ?\Closure $finalEraseGuard=null)
     {
         if($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)!=='mysql'||$pdo->getAttribute(\PDO::ATTR_ERRMODE)!==\PDO::ERRMODE_EXCEPTION||$pdo->getAttribute(\PDO::ATTR_EMULATE_PREPARES))throw new \InvalidArgumentException('Expected MySQL native PDO');
     }
@@ -67,6 +67,7 @@ final class PdoAccountLifecycleStore implements AccountLifecycleStore, PersonalS
             if($this->run('SELECT 1 FROM shared_auth_preservation_holds WHERE application_id=? AND subject_id=? LIMIT 1',$a)->fetchColumn()!==false)return false;
             $progress=$this->run('SELECT step_index,step_count FROM shared_auth_deletion_progress WHERE application_id=? AND subject_id=? AND request_id=? FOR UPDATE',[...$a,$scope['requestId']])->fetch(\PDO::FETCH_ASSOC);
             if($progress&&(int)$progress['step_index']!==(int)$progress['step_count'])return false;
+            if($this->finalEraseGuard!==null&&($this->finalEraseGuard)($scope,$this->pdo)!==true)return false;
             $this->run('DELETE FROM shared_auth_sessions WHERE application_id=? AND subject_id=?',$a);
             return $this->run('DELETE FROM shared_auth_accounts WHERE application_id=? AND subject_id=?',$a)->rowCount()===1;
         });
