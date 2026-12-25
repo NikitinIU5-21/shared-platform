@@ -245,3 +245,5 @@ PR #159 adds bounded subject export/cleanup primitives and tests; CI pending at 
 
 ### Consent deletion adapter — 25.12.2026
 PR #160 implements account-locked acceptance/withdrawal and bounded ConsentDeletionStep. Initial CI green (51798558025, 51798558049); expanded withdrawal tests pending at 3594e77. Product wiring, finalization race protection, legal retention and backup inventory remain open under #155.
+
+PR #160 checkpoint: transactional finalEraseGuard and ConsentDeletionStep guard implemented; Auth + Consent final erasure integration passed at 8e5f95c, run 51799199541. Explicit product wiring, retention, full orchestrator and backup gates remain open.
