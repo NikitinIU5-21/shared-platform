@@ -27,3 +27,7 @@ $pdo->beginTransaction();check($s->consume($t,$b,$phone)===null,'consume replay'
 $expired=$s->begin($b,$phone);
 $q=$pdo->prepare('UPDATE shared_auth_telegram_phone_proofs SET expires_at=0 WHERE application_id=?');$q->execute([$app]);
 check(!$s->claim($expired,'12345'),'expired');
+
+$otherToken=$other->begin($b,$phone);
+check($s->purgeExpired(1)===1,'bounded cleanup');
+check($other->claim($otherToken,'12345'),'cleanup preserves other app');
