@@ -94,6 +94,15 @@ try{$s->acceptRegistration('concurrent-user',['terms'=>['accepted'=>true,'versio
 $pdo->rollBack();check($blocked);
 $denied=(new \SharedPlatform\Consent\ConsentDeletionStep($pdo,'consent-test-a',fn()=>false))->definition();
 check(!$denied['run']($scope)&&!$denied['verify']($scope));
+$pdo->beginTransaction();
+check($s->withdraw('concurrent-user','terms'));
+$pdo->commit();
+check(!$step['run']($scope));
 check($step['run']($scope)&&$step['verify']($scope));
+$pdo->exec("DELETE FROM shared_auth_accounts WHERE application_id='consent-test-a' AND subject_id='concurrent-user'");
+$pdo->beginTransaction();
+check(!$s->withdraw('concurrent-user','terms'));
+$pdo->commit();
+check($l->isEmpty('concurrent-user'));
 check(!$b->isEmpty('user'));
 echo "Consent deletion step tests passed\n";
