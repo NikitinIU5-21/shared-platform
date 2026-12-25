@@ -164,3 +164,25 @@ check(!$resumer->resume('expired',$expired['resumeCredential'],$pw)['onboarding'
 $limited=$deferredResume->begin($input,'create');
 for($i=0;$i<5;$i++)check(!$resumer->resume('wrong-'.$i,$limited['resumeCredential'],'wrong')['onboarding'],'wrong password generic denial');
 check(!$resumer->resume('new-source',$limited['resumeCredential'],$pw)['onboarding'],'continuation rate limit across sources');
+
+$cleanupApp=$app.'-cleanup';
+$cleanupRegistration=new \\SharedPlatform\\Auth\\DeferredRegistration($accounts,$cleanupApp,$policy,8);
+$abandoned=$cleanupRegistration->begin(['displayName'=>'Abandoned','password'=>'Synthetic-cleanup-123']);
+$active=$cleanupRegistration->begin(['displayName'=>'Active','password'=>'Synthetic-active-123']);
+check($abandoned['created']&&$active['created'],'cleanup fixtures created');
+$pdo->prepare("UPDATE shared_auth_accounts SET created_at=UNIX_TIMESTAMP()-2678400 WHERE application_id=? AND subject_id=?")->execute([$cleanupApp,$abandoned['subjectId']]);
+$pdo->prepare("UPDATE shared_auth_accounts SET created_at=UNIX_TIMESTAMP()-2678400,status='active' WHERE application_id=? AND subject_id=?")->execute([$cleanupApp,$active['subjectId']]);
+$pdo->exec('CREATE TABLE IF NOT EXISTS test_registration_cleanup_profiles(application_id VARBINARY(256) NOT NULL,subject_id VARBINARY(256) NOT NULL,PRIMARY KEY(application_id,subject_id)) ENGINE=InnoDB');
+$pdo->prepare('INSERT INTO test_registration_cleanup_profiles VALUES(?,?)')->execute([$cleanupApp,$abandoned['subjectId']]);
+$cleanup=new \\SharedPlatform\\Auth\\PdoRegistrationCleanup($pdo);
+$purged=$cleanup->purgeAbandonedPending($cleanupApp,2592000,100,static function(\\PDO $db,string $appId,string $subjectId):bool{
+    $q=$db->prepare('DELETE FROM test_registration_cleanup_profiles WHERE application_id=? AND subject_id=?');
+    $q->execute([$appId,$subjectId]);return true;
+});
+check($purged['accounts']===1,'30-day pending account cleanup');
+check($accounts->findBySubject($cleanupApp,$abandoned['subjectId'])===null,'abandoned account removed');
+check($accounts->findBySubject($cleanupApp,$active['subjectId'])['status']==='active','active account preserved');
+check($onboarding->resolve($cleanupApp,$abandoned['token'])===null,'abandoned onboarding session removed');
+$q=$pdo->prepare('SELECT 1 FROM test_registration_cleanup_profiles WHERE application_id=? AND subject_id=?');
+$q->execute([$cleanupApp,$abandoned['subjectId']]);
+check($q->fetchColumn()===false,'application profile cleanup callback');
