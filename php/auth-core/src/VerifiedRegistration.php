@@ -1,0 +1,47 @@
+<?php
+declare(strict_types=1);
+namespace SharedPlatform\Auth;
+use SharedPlatform\Security\Envelope;
+
+final class VerifiedRegistration
+{
+    private RegistrationClaimCode $proof;
+    public function __construct(private \PDO $pdo,private string $applicationId,string $codeKey,
+        private string $lookupKey,private string $keyId,private \Closure $keyResolver,
+        private array $policy,private int $minPasswordLength=15)
+    {
+        $this->proof=new RegistrationClaimCode($applicationId,$codeKey);
+        if(strlen($lookupKey)<32||$keyId===''||$minPasswordLength<8||$minPasswordLength>1024)
+            throw new \InvalidArgumentException('Invalid registration configuration');
+    }
+    /** Internal service; caller enforces rate limits and request security. */
+    public function confirm(string $claimId,string $credential,string $code,array $input):array
+    {
+        if(!RegistrationPolicy::evaluate($this->policy,['channel'=>'self','administratorAuthorized'=>false,'invitationVerified'=>false])['allowed'])
+            return ['created'=>false];
+        $accounts=new PdoAccountStore($this->pdo);
+        $registration=new AccountRegistration($accounts,$this->applicationId,$this->policy,true,$this->minPasswordLength);
+        $record=$registration->prepareAccount(['login'=>bin2hex(random_bytes(24)),
+            'displayName'=>$input['displayName']??null,'password'=>$input['password']??null]);
+        $claims=new PdoRegistrationClaimStore($this->pdo);
+        $ok=$claims->confirm($this->applicationId,$claimId,$credential,$code,$this->proof,
+            function(\PDO $db,array $row)use($accounts,$record,$claimId):bool{
+                $e=json_decode($row['destination_envelope'],true,16,JSON_THROW_ON_ERROR);
+                $oldKey=($this->keyResolver)($e['keyId']);
+                $payload=json_decode(Envelope::decrypt($e,$oldKey,$e['keyId'],
+                    ['applicationId'=>$this->applicationId,'ownerId'=>$claimId,'objectId'=>'registration-destination']),true,16,JSON_THROW_ON_ERROR);
+                $value=$payload['value']??null;
+                if(!is_string($value)||!in_array($row['channel'],['email','phone'],true))return false;
+                $digest=hash_hmac('sha256',$this->applicationId."\0".$row['channel']."\0".$value,$this->lookupKey);
+                if(!hash_equals($row['destination_digest'],$digest))return false;
+                $contactId=$claimId;
+                $envelope=Envelope::encrypt(json_encode(['value'=>$value],JSON_THROW_ON_ERROR),($this->keyResolver)($this->keyId),$this->keyId,
+                    ['applicationId'=>$this->applicationId,'ownerId'=>$record['subjectId'],'objectId'=>$contactId]);
+                return $accounts->insertVerifiedRegistration($record,['applicationId'=>$this->applicationId,
+                    'subjectId'=>$record['subjectId'],'contactId'=>$contactId,'channel'=>$row['channel'],
+                    'lookupDigest'=>$digest,'lookupKeyTag'=>hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey),
+                    'envelope'=>$envelope]);
+            });
+        return $ok?['created'=>true,'subjectId'=>$record['subjectId']]:['created'=>false];
+    }
+}
