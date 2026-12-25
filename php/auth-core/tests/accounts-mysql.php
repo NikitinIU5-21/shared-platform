@@ -922,3 +922,22 @@ foreach(['shared_auth_accounts','shared_auth_onboarding_sessions','test_registra
     dbAccountCheck((int)$check->fetchColumn()===0);
 }
 echo "MySQL registration product extension atomicity passed\n";
+
+require_once __DIR__.'/../src/DisplayNameService.php';
+$names=new \SharedPlatform\Auth\DisplayNameService($pdo,$claimApp);
+dbAccountCheck($names->get($extended['subjectId'])['displayName']==='Extended synthetic');
+dbAccountCheck($names->update($extended['subjectId'],' Новое имя '));
+dbAccountCheck($names->get($extended['subjectId'])['displayName']==='Новое имя');
+dbAccountCheck($names->update($deferredResult['subjectId'],'Active synthetic'));
+dbAccountCheck($names->update($deferredResult['subjectId'],'Active synthetic'));
+$otherNames=new \SharedPlatform\Auth\DisplayNameService($pdo,'other-display-name-app');
+dbAccountCheck($otherNames->get($extended['subjectId'])===null);
+dbAccountCheck(!$otherNames->update($extended['subjectId'],'Forbidden'));
+foreach(['',str_repeat('a',161),"bad\nname"] as $invalid){
+    try{$names->update($extended['subjectId'],$invalid);throw new \LogicException('Expected validation');}
+    catch(\InvalidArgumentException $e){}
+}
+$pdo->prepare("UPDATE shared_auth_accounts SET status='disabled' WHERE application_id=? AND subject_id=?")->execute([$claimApp,$extended['subjectId']]);
+dbAccountCheck($names->get($extended['subjectId'])===null);
+dbAccountCheck(!$names->update($extended['subjectId'],'Forbidden'));
+echo "MySQL display name checks passed\n";
