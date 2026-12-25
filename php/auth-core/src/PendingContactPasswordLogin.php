@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
-namespace SharedPlatform\\Auth;
+namespace SharedPlatform\Auth;
 
-use SharedPlatform\\Security\\Envelope;
+use SharedPlatform\Security\Envelope;
 
 /**
  * Password re-entry for a pending registration. This service can issue only
@@ -11,7 +11,7 @@ use SharedPlatform\\Security\\Envelope;
  */
 final class PendingContactPasswordLogin
 {
-    private \\Closure $keyResolver;
+    private \Closure $keyResolver;
     public function __construct(
         private PdoAccountStore $accounts,
         private PdoPendingContactClaimStore $claims,
@@ -22,13 +22,13 @@ final class PendingContactPasswordLogin
         private string $dummyHash,
         private int $ttlSeconds=3600
     ) {
-        if(!preg_match('/\\A[\\x21-\\x7e]{1,256}\\z/D',$applicationId)||strlen($lookupKey)<32||
-            $ttlSeconds<60||$ttlSeconds>86400)throw new \\InvalidArgumentException('Invalid pending login configuration');
+        if(!preg_match('/\A[\x21-\x7e]{1,256}\z/D',$applicationId)||strlen($lookupKey)<32||
+            $ttlSeconds<60||$ttlSeconds>86400)throw new \InvalidArgumentException('Invalid pending login configuration');
         $info=password_get_info($dummyHash);
         if($info['algoName']!=='argon2id'||($info['options']['memory_cost']??null)!==65536||
             ($info['options']['time_cost']??null)!==3||($info['options']['threads']??null)!==1)
-            throw new \\InvalidArgumentException('Invalid dummy password hash');
-        $this->keyResolver=\\Closure::fromCallable($keyResolver);
+            throw new \InvalidArgumentException('Invalid dummy password hash');
+        $this->keyResolver=\Closure::fromCallable($keyResolver);
     }
     private static function validHash(mixed $hash):bool
     {
@@ -57,10 +57,10 @@ final class PendingContactPasswordLogin
             $value=strtolower($value);
         } else {
             $value=preg_replace('/[ ()-]/','',$value);
-            if(!preg_match('/\\A\\+[1-9][0-9]{7,14}\\z/D',$value))return $deny;
+            if(!preg_match('/\A\+[1-9][0-9]{7,14}\z/D',$value))return $deny;
         }
-        $tag=hash_hmac('sha256',"contact-lookup-staging-v1\\0".$this->applicationId,$this->lookupKey);
-        $digest=hash_hmac('sha256',$this->applicationId."\\0".$channel."\\0".$value,$this->lookupKey);
+        $tag=hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey);
+        $digest=hash_hmac('sha256',$this->applicationId."\0".$channel."\0".$value,$this->lookupKey);
         $claim=$this->claims->findActive($this->applicationId,$channel,$tag,$digest);
         $account=$claim===null?null:$this->accounts->findBySubject($this->applicationId,$claim['subjectId']);
         $hash=$account['passwordHash']??$this->dummyHash;
@@ -83,7 +83,7 @@ final class PendingContactPasswordLogin
             ]);
             $payload=json_decode($plain,true,8,JSON_THROW_ON_ERROR);
             if(!is_array($payload)||($payload['value']??null)!==$value)return $deny;
-        } catch(\\Throwable) { return $deny; }
+        } catch(\Throwable) { return $deny; }
         $session=$this->sessions->issue($this->applicationId,$claim['subjectId'],$this->ttlSeconds);
         if($session===null)return $deny;
         return ['authenticated'=>false,'onboarding'=>true,'subjectId'=>$claim['subjectId'],
