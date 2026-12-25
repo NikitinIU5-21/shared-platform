@@ -53,3 +53,30 @@ check(count($s->history('concurrent-user'))===1);
 $otherRegistry->publish('terms','v3',hash('sha256','terms3'),true);
 check($s->status('concurrent-user')[1]['current_accepted']===false);
 echo "Consent locking tests passed\n";
+
+require_once __DIR__.'/../src/ConsentLifecycle.php';
+$l=new \SharedPlatform\Consent\ConsentLifecycle($pdo,'consent-test-a');
+$b=new \SharedPlatform\Consent\ConsentLifecycle($pdo,'consent-test-b');
+$br=new DocumentRegistry($pdo,'consent-test-b');
+$br->publish('terms','v1',hash('sha256','other'),true);
+$pdo->beginTransaction();
+(new ConsentService($pdo,'consent-test-b'))->acceptRegistration('user',$input);
+$pdo->commit();
+$page=$l->exportPage('user',0,1);
+check(count($page)===1&&$page[0]['document_digest']===hash('sha256','terms1'));
+check(count($l->exportPage('user',(int)$page[0]['event_id'],500))===2);
+check(count($b->exportPage('user'))===1);
+try{$l->eraseBatch('user',fn()=>true);check(false);}catch(LogicException){}
+$pdo->beginTransaction();
+$denied=false;
+try{$l->eraseBatch('user',fn()=>false);}catch(RuntimeException){$denied=true;}
+check($denied);$pdo->rollBack();
+check(count($l->exportPage('user'))===3);
+$pdo->beginTransaction();check($l->eraseBatch('user',fn()=>true,1)===1);$pdo->rollBack();
+check(count($l->exportPage('user'))===3);
+$pdo->beginTransaction();check($l->eraseBatch('user',fn($app,$subject)=>$app==='consent-test-a'&&$subject==='user',2)===2);$pdo->commit();
+check(!$l->isEmpty('user'));
+$pdo->beginTransaction();check($l->eraseBatch('user',fn()=>true)===1);check($l->eraseBatch('user',fn()=>true)===0);$pdo->commit();
+check($l->isEmpty('user')&&!$b->isEmpty('user')&&!$l->isEmpty('concurrent-user'));
+check(count($r->current())===2);
+echo "Consent lifecycle tests passed\n";
