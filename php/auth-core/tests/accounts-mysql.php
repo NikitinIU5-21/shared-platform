@@ -834,7 +834,11 @@ $closedDeferred=new \SharedPlatform\Auth\DeferredRegistration($authStore,$claimA
 dbAccountCheck($closedDeferred->begin(['displayName'=>'Denied synthetic','password'=>'test-passphrase'])===['created'=>false]);
 echo "MySQL deferred registration passed\n";
 
-$activationClaim=$issuer->issue('email','deferred@example.test');$activationCode=$delivered;
+$activationClaim=$issuer->issueForOnboarding($onboarding,$deferredResult['token'],'email','deferred@example.test');$activationCode=$delivered;
+$otherPending=$deferred->begin(['displayName'=>'Other synthetic','password'=>'test-passphrase']);
+dbAccountCheck(!$issuer->issueForOnboarding($onboarding,str_repeat('0',64),'email','deferred@example.test')['issued']);
+dbAccountCheck(!$verifier->activate($otherPending['token'],$activationClaim['claimId'],$activationClaim['credential'],$activationCode)['activated']);
+dbAccountCheck(!$verifier->confirm($activationClaim['claimId'],$activationClaim['credential'],$activationCode,['displayName'=>'Other synthetic','password'=>'test-passphrase'])['created']);
 $wrong=$activationCode==='000000'?'111111':'000000';
 dbAccountCheck(!$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$wrong)['activated']);
 $activated=$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$activationCode);
@@ -843,7 +847,7 @@ dbAccountCheck($onboarding->resolve($claimApp,$deferredResult['token'])===null);
 dbAccountCheck(!$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$activationCode)['activated']);
 dbAccountCheck($contactLogin->login(['channel'=>'email','contact'=>'deferred@example.test','password'=>'test-passphrase'])['subjectId']===$deferredResult['subjectId']);
 $duplicatePending=$deferred->begin(['displayName'=>'Duplicate synthetic','password'=>'test-passphrase']);
-$duplicateClaim=$issuer->issue('email','deferred@example.test');$duplicateCode=$delivered;
+$duplicateClaim=$issuer->issueForOnboarding($onboarding,$duplicatePending['token'],'email','deferred@example.test');$duplicateCode=$delivered;
 dbAccountCheck(!$verifier->activate($duplicatePending['token'],$duplicateClaim['claimId'],$duplicateClaim['credential'],$duplicateCode)['activated']);
 dbAccountCheck($authStore->findBySubject($claimApp,$duplicatePending['subjectId'])['status']==='pending');
 dbAccountCheck($onboarding->resolve($claimApp,$duplicatePending['token'])!==null);
