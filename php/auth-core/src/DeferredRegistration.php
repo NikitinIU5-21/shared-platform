@@ -10,7 +10,7 @@ final class DeferredRegistration
         if($ttl<60||$ttl>86400)throw new \InvalidArgumentException('Invalid onboarding TTL');
     }
     /** Trusted server boundary; enforce rate limits and request security before calling. */
-    public function begin(array $input,?string $source=null):array
+    public function begin(array $input,?string $source=null,?\Closure $persistProductData=null):array
     {
         if(!RegistrationPolicy::evaluate($this->policy,['channel'=>'self','administratorAuthorized'=>false,'invitationVerified'=>false])['allowed'])
             return ['created'=>false];
@@ -18,7 +18,7 @@ final class DeferredRegistration
         $registration=new AccountRegistration($this->accounts,$this->applicationId,$this->policy,true,$this->minPasswordLength);
         $record=$registration->prepareAccount(['login'=>bin2hex(random_bytes(24)),
             'displayName'=>$input['displayName']??null,'password'=>$input['password']??null]);
-        $session=$this->accounts->createPendingWithOnboarding($record,$this->ttl);
+        $session=$this->accounts->createPendingWithOnboarding($record,$this->ttl,$persistProductData);
         return $session===null?['created'=>false]:['created'=>true]+$session;
     }
 }
