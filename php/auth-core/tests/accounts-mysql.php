@@ -165,11 +165,9 @@ $pendingApp='it-pending-'.bin2hex(random_bytes(6));
 $pendingContact='pending-'.bin2hex(random_bytes(4)).'@example.test';
 $pendingProfiles=new ProfileService($store,$pendingApp,'key-1',static fn(string $id)=>$id==='key-1'?$encKey:null,$lookupKey);
 $pendingRegistration=new \SharedPlatform\Auth\DeferredRegistration($store,$pendingApp,['mode'=>'open','allowAdminCreation'=>true],15,3600);
-$pending=$pendingRegistration->begin(['password'=>$password,'displayName'=>'Pending Teacher'],null,
-    static function(PDO $db,string $appId,string $subjectId)use($pendingProfiles,$pendingContact):void{
-        if($pendingProfiles->setContact($subjectId,'email',$pendingContact,true)===null)throw new RuntimeException('Pending contact persistence failed');
-    });
+$pending=$pendingRegistration->begin(['password'=>$password,'displayName'=>'Pending Teacher']);
 dbAccountCheck(($pending['created']??false)===true&&($pending['scope']??null)==='onboarding');
+dbAccountCheck(is_string($pendingProfiles->setContact($pending['subjectId'],'email',$pendingContact,true)));
 $onboardingStore=new \SharedPlatform\Auth\PdoOnboardingSessionStore($pdo);
 $rateLimiter=new \SharedPlatform\Security\RateLimiter(new \SharedPlatform\Security\PdoRateLimitStore($pdo,$pendingApp),$pendingApp,str_repeat("\x77",32));
 $pendingGuard=new \SharedPlatform\Auth\RegistrationRateGuard($rateLimiter);
