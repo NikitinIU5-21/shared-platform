@@ -138,6 +138,33 @@ final class ProfileService
                 'isPrimary'=>$r['isPrimary'],'verifiedAt'=>$r['verifiedAt']];
         },$rows);
     }
+    public function setPendingContact(string $subjectId,string $channel,string $value,bool $primary=false):?string
+    {
+        if(!self::id($subjectId))throw new \InvalidArgumentException('Invalid account ID');
+        if(!$this->store instanceof PdoAccountStore)throw new \LogicException('Pending contacts require the PDO account store');
+        $normalized=$this->normalizeContact($channel,$value);$p=$this->pair($channel,$normalized);$digest=$p['lookupDigest'];
+        $tag=hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey);
+        $existing=$this->store->findPendingContact($this->applicationId,$channel,$digest,$tag);
+        if($existing!==null&&$existing['subjectId']!==$subjectId)return null;
+        $contactId=$existing['contactId']??self::uuid();$now=time();
+        $ok=$this->store->putPendingContact(['applicationId'=>$this->applicationId,'contactId'=>$contactId,'subjectId'=>$subjectId,
+            'channel'=>$channel,'lookupDigest'=>$digest,'lookupKeyTag'=>$tag,
+            'envelope'=>$this->seal(['value'=>$normalized],$subjectId,$contactId),'isPrimary'=>$primary,
+            'verifiedAt'=>null,'createdAt'=>$existing['createdAt']??$now,'updatedAt'=>$now]+($this->transition===null?[]:['lookupTransition'=>$p]));
+        return $ok?$contactId:null;
+    }
+    /** Return an unverified contact claim for the owning pending account only. */
+    public function findPendingContact(string $channel,string $value):?array
+    {
+        if(!$this->store instanceof PdoAccountStore)throw new \LogicException('Pending contacts require the PDO account store');
+        $normalized=$this->normalizeContact($channel,$value);
+        $tag=hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey);
+        $r=$this->store->findPendingContact($this->applicationId,$channel,$this->pair($channel,$normalized)['lookupDigest'],$tag);
+        if($r===null||($r['verifiedAt']??null)!==null||($r['channel']??null)!==$channel)return null;
+        $payload=$this->open($r['envelope'],$r['subjectId'],$r['contactId']);
+        if(($payload['value']??null)!==$normalized)return null;
+        return ['subjectId'=>$r['subjectId'],'contactId'=>$r['contactId'],'channel'=>$channel,'value'=>$payload['value']];
+    }
     public function getVerifiedContact(string $channel,string $value):?array
     {
         $normalized=$this->normalizeContact($channel,$value);

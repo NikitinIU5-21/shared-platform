@@ -22,6 +22,13 @@ require __DIR__.'/../src/ExternalIdentityService.php';
 require __DIR__.'/../src/PdoAccountStore.php';
 require __DIR__.'/../src/ProfileService.php';
 require __DIR__.'/../src/AccountRecovery.php';
+require __DIR__.'/../src/DeferredRegistration.php';
+require __DIR__.'/../src/RegistrationRateGuard.php';
+require __DIR__.'/../src/PdoOnboardingSessionStore.php';
+require __DIR__.'/../src/PendingContactPasswordLogin.php';
+require __DIR__.'/../../security-core/src/RateLimitStore.php';
+require __DIR__.'/../../security-core/src/RateLimiter.php';
+require __DIR__.'/../../security-core/src/PdoRateLimitStore.php';
 require __DIR__.'/../../notification-core/src/NotificationService.php';
 require __DIR__.'/../../security-core/src/Envelope.php';
 require __DIR__.'/../src/SessionStore.php';
@@ -75,6 +82,8 @@ if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table
 if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='active_index'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/019_contact_lookup_active.sql'));
 if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='consolidation_state'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/020_contact_lookup_consolidation.sql'));
 if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='shared_auth_contact_lookup_campaigns' AND column_name='require_key_tag'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/021_contact_lookup_repeat.sql'));
+if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_auth_onboarding_sessions'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/035_registration_onboarding_sessions.sql'));
+if(!(int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_rate_limit_buckets'")->fetchColumn())$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/007_request_security.sql'));
 $store=new PdoAccountStore($pdo);
 $sessionStore=new PdoSessionStore($pdo);
 $app='it-'.bin2hex(random_bytes(8));
@@ -150,6 +159,29 @@ $otherProfiles=new ProfileService($store,$otherApp,'key-1',static fn(string $id)
 $otherContact=$otherProfiles->setContact($other['account']['subjectId'],'email','teacher@example.test',true);
 dbAccountCheck(is_string($otherContact));
 dbAccountCheck($profiles->findVerifiedContact('email','teacher@example.test')['subjectId']===$created['account']['subjectId']);
+
+
+$pendingApp=$app;
+$pendingContact='pending-'.bin2hex(random_bytes(4)).'@example.test';
+$pendingProfiles=$profiles;
+$pendingRegistration=new \SharedPlatform\Auth\DeferredRegistration($store,$pendingApp,['mode'=>'open','allowAdminCreation'=>true],15,3600);
+$pending=$pendingRegistration->begin(['password'=>$password,'displayName'=>'Pending Teacher']);
+dbAccountCheck(($pending['created']??false)===true&&($pending['scope']??null)==='onboarding');
+dbAccountCheck(is_string($pendingProfiles->setPendingContact($pending['subjectId'],'email',$pendingContact,true)));
+$onboardingStore=new \SharedPlatform\Auth\PdoOnboardingSessionStore($pdo);
+$rateLimiter=new \SharedPlatform\Security\RateLimiter(new \SharedPlatform\Security\PdoRateLimitStore($pdo,$pendingApp),$pendingApp,str_repeat("\x77",32));
+$pendingGuard=new \SharedPlatform\Auth\RegistrationRateGuard($rateLimiter);
+$pendingLogin=new \SharedPlatform\Auth\PendingContactPasswordLogin($store,$onboardingStore,$pendingApp,'key-1',
+    static fn(string $id)=>$id==='key-1'?$encKey:null,$lookupKey,$dummy,$pendingGuard,3600);
+dbAccountCheck(($pendingLogin->login('127.0.0.1','email',$pendingContact,'wrong password')['onboarding']??false)===false);
+$pendingSigned=$pendingLogin->login('127.0.0.1','email',strtoupper($pendingContact),$password);
+dbAccountCheck(($pendingSigned['onboarding']??false)===true&&($pendingSigned['scope']??null)==='onboarding');
+dbAccountCheck($onboardingStore->resolve($pendingApp,$pendingSigned['token'])['subjectId']===$pending['subjectId']);
+dbAccountCheck($onboardingStore->revokeAll($pendingApp,$pendingSigned['token']));
+$pendingSignedAgain=$pendingLogin->login('127.0.0.1','email',$pendingContact,$password);
+dbAccountCheck(($pendingSignedAgain['onboarding']??false)===true);
+dbAccountCheck($store->activatePending($pendingApp,$pending['subjectId']));
+dbAccountCheck(($pendingLogin->login('127.0.0.1','email',$pendingContact,$password)['onboarding']??false)===false);
 
 echo "MySQL account/profile integration passed\n";
 
@@ -843,7 +875,7 @@ $wrong=$activationCode==='000000'?'111111':'000000';
 dbAccountCheck(!$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$wrong)['activated']);
 $activated=$verifier->activate($deferredResult['token'],$activationClaim['claimId'],$activationClaim['credential'],$activationCode);
 dbAccountCheck($activated['activated']&&$activated['subjectId']===$deferredResult['subjectId']);
-dbAccountCheck(preg_match('/\\A[a-f0-9]{64}\\z/D',$activated['token'])===1);
+dbAccountCheck(preg_match('/\A[a-f0-9]{64}\z/D',$activated['token'])===1);
 $activationSession=$pdo->prepare('SELECT subject_id,expires_at-created_at AS ttl FROM shared_auth_sessions WHERE application_id=? AND digest=?');
 $activationSession->execute([$claimApp,hash('sha256',$activated['token'])]);
 $sessionRow=$activationSession->fetch(\PDO::FETCH_ASSOC);
