@@ -1,5 +1,8 @@
 # Shared Platform
 
+> Latest integration checkpoint (supersedes older status notes): 26.12.2026: PR #164 merged at `7ad69a47f80a7757040b93b2673864a6773f3d9a`, pinned by MyVocalDiary. Secure pending-account continuation reuses DeferredRegistration, with password and separate credential (product TTL 7 days); no new migration or unverified-contact login. Pending cleanup retention 30 days in product; scheduling not activated. Consumer PR #12/#10 merged; combined synthetic checks passed, code-only Apply [51869084479](https://github.com/NikitinIU5-21/music/actions/runs/51869084479) installed consumer SHA `30d9aef85a9a9f6aaddf060f6275bc98ae057be1`. Registration remains disabled, legal publication and live delivery outstanding. No general production admission, no change to v0.1.0 tag, no MySportDiary migration. Consumer status: [MyVocalDiary master plan](https://github.com/NikitinIU5-21/music/blob/main/docs/MASTER-PLAN.md).
+
+
 Общая библиотека серверных компонентов для независимых веб-приложений. Текущая версия 0.1.0 — экспериментальная, не использовать в production без security review и пилотной интеграции.
 
 > **Единый сводный статус и план:** [docs/MASTER-PLAN.md](docs/MASTER-PLAN.md). Этот документ является главным реестром состояния блоков, интеграции, эксплуатационной готовности и критериев допуска в production. Подробные технические контракты остаются в профильных документах.
@@ -20,6 +23,7 @@
 | media-core | Private object/metadata store contracts, owner ACL hook, content sniffing, mandatory image re-encode/EXIF-strip processor contract, encrypted upload/read/delete (Node/PHP) | Concrete image codec and per-app private object/metadata adapters remain application-owned; see docs/media-core.md |
 
 | backup-core | Encrypted snapshots, manifests, recovery passports, remote storage and restore contracts | Host deployment and actual recovery drills remain separate; see docs/backup-restore.md |
+| Consent Core | Document versions, SHA-256, acceptance, withdrawal and history (PHP/MySQL) | [Contract](docs/consent-core.md) |
 | CRM Core | Scoped CRM records and lifecycle | [Release scope](docs/crm-v0.1-release-scope.md) |
 | Calendar Core | Availability, bookings, recurrence and reminders | [Contract and acceptance gates](docs/calendar-core.md) |
 | Billing Core | Catalog, entitlements, charges, recorded payments and refunds | [Contract and acceptance gates](docs/billing-core.md); no payment gateway |
