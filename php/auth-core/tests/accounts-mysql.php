@@ -167,7 +167,7 @@ $pendingProfiles=$profiles;
 $pendingRegistration=new \SharedPlatform\Auth\DeferredRegistration($store,$pendingApp,['mode'=>'open','allowAdminCreation'=>true],15,3600);
 $pending=$pendingRegistration->begin(['password'=>$password,'displayName'=>'Pending Teacher']);
 dbAccountCheck(($pending['created']??false)===true&&($pending['scope']??null)==='onboarding');
-dbAccountCheck(is_string($pendingProfiles->setContact($pending['subjectId'],'email',$pendingContact,true)));
+dbAccountCheck(is_string($pendingProfiles->setPendingContact($pending['subjectId'],'email',$pendingContact,true)));
 $onboardingStore=new \SharedPlatform\Auth\PdoOnboardingSessionStore($pdo);
 $rateLimiter=new \SharedPlatform\Security\RateLimiter(new \SharedPlatform\Security\PdoRateLimitStore($pdo,$pendingApp),$pendingApp,str_repeat("\x77",32));
 $pendingGuard=new \SharedPlatform\Auth\RegistrationRateGuard($rateLimiter);
