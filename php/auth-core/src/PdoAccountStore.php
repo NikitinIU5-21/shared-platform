@@ -320,15 +320,16 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
     }
     public function findPendingContact(string $applicationId,string $channel,string $lookupDigest,?string $lookupKeyTag=null):?array
     {
-        return $this->transaction(function()use($applicationId,$channel,$lookupDigest,$lookupKeyTag):?array{
+        $read=function()use($applicationId,$channel,$lookupDigest,$lookupKeyTag):?array{
             $this->legacyLookupLock($applicationId,$lookupKeyTag);
             $r=$this->run("SELECT c.contact_id,c.subject_id,c.channel,c.lookup_digest,c.contact_envelope,c.is_primary,c.verified_at,c.created_at,c.updated_at FROM shared_auth_contacts c JOIN shared_auth_accounts a ON a.application_id=c.application_id AND a.subject_id=c.subject_id WHERE c.application_id=? AND c.channel=? AND c.lookup_digest=? AND a.status='pending' AND c.verified_at IS NULL",[$applicationId,$channel,$lookupDigest])->fetch(\PDO::FETCH_ASSOC);
             return $r?self::contactRow($r):null;
-        });
+        };
+        return $this->pdo->inTransaction()?$read():$this->transaction($read);
     }
     public function putPendingContact(array $record):bool
     {
-        try{return $this->transaction(function()use($record):bool{
+        $write=function()use($record):bool{
             $t=$record['lookupTransition']??null;
             if($t!==null){if(($t['lookupDigest']??null)!==$record['lookupDigest'])throw new \RuntimeException('Invalid contact lookup transition');$this->transitionLock(['applicationId'=>$record['applicationId']]+$t);}
             else $this->legacyLookupLock($record['applicationId'],$record['lookupKeyTag']??null);
@@ -344,7 +345,9 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
             else $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,NULL,?,?)",[$record['applicationId'],$record['contactId'],$record['subjectId'],$record['channel'],$record['lookupDigest'],$envelope,(int)$record['isPrimary'],$record['createdAt'],$record['updatedAt']]);
             if($t!==null){$this->run('DELETE FROM shared_auth_contact_lookup_shadow WHERE application_id=? AND contact_id=?',[$record['applicationId'],$record['contactId']]);$this->run('INSERT INTO shared_auth_contact_lookup_shadow(application_id,contact_id,channel,source_digest,target_digest) VALUES(?,?,?,?,?)',[$record['applicationId'],$record['contactId'],$record['channel'],$record['lookupDigest'],$t['targetDigest']]);}
             return true;
-        });}catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
+        };
+        try{return $this->pdo->inTransaction()?$write():$this->transaction($write);}
+        catch(\PDOException $e){if(self::duplicate($e))return false;throw $e;}
     }
     public function putContact(array $record):bool
     {
