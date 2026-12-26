@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-namespace SharedPlatform\\Auth;
+namespace SharedPlatform\Auth;
 
 /** Ordinary contact/password login for a pending account; returns only an onboarding session. */
 final class PendingContactPasswordLogin
@@ -17,12 +17,12 @@ final class PendingContactPasswordLogin
         private RegistrationRateGuard $guard,
         private int $ttlSeconds=3600
     ) {
-        if(!preg_match('/\\A[\\x21-\\x7e]{1,256}\\z/D',$applicationId)||$ttlSeconds<60||$ttlSeconds>86400)
-            throw new \\InvalidArgumentException('Invalid pending login configuration');
+        if(!preg_match('/\A[\x21-\x7e]{1,256}\z/D',$applicationId)||$ttlSeconds<60||$ttlSeconds>86400)
+            throw new \InvalidArgumentException('Invalid pending login configuration');
         $info=password_get_info($dummyHash);
         if(($info['algoName']??null)!=='argon2id'||($info['options']['memory_cost']??null)!==65536||
             ($info['options']['time_cost']??null)!==3||($info['options']['threads']??null)!==1)
-            throw new \\InvalidArgumentException('Invalid dummy password hash');
+            throw new \InvalidArgumentException('Invalid dummy password hash');
         $this->profiles=new ProfileService($accounts,$applicationId,$keyId,$keyResolver,$lookupKey);
     }
     public function login(string $source,string $channel,string $contact,string $password):array
@@ -32,7 +32,7 @@ final class PendingContactPasswordLogin
             return $deny;
         if(!$this->guard->allowPendingLogin($source,$channel,$contact))return $deny;
         try{$claim=$this->profiles->findPendingContact($channel,$contact);}
-        catch(\\InvalidArgumentException){$claim=null;}
+        catch(\InvalidArgumentException){$claim=null;}
         $account=$claim===null?null:$this->accounts->findBySubject($this->applicationId,$claim['subjectId']);
         $eligible=$account!==null&&($account['applicationId']??null)===$this->applicationId&&
             ($account['subjectId']??null)===$claim['subjectId']&&($account['status']??null)==='pending'&&
