@@ -187,12 +187,12 @@ dbAccountCheck($onboardingStore->revokeAll($pendingApp,$pendingSigned['token']))
 $pendingSignedAgain=$pendingLogin->login('127.0.0.1','email',$pendingContact,$password);
 dbAccountCheck(($pendingSignedAgain['onboarding']??false)===true);
 $promotedContactId='promoted-'.bin2hex(random_bytes(8));
-$promotedEnvelope=\\SharedPlatform\\Security\\Envelope::encrypt(
+$promotedEnvelope=\SharedPlatform\Security\Envelope::encrypt(
     json_encode(['value'=>$pendingContact],JSON_THROW_ON_ERROR),$encKey,'key-1',
     ['applicationId'=>$pendingApp,'ownerId'=>$pending['subjectId'],'objectId'=>$promotedContactId]
 );
-$pendingLookupDigest=hash_hmac('sha256',$pendingApp."\\0email\\0".$pendingContact,$lookupKey);
-$pendingLookupTag=hash_hmac('sha256',"contact-lookup-staging-v1\\0".$pendingApp,$lookupKey);
+$pendingLookupDigest=hash_hmac('sha256',$pendingApp."\0email\0".$pendingContact,$lookupKey);
+$pendingLookupTag=hash_hmac('sha256',"contact-lookup-staging-v1\0".$pendingApp,$lookupKey);
 $pdo->beginTransaction();
 $promoted=$store->activatePendingWithContact([
     'applicationId'=>$pendingApp,'subjectId'=>$pending['subjectId'],'contactId'=>$promotedContactId,
