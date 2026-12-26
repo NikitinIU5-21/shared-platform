@@ -1,5 +1,8 @@
 # Shared Platform — Master Plan
 
+> Latest integration checkpoint (supersedes older status notes): 26.12.2026: PR #164 merged at `7ad69a47f80a7757040b93b2673864a6773f3d9a`, pinned by MyVocalDiary. Secure pending-account continuation reuses DeferredRegistration, with password and separate credential (product TTL 7 days); no new migration or unverified-contact login. Pending cleanup retention 30 days in product; scheduling not activated. Consumer PR #12/#10 merged; combined synthetic checks passed, code-only Apply [51869084479](https://github.com/NikitinIU5-21/music/actions/runs/51869084479) installed consumer SHA `30d9aef85a9a9f6aaddf060f6275bc98ae057be1`. Registration remains disabled, legal publication and live delivery outstanding. No general production admission, no change to v0.1.0 tag, no MySportDiary migration. Consumer status: [MyVocalDiary master plan](https://github.com/NikitinIU5-21/music/blob/main/docs/MASTER-PLAN.md).
+
+
 > Единый рабочий реестр состояния проекта. Обновлять этот документ при каждом содержательном изменении архитектуры, реализации, интеграции или эксплуатационной готовности.
 >
 > **Срез:** 2026-12-23  
