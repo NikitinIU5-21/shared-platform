@@ -14,6 +14,7 @@ final class PendingContactPasswordLogin
         callable $keyResolver,
         string $lookupKey,
         private string $dummyHash,
+        private RegistrationRateGuard $guard,
         private int $ttlSeconds=3600
     ) {
         if(!preg_match('/\\A[\\x21-\\x7e]{1,256}\\z/D',$applicationId)||$ttlSeconds<60||$ttlSeconds>86400)
@@ -24,11 +25,12 @@ final class PendingContactPasswordLogin
             throw new \\InvalidArgumentException('Invalid dummy password hash');
         $this->profiles=new ProfileService($accounts,$applicationId,$keyId,$keyResolver,$lookupKey);
     }
-    public function login(string $channel,string $contact,string $password):array
+    public function login(string $source,string $channel,string $contact,string $password):array
     {
         $deny=['authenticated'=>false,'onboarding'=>false];
         if(!in_array($channel,['email','phone'],true)||strlen($password)<1||strlen($password)>1024||!preg_match('//u',$password))
             return $deny;
+        if(!$this->guard->allowPendingLogin($source,$channel,$contact))return $deny;
         try{$claim=$this->profiles->findPendingContact($channel,$contact);}
         catch(\\InvalidArgumentException){$claim=null;}
         $account=$claim===null?null:$this->accounts->findBySubject($this->applicationId,$claim['subjectId']);
