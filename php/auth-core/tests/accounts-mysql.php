@@ -22,6 +22,7 @@ require __DIR__.'/../src/ExternalIdentityService.php';
 require __DIR__.'/../src/PdoAccountStore.php';
 require __DIR__.'/../src/ProfileService.php';
 require __DIR__.'/../src/AccountRecovery.php';
+require __DIR__.'/../src/DeferredRegistration.php';
 require __DIR__.'/../src/RegistrationRateGuard.php';
 require __DIR__.'/../src/PdoOnboardingSessionStore.php';
 require __DIR__.'/../src/PendingContactPasswordLogin.php';
