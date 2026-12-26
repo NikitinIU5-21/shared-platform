@@ -161,9 +161,9 @@ dbAccountCheck(is_string($otherContact));
 dbAccountCheck($profiles->findVerifiedContact('email','teacher@example.test')['subjectId']===$created['account']['subjectId']);
 
 
-$pendingApp='it-pending-'.bin2hex(random_bytes(6));
+$pendingApp=$app;
 $pendingContact='pending-'.bin2hex(random_bytes(4)).'@example.test';
-$pendingProfiles=new ProfileService($store,$pendingApp,'key-1',static fn(string $id)=>$id==='key-1'?$encKey:null,$lookupKey);
+$pendingProfiles=$profiles;
 $pendingRegistration=new \SharedPlatform\Auth\DeferredRegistration($store,$pendingApp,['mode'=>'open','allowAdminCreation'=>true],15,3600);
 $pending=$pendingRegistration->begin(['password'=>$password,'displayName'=>'Pending Teacher']);
 dbAccountCheck(($pending['created']??false)===true&&($pending['scope']??null)==='onboarding');
