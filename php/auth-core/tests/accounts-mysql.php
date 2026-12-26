@@ -198,7 +198,7 @@ $promoted=$store->activatePendingWithContact([
     'applicationId'=>$pendingApp,'subjectId'=>$pending['subjectId'],'contactId'=>$promotedContactId,
     'channel'=>'email','lookupDigest'=>$pendingLookupDigest,'lookupKeyTag'=>$pendingLookupTag,
     'envelope'=>$promotedEnvelope
-],$pending['token']);
+],$pendingSignedAgain['token']);
 dbAccountCheck($pdo->inTransaction()&&$promoted);
 $pdo->commit();
 $pendingRows=$pdo->prepare("SELECT COUNT(*) FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND channel='email' AND lookup_digest=? AND verified_at IS NULL");
