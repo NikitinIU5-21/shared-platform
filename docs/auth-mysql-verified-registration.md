@@ -29,3 +29,10 @@ CI #898 passed at 931c5af. MySQL recovery now rechecks verified contact ownershi
 - PdoRegistrationCleanup::purgeExpired removes expired claims and onboarding credentials only, default batch 500 per table, application scoped. Pending account deletion is deliberately not automatic; define retention and use lifecycle orchestration for related data. No scheduled job activated.
 - Real delivery provider, consent versions, password login/recovery rate limits and public endpoint security are product acceptance gates. No production PII until these are verified.
 - CI #915 passed bound proof and session activation; #921 failed on duplicate test migration initialization, fixed in d3133ba. #924 pending at time of writing.
+
+
+## Deferred registration: ordinary contact/password re-entry (PR #165)
+
+A pending account may re-enter through the same ordinary email/phone + password login path after logout. `ProfileService::setPendingContact` persists the normalized contact in an encrypted envelope and HMAC lookup index, but only when the owning account is in `pending` status. `findPendingContact` returns only an unverified contact belonging to a pending account. `PendingContactPasswordLogin` applies the registration rate guard, verifies the existing Argon2id password (including a dummy hash path for non-matches), and issues only an onboarding-scoped session. It does not activate the account or issue a full authenticated session. Once the account is activated, this pending-only login path refuses access; ordinary active-account login remains the verified-contact path.
+
+MySQL integration coverage verifies wrong-password rejection, successful contact/password re-entry, logout followed by another ordinary login, onboarding session resolution/revocation, and refusal after activation. PR #165 merged as `69da2da1595e7686e95eb006b4d4aafd74f968d9`; all required CI checks passed. This does not complete product integration or authorize production use. Consumer HTTP/CSRF/Origin controls, rate-limit wiring, session cookie handling, legal consent, and real delivery remain application-owned gates.
