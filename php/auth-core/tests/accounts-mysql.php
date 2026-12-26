@@ -186,7 +186,27 @@ dbAccountCheck($onboardingStore->resolve($pendingApp,$pendingSigned['token'])['s
 dbAccountCheck($onboardingStore->revokeAll($pendingApp,$pendingSigned['token']));
 $pendingSignedAgain=$pendingLogin->login('127.0.0.1','email',$pendingContact,$password);
 dbAccountCheck(($pendingSignedAgain['onboarding']??false)===true);
-dbAccountCheck($store->activatePending($pendingApp,$pending['subjectId']));
+$promotedContactId='promoted-'.bin2hex(random_bytes(8));
+$promotedEnvelope=\SharedPlatform\Security\Envelope::encrypt(
+    json_encode(['value'=>$pendingContact],JSON_THROW_ON_ERROR),$encKey,'key-1',
+    ['applicationId'=>$pendingApp,'ownerId'=>$pending['subjectId'],'objectId'=>$promotedContactId]
+);
+$pendingLookupDigest=hash_hmac('sha256',$pendingApp."\0email\0".$pendingContact,$lookupKey);
+$pendingLookupTag=hash_hmac('sha256',"contact-lookup-staging-v1\0".$pendingApp,$lookupKey);
+$pdo->beginTransaction();
+$promoted=$store->activatePendingWithContact([
+    'applicationId'=>$pendingApp,'subjectId'=>$pending['subjectId'],'contactId'=>$promotedContactId,
+    'channel'=>'email','lookupDigest'=>$pendingLookupDigest,'lookupKeyTag'=>$pendingLookupTag,
+    'envelope'=>$promotedEnvelope
+],$pendingSignedAgain['token']);
+dbAccountCheck($pdo->inTransaction()&&$promoted);
+$pdo->commit();
+$pendingRows=$pdo->prepare("SELECT COUNT(*) FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND channel='email' AND lookup_digest=? AND verified_at IS NULL");
+$pendingRows->execute([$pendingApp,$pending['subjectId'],$pendingLookupDigest]);
+$verifiedRows=$pdo->prepare("SELECT COUNT(*) FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND channel='email' AND lookup_digest=? AND verified_at IS NOT NULL");
+$verifiedRows->execute([$pendingApp,$pending['subjectId'],$pendingLookupDigest]);
+dbAccountCheck((int)$pendingRows->fetchColumn()===0&&(int)$verifiedRows->fetchColumn()===1);
+dbAccountCheck($pendingProfiles->getVerifiedContact('email',$pendingContact)['subjectId']===$pending['subjectId']);
 dbAccountCheck(($pendingLogin->login('127.0.0.1','email',$pendingContact,$password)['onboarding']??false)===false);
 
 echo "MySQL account/profile integration passed\n";

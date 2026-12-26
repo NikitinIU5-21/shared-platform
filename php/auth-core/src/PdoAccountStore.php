@@ -88,6 +88,15 @@ final class PdoAccountStore implements AccountStore, LoginStore, PasswordResetSt
         if($this->run('SELECT status FROM shared_auth_accounts WHERE application_id=? AND subject_id=? FOR UPDATE',[$app,$subject])->fetchColumn()!=='pending')return false;
         if(!$this->run('SELECT credential_digest FROM shared_auth_onboarding_sessions WHERE application_id=? AND subject_id=? AND credential_digest=? AND revoked_at IS NULL AND expires_at>UNIX_TIMESTAMP() FOR UPDATE',[$app,$subject,hash('sha256',$onboardingToken)])->fetchColumn())return false;
         try{
+            // A contact entered during pending registration is already stored encrypted
+            // under its pending contact ID. Promote it atomically by replacing that row
+            // with the proof-bound envelope/ID, avoiding a duplicate unique lookup digest.
+            $pendingContact=$this->run("SELECT contact_id FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND channel=? AND lookup_digest=? AND verified_at IS NULL FOR UPDATE",
+                [$app,$subject,$contact['channel'],$contact['lookupDigest']])->fetchColumn();
+            if($pendingContact!==false){
+                $this->run('DELETE FROM shared_auth_contact_lookup_shadow WHERE application_id=? AND contact_id=?',[$app,$pendingContact]);
+                $this->run('DELETE FROM shared_auth_contacts WHERE application_id=? AND subject_id=? AND contact_id=? AND verified_at IS NULL',[$app,$subject,$pendingContact]);
+            }
             $this->run("INSERT INTO shared_auth_contacts (application_id,contact_id,subject_id,channel,lookup_digest,contact_envelope,is_primary,verified_at,created_at,updated_at) VALUES (?,?,?,?,?,?,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP(),UNIX_TIMESTAMP())",
                 [$app,$contact['contactId'],$subject,$contact['channel'],$contact['lookupDigest'],json_encode($contact['envelope'],JSON_THROW_ON_ERROR)]);
             if($this->run("UPDATE shared_auth_accounts SET status='active',updated_at=UNIX_TIMESTAMP() WHERE application_id=? AND subject_id=? AND status='pending'",[$app,$subject])->rowCount()!==1)return false;
