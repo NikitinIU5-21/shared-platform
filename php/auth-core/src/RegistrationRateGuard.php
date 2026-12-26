@@ -18,6 +18,13 @@ final class RegistrationRateGuard
     {
         return $this->limiter->consume('registration.confirm.source',$source,30,600)['allowed'];
     }
+    public function allowPendingLogin(string $source,string $channel,string $contact):bool
+    {
+        if(!in_array($channel,['email','phone'],true)||$contact==='')return false;
+        $digest=hash('sha256',$channel."\\0".strtolower(trim($contact)));
+        return $this->limiter->consume('registration.pending_login.source',$source,10,600)['allowed']
+            && $this->limiter->consume('registration.pending_login.contact',$digest,5,600)['allowed'];
+    }
     public function allowResume(string $source,string $credentialDigest):bool
     {
         return $this->limiter->consume('registration.resume.source',$source,10,600)['allowed']
