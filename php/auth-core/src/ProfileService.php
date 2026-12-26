@@ -141,6 +141,7 @@ final class ProfileService
     public function setPendingContact(string $subjectId,string $channel,string $value,bool $primary=false):?string
     {
         if(!self::id($subjectId))throw new \InvalidArgumentException('Invalid account ID');
+        if(!$this->store instanceof PdoAccountStore)throw new \\LogicException('Pending contacts require the PDO account store');
         $normalized=$this->normalizeContact($channel,$value);$p=$this->pair($channel,$normalized);$digest=$p['lookupDigest'];
         $tag=hash_hmac('sha256',"contact-lookup-staging-v1\0".$this->applicationId,$this->lookupKey);
         $existing=$this->store->findPendingContact($this->applicationId,$channel,$digest,$tag);
