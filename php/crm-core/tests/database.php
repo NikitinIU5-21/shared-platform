@@ -11,6 +11,7 @@ use SharedPlatform\Crm\ContactService;
 use SharedPlatform\Crm\PdoContactStore;
 function check(bool $ok):void{if(!$ok)throw new RuntimeException('CRM assertion failed');}
 function denied(Closure $work):void{try{$work();}catch(RuntimeException $e){return;}throw new RuntimeException('Expected rejection');}
+function rejected(Closure $work):void{try{$work();}catch(Throwable $e){return;}throw new RuntimeException('Expected lock rejection');}
 foreach(['PG','MYSQL'] as $engine){
  $dsn=getenv('TEST_'.$engine.'_DSN');
  if(!$dsn)throw new RuntimeException('Missing test DSN '.$engine);
@@ -41,6 +42,20 @@ foreach(['PG','MYSQL'] as $engine){
    ?new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($db,fn($s)=>false)
    :new \SharedPlatform\MaintenanceBarrier\PdoPostgresMaintenanceBarrier($db,fn($s)=>false);
   denied(fn()=>$deniedBarrier->withSharedTransaction($barrierScope,fn()=>true));
+  $db2=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
+  $barrier2=$engine==='MYSQL'
+   ?new \SharedPlatform\\MaintenanceBarrier\\PdoMysqlMaintenanceBarrier($db2,fn($s)=>true)
+   :new \SharedPlatform\\MaintenanceBarrier\\PdoPostgresMaintenanceBarrier($db2,fn($s)=>true);
+  check($barrier->withSharedTransaction($barrierScope,function()use($barrier2,$barrierScope){
+   check($barrier2->withSharedTransaction($barrierScope,fn()=>true)===true);
+   rejected(fn()=>$barrier2->withExclusiveTransaction($barrierScope,fn()=>true));
+   return true;
+  })===true);
+  check($barrier->withExclusiveTransaction($barrierScope,function()use($barrier2,$barrierScope){
+   rejected(fn()=>$barrier2->withSharedTransaction($barrierScope,fn()=>true));
+   rejected(fn()=>$barrier2->withExclusiveTransaction($barrierScope,fn()=>true));
+   return true;
+  })===true);
   $c=$crm->create($ctx,['displayName'=>'Synthetic student']);
   check($crm->get(array_replace($ctx,['workspaceId'=>'studio-b']),$c['id'])===null);
   check((new ContactService('foreign-'.$app,$store,fn()=>true))->get($ctx,$c['id'])===null);
