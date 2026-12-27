@@ -8,15 +8,16 @@ final class VerifiedRegistration
     private RegistrationClaimCode $proof;
     public function __construct(private \PDO $pdo,private string $applicationId,string $codeKey,
         private string $lookupKey,private string $keyId,private \Closure $keyResolver,
-        private array $policy,private int $minPasswordLength=15,private ?RegistrationRateGuard $guard=null)
+        private array $policy,private int $minPasswordLength=15,private ?RegistrationRateGuard $guard=null,private bool $emailLink=false)
     {
-        $this->proof=new RegistrationClaimCode($applicationId,$codeKey);
+        $this->proof=new RegistrationClaimCode($applicationId,$codeKey,$emailLink);
         if(strlen($lookupKey)<32||$keyId===''||$minPasswordLength<8||$minPasswordLength>1024)
             throw new \InvalidArgumentException('Invalid registration configuration');
     }
     /** Internal service; caller enforces rate limits and request security. */
     public function confirm(string $claimId,string $credential,string $code,array $input,?string $source=null):array
     {
+        if($this->emailLink)return ['created'=>false];
         if(!RegistrationPolicy::evaluate($this->policy,['channel'=>'self','administratorAuthorized'=>false,'invitationVerified'=>false])['allowed'])
             return ['created'=>false];
         if($this->guard!==null&&($source===null||!$this->guard->allowConfirm($source)))return ['created'=>false];
@@ -49,6 +50,7 @@ final class VerifiedRegistration
     /** Trusted server boundary; rate limit and protect requests before invoking. */
     public function activate(string $onboardingToken,string $claimId,string $credential,string $code,?string $source=null):array
     {
+        if($this->emailLink&&$this->guard===null)return ['activated'=>false];
         if($this->guard!==null&&($source===null||!$this->guard->allowConfirm($source)))return ['activated'=>false];
         $session=(new PdoOnboardingSessionStore($this->pdo))->resolve($this->applicationId,$onboardingToken);
         if($session===null)return ['activated'=>false];
@@ -61,7 +63,7 @@ final class VerifiedRegistration
                 $e=json_decode($row['destination_envelope'],true,16,JSON_THROW_ON_ERROR);
                 $payload=json_decode(Envelope::decrypt($e,($this->keyResolver)($e['keyId']),$e['keyId'],
                     ['applicationId'=>$this->applicationId,'ownerId'=>$claimId,'objectId'=>'registration-destination']),true,16,JSON_THROW_ON_ERROR);
-                if(($payload['onboardingSubject']??null)!==$subject)return false;
+                if(($payload['onboardingSubject']??null)!==$subject||($this->emailLink&&$row['channel']!=='email'))return false;
                 $value=$payload['value']??null;
                 if(!is_string($value)||!in_array($row['channel'],['email','phone'],true))return false;
                 $digest=hash_hmac('sha256',$this->applicationId."\0".$row['channel']."\0".$value,$this->lookupKey);

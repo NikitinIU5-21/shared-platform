@@ -21,7 +21,7 @@ final class PdoRegistrationClaimStore
     }
 
     /** Insert a nonexclusive claim; caller supplies only sealed destination and digests. */
-    public function issue(array $claim):bool
+    public function issue(array $claim, int $ttlSeconds=RegistrationClaimCode::TTL_SECONDS):bool
     {
         if($this->pdo->inTransaction())throw new \LogicException('Nested transaction');
         if(!in_array($claim['channel']??null,['email','phone'],true) ||
@@ -31,10 +31,21 @@ final class PdoRegistrationClaimStore
             if(!is_string($claim[$field]??null)||!preg_match('/\A[a-f0-9]{64}\z/D',$claim[$field]))throw new \InvalidArgumentException('Invalid claim digest');
         }
         if(!is_array($claim['destinationEnvelope']??null))throw new \InvalidArgumentException('Missing sealed destination');
+        if(!in_array($ttlSeconds,[RegistrationClaimCode::TTL_SECONDS,RegistrationClaimCode::EMAIL_LINK_TTL_SECONDS],true))throw new \InvalidArgumentException('Invalid claim lifetime');
+        $lock=null;
+        if($ttlSeconds===RegistrationClaimCode::EMAIL_LINK_TTL_SECONDS){
+            if($claim['channel']!=='email')throw new \InvalidArgumentException('Email link requires email');
+            // Serialize issuance per app and destination, including across PHP workers.
+            $name=hash('sha256','registration-email-link:'.$claim['applicationId'].':'.$claim['destinationDigest']);
+            if((int)$this->run('SELECT GET_LOCK(?,5)',[$name])->fetchColumn()!==1)return false;
+            $lock=$name;
+        }
         try{
+            if($lock!==null && $this->run('SELECT 1 FROM shared_auth_registration_claims WHERE application_id=? AND channel=? AND destination_digest=? AND expires_at>UNIX_TIMESTAMP()+? LIMIT 1',
+                [$claim['applicationId'],'email',$claim['destinationDigest'],$ttlSeconds-60])->fetchColumn()!==false)return false;
             return $this->run('INSERT INTO shared_auth_registration_claims (application_id,claim_id,credential_digest,channel,destination_digest,destination_envelope,code_digest,expires_at,attempts_remaining) VALUES (?,?,?,?,?,?,?,UNIX_TIMESTAMP()+?,?)',
-                [$claim['applicationId'],$claim['claimId'],$claim['credentialDigest'],$claim['channel'],$claim['destinationDigest'],json_encode($claim['destinationEnvelope'],JSON_THROW_ON_ERROR),$claim['codeDigest'],RegistrationClaimCode::TTL_SECONDS,RegistrationClaimCode::MAX_ATTEMPTS])->rowCount()===1;
-        }catch(\PDOException $e){if(($e->errorInfo[1]??null)===1062)return false;throw $e;}
+                [$claim['applicationId'],$claim['claimId'],$claim['credentialDigest'],$claim['channel'],$claim['destinationDigest'],json_encode($claim['destinationEnvelope'],JSON_THROW_ON_ERROR),$claim['codeDigest'],$ttlSeconds,RegistrationClaimCode::MAX_ATTEMPTS])->rowCount()===1;
+        }catch(\PDOException $e){if(($e->errorInfo[1]??null)===1062)return false;throw $e;}finally{if($lock!==null)$this->run('SELECT RELEASE_LOCK(?)',[$lock]);}
     }
 
     /**

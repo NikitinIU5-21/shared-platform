@@ -9,9 +9,9 @@ final class RegistrationClaimIssuer
     private RegistrationClaimCode $proof;
     public function __construct(private PdoRegistrationClaimStore $store,
         private string $applicationId,string $codeKey,private string $lookupKey,
-        private string $encryptionKey,private string $keyId,private \Closure $deliver,private ?RegistrationRateGuard $guard=null)
+        private string $encryptionKey,private string $keyId,private \Closure $deliver,private ?RegistrationRateGuard $guard=null,private bool $emailLink=false)
     {
-        $this->proof=new RegistrationClaimCode($applicationId,$codeKey);
+        $this->proof=new RegistrationClaimCode($applicationId,$codeKey,$emailLink);
         if(strlen($lookupKey)<32||strlen($encryptionKey)!==32||$keyId==='')throw new \InvalidArgumentException('Invalid claim keys');
     }
 
@@ -30,6 +30,7 @@ final class RegistrationClaimIssuer
 
     private function issueBound(string $channel,string $destination,?string $onboardingSubject,?string $source):array
     {
+        if($this->emailLink&&($channel!=='email'||$onboardingSubject===null||$this->guard===null))return ['issued'=>false];
         if(strlen($destination)>254||preg_match('/[\x00-\x1f\x7f]/',$destination))return ['issued'=>false];
         $destination=trim($destination);
         if($channel==='email'){
@@ -46,11 +47,14 @@ final class RegistrationClaimIssuer
         if(!$this->store->issue(['applicationId'=>$this->applicationId,'claimId'=>$p['claimId'],'channel'=>$channel,
             'credentialDigest'=>$p['credentialDigest'],'codeDigest'=>$p['codeDigest'],
             'destinationDigest'=>hash_hmac('sha256',$this->applicationId."\0".$channel."\0".$destination,$this->lookupKey),
-            'destinationEnvelope'=>$envelope]))return ['issued'=>false];
+            'destinationEnvelope'=>$envelope],$this->proof->ttlSeconds()))return ['issued'=>false];
         try{
-            if(($this->deliver)(['channel'=>$channel,'destination'=>$destination,'code'=>$p['code'],'ttlSeconds'=>RegistrationClaimCode::TTL_SECONDS])!==true)
+            $message=['channel'=>$channel,'destination'=>$destination,'code'=>$p['code'],'ttlSeconds'=>$this->proof->ttlSeconds()];
+            if($this->emailLink)$message+=['claimId'=>$p['claimId'],'credential'=>$p['credential']];
+            if(($this->deliver)($message)!==true)
                 return ['issued'=>false];
         }catch(\Throwable){return ['issued'=>false];}
+        if($this->emailLink)return ['issued'=>true,'ttlSeconds'=>$this->proof->ttlSeconds()];
         return ['issued'=>true,'claimId'=>$p['claimId'],'credential'=>$p['credential'],'ttlSeconds'=>RegistrationClaimCode::TTL_SECONDS];
     }
 }
