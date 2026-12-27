@@ -936,6 +936,28 @@ for($i=0;$i<30;$i++)dbAccountCheck($guard->allowConfirm('source-d'));
 dbAccountCheck(!$guard->allowConfirm('source-d'));
 echo "MySQL registration rate limits passed\n";
 
+$linkPending=$deferred->begin(['displayName'=>'Email link synthetic','password'=>'test-passphrase']);
+$linkMessage=null;
+$linkIssuer=new \SharedPlatform\Auth\RegistrationClaimIssuer(new \SharedPlatform\Auth\PdoRegistrationClaimStore($pdo),$claimApp,$codeKey,$lookupKey,$encKey,'test-key',static function(array $message)use(&$linkMessage):bool{$linkMessage=$message;return true;},$guard,true);
+$linkVerifier=new \SharedPlatform\Auth\VerifiedRegistration($pdo,$claimApp,$codeKey,$lookupKey,'test-key',static fn($id)=>$encKey,['mode'=>'open','allowAdminCreation'=>false],8,$guard,true);
+dbAccountCheck(!$linkIssuer->issue('email','link@example.test','link-source')['issued']);
+dbAccountCheck(!$linkIssuer->issueForOnboarding($onboarding,$linkPending['token'],'phone','+15551230000','link-source')['issued']);
+$linkResult=$linkIssuer->issueForOnboarding($onboarding,$linkPending['token'],'email','LINK@example.test','link-source');
+dbAccountCheck($linkResult===['issued'=>true,'ttlSeconds'=>86400]&&$linkMessage['destination']==='link@example.test');
+$linkFirst=$linkMessage;
+dbAccountCheck(!$linkIssuer->issueForOnboarding($onboarding,$linkPending['token'],'email','link@example.test','link-source')['issued']);
+$remaining=$pdo->prepare('SELECT expires_at-UNIX_TIMESTAMP() FROM shared_auth_registration_claims WHERE application_id=? AND claim_id=?');
+$remaining->execute([$claimApp,$linkFirst['claimId']]);dbAccountCheck((int)$remaining->fetchColumn()>=86390);
+dbAccountCheck(!$verifier->activate($linkPending['token'],$linkFirst['claimId'],$linkFirst['credential'],$linkFirst['code'])['activated']);
+dbAccountCheck(!$linkVerifier->activate($otherPending['token'],$linkFirst['claimId'],$linkFirst['credential'],$linkFirst['code'],'link-source')['activated']);
+dbAccountCheck($linkVerifier->activate($linkPending['token'],$linkFirst['claimId'],$linkFirst['credential'],$linkFirst['code'],'link-source')['activated']);
+dbAccountCheck(!$linkVerifier->activate($linkPending['token'],$linkFirst['claimId'],$linkFirst['credential'],$linkFirst['code'],'link-source')['activated']);
+$linkExpired=$linkIssuer->issueForOnboarding($onboarding,$otherPending['token'],'email','expired-link@example.test','link-source');
+dbAccountCheck($linkExpired['issued']);
+$pdo->prepare('UPDATE shared_auth_registration_claims SET expires_at=UNIX_TIMESTAMP()-1 WHERE application_id=? AND claim_id=?')->execute([$claimApp,$linkMessage['claimId']]);
+dbAccountCheck(!$linkVerifier->activate($otherPending['token'],$linkMessage['claimId'],$linkMessage['credential'],$linkMessage['code'],'link-source')['activated']);
+echo "MySQL email link activation passed\n";
+
 require_once __DIR__.'/../src/PdoRegistrationCleanup.php';
 $cleanup=new \SharedPlatform\Auth\PdoRegistrationCleanup($pdo);
 $cleanupClaim=$issuer->issue('email','cleanup@example.test');

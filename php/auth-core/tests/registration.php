@@ -40,3 +40,16 @@ if(!preg_match('/\A[0-9]{6}\z/D',$p['code']) ||
 try{$a->digest($p['claimId'],'12345');throw new RuntimeException('Invalid code accepted');}
 catch(InvalidArgumentException){}
 echo "Registration claim secret tests passed\n";
+
+$link=new \SharedPlatform\Auth\RegistrationClaimCode('app-a',$key,true);
+$l=$link->issue();
+if($link->ttlSeconds()!==86400||$a->ttlSeconds()!==600||
+    !preg_match('/\A[a-f0-9]{64}\z/D',$l['code'])||
+    $l['codeDigest']!==$link->digest($l['claimId'],$l['code'])||
+    !$link->matchesCredential($l['credential'],$l['credentialDigest']))
+    throw new RuntimeException('Invalid email link proof');
+try{$a->digest($l['claimId'],$l['code']);throw new RuntimeException('Link accepted in code mode');}
+catch(InvalidArgumentException){}
+try{$link->digest($p['claimId'],$p['code']);throw new RuntimeException('Code accepted in link mode');}
+catch(InvalidArgumentException){}
+echo "Email link secret tests passed\n";
