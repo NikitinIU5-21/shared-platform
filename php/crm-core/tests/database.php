@@ -141,8 +141,8 @@ foreach(['PG','MYSQL'] as $engine){
   check(count($crm->list($ctx)['entries'])===2);
   if($engine==='MYSQL'){
    $db->prepare('INSERT INTO shared_maintenance_scope(application_id,workspace_id) VALUES(?,?)')->execute([$app,$ctx['workspaceId']]);
-   $barrier=new \\SharedPlatform\\MaintenanceBarrier\\PdoMysqlMaintenanceBarrier($db,fn($s)=>true);
-   $nameCodec=new \\SharedPlatform\\Crm\\DisplayNameCodec(new ContactPointCodec($app,fn($id)=>$key,$auth),fn($s)=>'fixture-key');
+   $barrier=new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($db,fn($s)=>true);
+   $nameCodec=new \SharedPlatform\Crm\DisplayNameCodec(new ContactPointCodec($app,fn($id)=>$key,$auth),fn($s)=>'fixture-key');
    $guarded=ContactService::production($app,new PdoContactStore($db),$auth,$nameCodec,fn($scope,$work)=>$barrier->withSharedTransaction($scope,$work));
    $guardedContact=$guarded->create($ctx,['displayName'=>'Barrier protected fixture']);
    check($guarded->get($ctx,$guardedContact['id'])['displayName']==='Barrier protected fixture');
