@@ -140,20 +140,21 @@ foreach(['PG','MYSQL'] as $engine){
   check($activities->get($ctx,$c['id'],$a['activityId'],'note')['content']===$note);
   check(count($crm->list($ctx)['entries'])===2);
   if($engine==='MYSQL'){
-   $db->prepare('INSERT INTO shared_maintenance_scope(application_id,workspace_id) VALUES(?,?)')->execute([$app,$ctx['workspaceId']]);
+   $barrierCtx=array_replace($ctx,['workspaceId'=>'barrier-studio']);
+   $db->prepare('INSERT INTO shared_maintenance_scope(application_id,workspace_id) VALUES(?,?)')->execute([$app,$barrierCtx['workspaceId']]);
    $barrier=new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($db,fn($s)=>true);
    $nameCodec=new \SharedPlatform\Crm\DisplayNameCodec(new ContactPointCodec($app,fn($id)=>$key,$auth),fn($s)=>'fixture-key');
    $guarded=ContactService::production($app,new PdoContactStore($db),$auth,$nameCodec,fn($scope,$work)=>$barrier->withSharedTransaction($scope,$work));
-   $guardedContact=$guarded->create($ctx,['displayName'=>'Barrier protected fixture']);
-   check($guarded->get($ctx,$guardedContact['id'])['displayName']==='Barrier protected fixture');
+   $guardedContact=$guarded->create($barrierCtx,['displayName'=>'Barrier protected fixture']);
+   check($guarded->get($barrierCtx,$guardedContact['id'])['displayName']==='Barrier protected fixture');
    $raw=$db->prepare('SELECT display_name FROM crm_contacts WHERE application_id=? AND workspace_id=? AND contact_id=?');
-   $raw->execute([$app,$ctx['workspaceId'],$guardedContact['id']]);
+   $raw->execute([$app,$barrierCtx['workspaceId'],$guardedContact['id']]);
    check(!str_contains((string)$raw->fetchColumn(),'Barrier protected fixture'));
-   $before=count($guarded->list($ctx)['entries']);
+   $before=count($guarded->list($barrierCtx)['entries']);
    $rollbackGuard=ContactService::production($app,new PdoContactStore($db),$auth,$nameCodec,function($scope,$work)use($barrier){
     return $barrier->withSharedTransaction($scope,function()use($work){$work();throw new RuntimeException('synthetic rollback');});
    });
-   try{$rollbackGuard->create($ctx,['displayName'=>'Must rollback']);throw new LogicException('Expected barrier rollback');}
+   try{$rollbackGuard->create($barrierCtx,['displayName'=>'Must rollback']);throw new LogicException('Expected barrier rollback');}
    catch(RuntimeException $e){check($e->getMessage()==='synthetic rollback');}
    check(count($guarded->list($ctx)['entries'])===$before);
   }
