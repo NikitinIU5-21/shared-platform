@@ -20,9 +20,9 @@ final class PdoTaskStore {
  private function stamp(?string $v):?string{return $v===null?null:($this->driver==='mysql'?(new DateTimeImmutable($v))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.v'):$v);}
  private function iso(?string $v):?string{return $v===null?null:(new DateTimeImmutable($v,new DateTimeZone('UTC')))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.v\Z');}
  private function tx(\Closure $work):array{
-  if($this->db->inTransaction())throw new RuntimeException('CRM requires independent transaction');
-  $this->db->beginTransaction();
-  try{$r=$work();$this->db->commit();return $r;}catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+  $ownsTransaction=!$this->db->inTransaction();
+  if($ownsTransaction)$this->db->beginTransaction();
+  try{$r=$work();if($ownsTransaction)$this->db->commit();return $r;}catch(Throwable $e){if($ownsTransaction&&$this->db->inTransaction())$this->db->rollBack();throw $e;}
  }
  private function parent(array $s):void{
   if($this->q("SELECT contact_id FROM crm_contacts WHERE application_id=? AND workspace_id=? AND contact_id=? AND status='active' FOR UPDATE",array_slice($this->ids($s),0,3))->fetchColumn()===false)throw new RuntimeException('CRM active contact required');
