@@ -103,19 +103,22 @@ mysqlQueueCheck(!$first['duplicate']&&$duplicate['duplicate']&&$first['jobId']==
 
 $q=$pdo->prepare('SELECT status FROM shared_notification_jobs WHERE application_id=? AND job_id=?');
 
+$txApp=$app.'-tx';
+$txQueue=new NotificationQueue(new PdoNotificationQueueStore($pdo),$txApp,'key-1',static fn($id)=>$id==='key-1'?$key:null,$lookup,['email'=>'smtp-primary','webpush'=>'webpush-primary'],['email'=>500,'webpush'=>500]);
+
 // Queue writes join an existing transaction and never commit it themselves.
 $pdo->beginTransaction();
-$rolledBack=$queue->enqueue(['idempotencyKey'=>'outer-rollback','ownerId'=>'user-a','message'=>$message('rollback@example.test','Rollback')]);
+$rolledBack=$txQueue->enqueue(['idempotencyKey'=>'outer-rollback','ownerId'=>'user-a','message'=>$message('rollback@example.test','Rollback')]);
 mysqlQueueCheck($pdo->inTransaction());
 $pdo->rollBack();
-$q->execute([$app,$rolledBack['jobId']]);
+$q->execute([$txApp,$rolledBack['jobId']]);
 mysqlQueueCheck($q->fetch(PDO::FETCH_ASSOC)===false);
 
 $pdo->beginTransaction();
-$committed=$queue->enqueue(['idempotencyKey'=>'outer-commit','ownerId'=>'user-a','message'=>$message('commit@example.test','Commit')]);
+$committed=$txQueue->enqueue(['idempotencyKey'=>'outer-commit','ownerId'=>'user-a','message'=>$message('commit@example.test','Commit')]);
 mysqlQueueCheck($pdo->inTransaction());
 $pdo->commit();
-$q->execute([$app,$committed['jobId']]);
+$q->execute([$txApp,$committed['jobId']]);
 $committedRow=$q->fetch(PDO::FETCH_ASSOC);
 mysqlQueueCheck($committedRow!==false&&$committedRow['status']==='queued');
 
@@ -123,28 +126,26 @@ mysqlQueueCheck($committedRow!==false&&$committedRow['status']==='queued');
 $scopeTable=$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_maintenance_scope'")->fetchColumn();
 if(!(int)$scopeTable)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/039_maintenance_barrier_scope.sql'));
 $workspace='queue-maintenance';
-(new \SharedPlatform\MaintenanceBarrier\PdoMaintenanceScopeProvisioner($pdo))->provision($app,$workspace);
+(new \SharedPlatform\MaintenanceBarrier\PdoMaintenanceScopeProvisioner($pdo))->provision($txApp,$workspace);
 $barrier=new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($pdo,static fn($scope)=>true);
-$barrierScope=['applicationId'=>$app,'workspaceId'=>$workspace];
-$barrierQueued=$barrier->withSharedTransaction($barrierScope,fn()=>$queue->enqueue(['idempotencyKey'=>'barrier-commit','ownerId'=>'user-c','message'=>$message('barrier@example.test','Barrier commit')]));
-$q->execute([$app,$barrierQueued['jobId']]);
+$barrierScope=['applicationId'=>$txApp,'workspaceId'=>$workspace];
+$barrierQueued=$barrier->withSharedTransaction($barrierScope,fn()=>$txQueue->enqueue(['idempotencyKey'=>'barrier-commit','ownerId'=>'user-c','message'=>$message('barrier@example.test','Barrier commit')]));
+$q->execute([$txApp,$barrierQueued['jobId']]);
 mysqlQueueCheck($q->fetch(PDO::FETCH_ASSOC)['status']==='queued');
 $barrierRolledBack=null;
 try{
-    $barrier->withSharedTransaction($barrierScope,function()use($queue,$message,&$barrierRolledBack){$barrierRolledBack=$queue->enqueue(['idempotencyKey'=>'barrier-rollback','ownerId'=>'user-d','message'=>$message('barrier-rollback@example.test','Barrier rollback')]);throw new RuntimeException('synthetic barrier rollback');});
+    $barrier->withSharedTransaction($barrierScope,function()use($txQueue,$message,&$barrierRolledBack){$barrierRolledBack=$txQueue->enqueue(['idempotencyKey'=>'barrier-rollback','ownerId'=>'user-d','message'=>$message('barrier-rollback@example.test','Barrier rollback')]);throw new RuntimeException('synthetic barrier rollback');});
     throw new RuntimeException('Maintenance barrier rollback was not raised');
 }catch(RuntimeException $e){mysqlQueueCheck($e->getMessage()==='synthetic barrier rollback');}
-$q->execute([$app,$barrierRolledBack['jobId']]);
+$q->execute([$txApp,$barrierRolledBack['jobId']]);
 mysqlQueueCheck($q->fetch(PDO::FETCH_ASSOC)===false&&!$pdo->inTransaction());
 $q=$pdo->prepare('SELECT payload_envelope,status,rate_key FROM shared_notification_jobs WHERE application_id=? AND job_id=?');$q->execute([$app,$first['jobId']]);$stored=$q->fetch(PDO::FETCH_ASSOC);
 mysqlQueueCheck($stored['status']==='queued'&&!str_contains($stored['payload_envelope'],'same@example.test')&&!str_contains($stored['payload_envelope'],'Завтра тренировка'));
 $claim1=$queue->claim();mysqlQueueCheck($claim1['jobId']===$first['jobId']&&$claim1['message']['destination']==='same@example.test');
 $claimOther=$queue->claim();mysqlQueueCheck($claimOther['jobId']===$other['jobId']);
-$q->execute([$app,$barrierQueued['jobId']]);$barrierRow=$q->fetch(PDO::FETCH_ASSOC);
-mysqlQueueCheck($barrierRow['status']==='queued');
-// This fixture verifies atomic durable enqueue, not worker delivery ordering.
-$pdo->prepare("UPDATE shared_notification_jobs SET status='failed',last_error_code='test_fixture' WHERE application_id=? AND job_id=?")->execute([$app,$barrierQueued['jobId']]);
-mysqlQueueCheck($queue->acknowledge($claim1));mysqlQueueCheck($queue->acknowledge($claimOther));mysqlQueueCheck($queue->claim()===null);
+mysqlQueueCheck($queue->acknowledge($claim1));
+mysqlQueueCheck($queue->acknowledge($claimOther));
+mysqlQueueCheck($queue->claim()===null);
 $q->execute([$app,$second['jobId']]);$secondRow=$q->fetch(PDO::FETCH_ASSOC);
 $pdo->prepare('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=0 WHERE application_id=? AND rate_key=?')->execute([$app,$secondRow['rate_key']]);
 $pdo->prepare('UPDATE shared_notification_jobs SET available_at_ms=0 WHERE application_id=? AND job_id=?')->execute([$app,$second['jobId']]);
