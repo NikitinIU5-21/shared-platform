@@ -303,6 +303,7 @@ jobs:
             sudo -u postgres createdb -O ci_user "$db"
             sudo mysql --defaults-file=/etc/mysql/debian.cnf -e "CREATE DATABASE $db; GRANT ALL PRIVILEGES ON $db.* TO 'ci_user'@'%';"
           done
+          php -l php/maintenance-barrier/tests/restore-cutover.php
           node --test interop/backup-database-dumps.test.mjs
           node --test interop/postgres-backup-retention.test.mjs
           node --test interop/postgres-backup-passport-jobs.test.mjs
