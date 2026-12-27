@@ -65,6 +65,53 @@ foreach(['PG','MYSQL'] as $engine){
    rejected(fn()=>$barrier2->withExclusiveTransaction($barrierScope,fn()=>true));
    return true;
   })===true);
+
+  // Terminate only a dedicated synthetic session, after its CRM data and audit write.
+  // Neither shared nor exclusive leases may report success after losing that session.
+  foreach(['withSharedTransaction','withExclusiveTransaction'] as $mode){
+   $lostDb=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false,PDO::ATTR_PERSISTENT=>false]);
+   $lostBarrier=$engine==='MYSQL'
+    ?new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($lostDb,fn($s)=>true)
+    :new \SharedPlatform\MaintenanceBarrier\PdoPostgresMaintenanceBarrier($lostDb,fn($s)=>true);
+   $sessionId=(int)$lostDb->query($engine==='MYSQL'?'SELECT CONNECTION_ID()':'SELECT pg_backend_pid()')->fetchColumn();
+   check($sessionId>0);
+   $lostCtx=array_replace($ctx,['workspaceId'=>$barrierScope['workspaceId']]);
+   $lostCrm=new ContactService($app,new PdoContactStore($lostDb),fn($s)=>$s['actorId']==='staff');
+   $contactId=null;$terminated=false;$failed=false;
+   try{
+    $lostBarrier->$mode($barrierScope,function()use($lostCrm,$lostCtx,$db2,$lostDb,$engine,$sessionId,&$contactId,&$terminated){
+     $contactId=$lostCrm->create($lostCtx,['displayName'=>'Synthetic connection-loss probe'])['id'];
+     check($lostDb->inTransaction());
+     if($engine==='MYSQL'){
+      $db2->exec('KILL CONNECTION '.$sessionId);
+      $alive=$db2->prepare('SELECT COUNT(*) FROM information_schema.processlist WHERE id=?');
+     }else{
+      $kill=$db2->prepare('SELECT pg_terminate_backend(?)');
+      $kill->execute([$sessionId]);
+      check(in_array($kill->fetchColumn(),[true,1,'1','t'],true));
+      $alive=$db2->prepare('SELECT COUNT(*) FROM pg_stat_activity WHERE pid=?');
+     }
+     // Wait until the backend has actually ended, not merely received the signal.
+     for($attempt=0;$attempt<50;$attempt++){
+      $alive->execute([$sessionId]);
+      if((int)$alive->fetchColumn()===0){$terminated=true;break;}
+      usleep(100000);
+     }
+     check($terminated);
+     return true; // The adapter must reject its attempted commit, even if work returns.
+    });
+   }catch(PDOException $e){$failed=true;}
+   if(!$failed||!$terminated||$contactId===null)throw new RuntimeException('Connection-loss fencing failed: '.$engine.' '.$mode);
+   check($barrier2->withExclusiveTransaction($barrierScope,fn()=>true)===true);
+   foreach(['crm_contacts','crm_contact_audit'] as $table){
+    $probe=$db2->prepare('SELECT COUNT(*) FROM '.$table.' WHERE application_id=? AND workspace_id=? AND contact_id=?');
+    $probe->execute([$app,$barrierScope['workspaceId'],$contactId]);
+    check((int)$probe->fetchColumn()===0);
+   }
+   unset($lostCrm,$lostBarrier,$lostDb);
+   echo "CRM $engine $mode connection-loss rollback passed\n";
+  }
+
   $crmScope=['applicationId'=>$app,'workspaceId'=>$ctx['workspaceId']];
   $c=$barrier->withSharedTransaction($crmScope,fn()=>$crm->create($ctx,['displayName'=>'Synthetic student']));
   check($crm->get(array_replace($ctx,['workspaceId'=>'studio-b']),$c['id'])===null);
