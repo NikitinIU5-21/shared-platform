@@ -11,7 +11,7 @@ final class PdoPostgresMaintenanceBarrier{
  }
  private function run(array $scope,\Closure $work,bool $exclusive):mixed{
   foreach(['applicationId','workspaceId'] as $field){$v=$scope[$field]??null;if(!is_string($v)||$v===''||strlen($v)>128||preg_match('/[^\x21-\x7e]/',$v))throw new RuntimeException('Invalid maintenance scope');}
-  if(($this->authorize)($scope+['action'=>$exclusive?'maintenance.exclusive':'maintenance.shared'])!==true)throw new RuntimeException('Maintenance denied');
+  if(($this->authorize)(array_replace($scope,['action'=>$exclusive?'maintenance.exclusive':'maintenance.shared']))!==true)throw new RuntimeException('Maintenance denied');
   if($this->db->inTransaction())throw new RuntimeException('Maintenance requires an outer transaction boundary');
   $this->db->beginTransaction();
   try{

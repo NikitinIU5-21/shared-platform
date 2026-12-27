@@ -51,6 +51,29 @@ foreach(['PG','MYSQL'] as $engine){
    ?new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($db,fn($s)=>false)
    :new \SharedPlatform\MaintenanceBarrier\PdoPostgresMaintenanceBarrier($db,fn($s)=>false);
   denied(fn()=>$deniedBarrier->withSharedTransaction($barrierScope,fn()=>true));
+  // The chosen operation, not a caller-supplied action field, determines authorization.
+  foreach([
+   ['withSharedTransaction','maintenance.shared','withExclusiveTransaction','maintenance.exclusive'],
+   ['withExclusiveTransaction','maintenance.exclusive','withSharedTransaction','maintenance.shared'],
+  ] as [$allowMethod,$allowAction,$denyMethod,$denyAction]){
+   $authorizedActions=[];
+   $authorize=function(array $scope)use($db,$allowAction,&$authorizedActions):bool{
+    check(!$db->inTransaction());
+    $authorizedActions[]=$scope['action'];
+    return $scope['action']===$allowAction;
+   };
+   $guard=$engine==='MYSQL'
+    ?new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($db,$authorize)
+    :new \SharedPlatform\MaintenanceBarrier\PdoPostgresMaintenanceBarrier($db,$authorize);
+   check($guard->$allowMethod($barrierScope+['action'=>$denyAction],fn()=>$db->inTransaction())===true);
+   $entered=false;
+   try{
+    $guard->$denyMethod($barrierScope+['action'=>$allowAction],function()use(&$entered){$entered=true;return true;});
+    throw new LogicException('Expected action-specific maintenance denial');
+   }catch(RuntimeException $e){check($e->getMessage()==='Maintenance denied');}
+   check(!$entered&&!$db->inTransaction()&&$authorizedActions===[$allowAction,$denyAction]);
+  }
+  echo "CRM $engine maintenance authorization action integrity passed\n";
   $db2=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
   $barrier2=$engine==='MYSQL'
    ?new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($db2,fn($s)=>true)

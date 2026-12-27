@@ -72,3 +72,8 @@ This test covers a known pre-commit disconnect only. It does not resolve an ambi
 In particular, MySQL implicit-commit DDL cannot be fenced by the transaction-scoped row lock across the entire migration. Restore work on another connection or in another process is likewise outside the transaction lease. Do not wrap either operation in this adapter and claim migration/restore safety; a separate fail-closed maintenance coordination and fencing design, including recovery after interrupted work, is required and must be tested before production.
 
 The current MyVocalDiary main has no CRM workspace lifecycle; its existing migration executor is a synthetic-CI-only fixture. Product wiring and production installation validation remain open. No live migration or deployment was performed.
+
+
+### Authorization action integrity
+
+Both PHP PDO adapters derive the action passed to the authorizer from the invoked method (`maintenance.shared` or `maintenance.exclusive`), overriding any caller-supplied `action` in the scope. Authorization must succeed before opening the transaction or invoking the work callback. The integration suite tests both allowed and denied operations with forged action fields on MySQL and PostgreSQL. This is separate from application-level CRM authorization and does not complete the migration/restore or consumer gates.
