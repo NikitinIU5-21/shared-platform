@@ -41,3 +41,16 @@ Consumer integration remains required: application code must provision the exact
 `PdoMaintenanceScopeProvisioner` provides idempotent scope creation for both MySQL and PostgreSQL. It accepts the PDO connection used by the workspace lifecycle and joins an existing transaction; when called standalone it owns its short transaction. A workspace-creation flow should call `provision(applicationId, workspaceId)` in the same transaction that creates the workspace, before protected writes are enabled. Provisioning is intentionally additive: there is no delete API, because a scope row must not be removed while any writer could hold or acquire its lease.
 
 The PHP integration test checks repeated provisioning and rollback participation, and opens a second PDO connection to verify shared/shared coexistence and that shared/exclusive and exclusive/shared combinations fail immediately on both database engines.
+
+
+### Writer and worker participation audit (2026-12-27)
+
+The PHP CRM database integration suite now invokes each write operation through `withSharedTransaction` on both MySQL and PostgreSQL: contact create/update/archive/restore; contact-point insert/update; account-link insert; assignment set/unset; pipeline create/update; deal create/move; activity insert; task create/update/complete; and due-reminder dispatch. Audit-collision tests verify that the barrier transaction rolls back the corresponding entity mutation. A reminder-dispatch failure fixture writes a probe row using the same PDO connection and then throws; the test verifies that both the probe row and reminder-ledger transition roll back.
+
+Consumer wiring is not present in this repository: it does not own a product workspace-creation lifecycle. Each consumer must call `PdoMaintenanceScopeProvisioner::provision(applicationId, workspaceId)` on the same PDO transaction that creates its workspace, before allowing protected writes.
+
+### Explicit remaining production gates
+
+- **Notification queue atomicity:** the reminder callback runs inside the barrier transaction, but it must persist an outbox/queue record on that same PDO connection. The current `PdoNotificationQueueStore` owns a separate transaction and rejects nested transactions; it cannot be called from the reminder callback on the same PDO. A transaction-joining queue/outbox adapter or an equivalent same-connection outbox is required before claiming atomic reminder-to-queue delivery.
+- **Migration/restore integration:** the PHP adapters provide transaction-bound exclusive leases, but this repository does not yet contain a PHP CRM migration runner or a PHP restore consumer wired to them. The existing Node CRM migration runner uses the Node barrier; the backup restore flow currently uses the recovery guard for retention coordination, not this CRM maintenance lease. Consumer-specific migration and restore paths must acquire the matching exclusive lease and execute protected database work on its transaction connection.
+- **Fencing and lifecycle:** a separate process or connection must not continue protected writes after lease loss. Validate connection-loss behavior and backup/restore fencing in the actual consumer runtime before production.
