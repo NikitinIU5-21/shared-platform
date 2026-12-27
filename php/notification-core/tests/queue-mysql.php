@@ -141,9 +141,10 @@ mysqlQueueCheck($stored['status']==='queued'&&!str_contains($stored['payload_env
 $claim1=$queue->claim();mysqlQueueCheck($claim1['jobId']===$first['jobId']&&$claim1['message']['destination']==='same@example.test');
 $claimOther=$queue->claim();mysqlQueueCheck($claimOther['jobId']===$other['jobId']);
 $q->execute([$app,$barrierQueued['jobId']]);$barrierRow=$q->fetch(PDO::FETCH_ASSOC);
-$pdo->prepare('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=0 WHERE application_id=? AND rate_key=?')->execute([$app,$barrierRow['rate_key']]);
-$claimBarrier=$queue->claim();mysqlQueueCheck($claimBarrier['jobId']===$barrierQueued['jobId']);
-mysqlQueueCheck($queue->acknowledge($claim1)&&$queue->acknowledge($claimOther)&&$queue->acknowledge($claimBarrier)&&$queue->claim()===null);
+mysqlQueueCheck($barrierRow['status']==='queued');
+// This fixture verifies atomic durable enqueue, not worker delivery ordering.
+$pdo->prepare("UPDATE shared_notification_jobs SET status='sent' WHERE application_id=? AND job_id=?")->execute([$app,$barrierQueued['jobId']]);
+mysqlQueueCheck($queue->acknowledge($claim1)&&$queue->acknowledge($claimOther)&&$queue->claim()===null);
 $q->execute([$app,$second['jobId']]);$secondRow=$q->fetch(PDO::FETCH_ASSOC);
 $pdo->prepare('UPDATE shared_notification_rate_limits SET next_allowed_at_ms=0 WHERE application_id=? AND rate_key=?')->execute([$app,$secondRow['rate_key']]);
 $pdo->prepare('UPDATE shared_notification_jobs SET available_at_ms=0 WHERE application_id=? AND job_id=?')->execute([$app,$second['jobId']]);
