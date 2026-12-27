@@ -15,8 +15,12 @@ foreach(['PG','MYSQL'] as $engine){
  if(!$dsn)throw new RuntimeException('Missing test DSN '.$engine);
  $db=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
  $schema=$engine==='PG'?'postgresql':'mysql';
- if($engine==='MYSQL')$db->exec(file_get_contents(__DIR__.'/../../../packages/maintenance-barrier/schema/mysql.sql'));
- foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql','-pipelines.sql','-deal-audit.sql','-pipeline-audit.sql','-activities.sql','-tasks.sql','-task-audit.sql','-task-reminders.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
+ if($engine==='MYSQL'){
+  $db->exec(file_get_contents(__DIR__.'/../../../database/mysql/038_crm_core.sql'));
+  $db->exec(file_get_contents(__DIR__.'/../../../database/mysql/039_maintenance_barrier_scope.sql'));
+ }else{
+  foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql','-pipelines.sql','-deal-audit.sql','-pipeline-audit.sql','-activities.sql','-tasks.sql','-task-audit.sql','-task-reminders.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
+ }
  $app='crm-php-'.bin2hex(random_bytes(12));$ctx=['workspaceId'=>'studio-a','actorId'=>'staff'];
  $store=new PdoContactStore($db);$crm=new ContactService($app,$store,fn($s)=>$s['actorId']==='staff');
  try{
