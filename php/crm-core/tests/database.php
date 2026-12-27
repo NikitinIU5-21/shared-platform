@@ -28,6 +28,7 @@ foreach(['PG','MYSQL'] as $engine){
  try{
   $barrierScope=['applicationId'=>$app,'workspaceId'=>'barrier-studio'];
   $db->prepare('INSERT INTO shared_maintenance_scope(application_id,workspace_id) VALUES(?,?)')->execute([$app,'barrier-studio']);
+  $db->prepare('INSERT INTO shared_maintenance_scope(application_id,workspace_id) VALUES(?,?)')->execute([$app,$ctx['workspaceId']]);
   $barrier=$engine==='MYSQL'
    ?new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($db,fn($s)=>true)
    :new \SharedPlatform\MaintenanceBarrier\PdoPostgresMaintenanceBarrier($db,fn($s)=>true);
@@ -57,7 +58,8 @@ foreach(['PG','MYSQL'] as $engine){
   check($points->get($ctx,$c['id'],$p['pointId'],'email')['value']==='fixture@example.invalid');
   check($points->get(array_replace($ctx,['workspaceId'=>'other']),$c['id'],$p['pointId'],'email')===null);
   denied(fn()=>$points->get(array_replace($ctx,['actorId'=>'guest']),$c['id'],$p['pointId'],'email'));
-  check($points->update($ctx,$c['id'],$p['pointId'],'email',1,'new@example.invalid')['revision']===2);
+  $crmScope=['applicationId'=>$app,'workspaceId'=>$ctx['workspaceId']];
+  check($barrier->withSharedTransaction($crmScope,fn()=>$points->update($ctx,$c['id'],$p['pointId'],'email',1,'new@example.invalid')['revision'])===2);
   denied(fn()=>$points->update($ctx,$c['id'],$p['pointId'],'email',1,'stale@example.invalid'));
   $q=$db->prepare("INSERT INTO crm_contact_point_audit(application_id,workspace_id,point_id,actor_id,action,revision,occurred_at) VALUES(?,?,?,?,'contactPoint.update',3,CURRENT_TIMESTAMP)");
   $q->execute([$app,$ctx['workspaceId'],$p['pointId'],$ctx['actorId']]);
@@ -76,7 +78,7 @@ foreach(['PG','MYSQL'] as $engine){
   $db->prepare('INSERT INTO crm_staff_memberships(application_id,workspace_id,staff_id,active) VALUES(?,?,?,true)')->execute([$app,'studio-b','foreign-teacher']);
   denied(fn()=>$assign->set($ctx,$c['id'],'foreign-teacher',0));
   denied(fn()=>$assign->set(array_replace($ctx,['actorId'=>'guest']),$c['id'],'teacher',0));
-  check($assign->set($ctx,$c['id'],'teacher',0)['revision']===1);
+  check($barrier->withSharedTransaction($crmScope,fn()=>$assign->set($ctx,$c['id'],'teacher',0)['revision'])===1);
   denied(fn()=>$assign->set($ctx,$c['id'],null,0));
   check($assign->set($ctx,$c['id'],null,1)['revision']===2);
   $db->prepare('UPDATE crm_staff_memberships SET active=false WHERE application_id=? AND workspace_id=? AND staff_id=?')->execute([$app,'studio-a','teacher']);
@@ -84,7 +86,7 @@ foreach(['PG','MYSQL'] as $engine){
   $pipeline=new \SharedPlatform\Crm\PipelineService($app,new \SharedPlatform\Crm\PdoPipelineStore($db),$auth);
   $config=['title'=>'Synthetic pipeline','stages'=>[['title'=>'New','outcome'=>'open'],['title'=>'Won','outcome'=>'won']]];
   denied(fn()=>$pipeline->createPipeline(array_replace($ctx,['actorId'=>'guest']),$config));
-  $pipe=$pipeline->createPipeline($ctx,$config);$other=$pipeline->createPipeline($ctx,$config);
+  $pipe=$barrier->withSharedTransaction($crmScope,fn()=>$pipeline->createPipeline($ctx,$config));$other=$pipeline->createPipeline($ctx,$config);
   [$open,$won]=$pipe['stages'];
   denied(fn()=>$pipeline->createDeal($ctx,$c['id'],$pipe['pipelineId'],$won['stageId']));
   $deal=$pipeline->createDeal($ctx,$c['id'],$pipe['pipelineId'],$open['stageId']);
@@ -99,7 +101,7 @@ foreach(['PG','MYSQL'] as $engine){
   denied(fn()=>$pipeline->updatePipeline($ctx,$pipe['pipelineId'],2,$invalid));
   $activities=new \SharedPlatform\Crm\ActivityService($app,new \SharedPlatform\Crm\PdoActivityStore($db),new \SharedPlatform\Crm\ActivityCodec($app,fn($id,$scope)=>$key,$auth),$auth,fn($s)=>'fixture-key');
   $note='Синтетическая заметка 🎵';
-  $a=$activities->record($ctx,$c['id'],['kind'=>'note','content'=>$note]);
+  $a=$barrier->withSharedTransaction($crmScope,fn()=>$activities->record($ctx,$c['id'],['kind'=>'note','content'=>$note]));
   $activities->record($ctx,$c['id'],['kind'=>'call','content'=>'Synthetic call']);
   check($activities->get($ctx,$c['id'],$a['activityId'],'note')['content']===$note);
   check($activities->get(array_replace($ctx,['workspaceId'=>'other']),$c['id'],$a['activityId'],'note')===null);
@@ -116,7 +118,7 @@ foreach(['PG','MYSQL'] as $engine){
   denied(fn()=>$tasks->create($ctx,$c['id'],$input));
   $db->prepare('UPDATE crm_staff_memberships SET active=true WHERE application_id=? AND workspace_id=? AND staff_id=?')->execute([$app,'studio-a','teacher']);
   denied(fn()=>$tasks->create(array_replace($ctx,['actorId'=>'guest']),$c['id'],$input));
-  $task=$tasks->create($ctx,$c['id'],$input);
+  $task=$barrier->withSharedTransaction($crmScope,fn()=>$tasks->create($ctx,$c['id'],$input));
   $tid=$task['taskId'];
   check($task['revision']===1&&!isset($task['envelope']));
   check($tasks->get($ctx,$c['id'],$tid)['content']===$input['content']);
@@ -142,7 +144,7 @@ foreach(['PG','MYSQL'] as $engine){
   try{$reminders->withDueReminder($scope,fn()=>throw new RuntimeException('fixture outage'));throw new LogicException('Expected dispatch failure');}catch(RuntimeException $e){check($e->getMessage()==='fixture outage');}
   $count=0;
   $dispatch=function($r)use(&$count,$due){check($r['taskId']===$due['taskId']);$count++;return true;};
-  check($reminders->withDueReminder($scope,$dispatch)['processed']===true);
+  check($barrier->withSharedTransaction($crmScope,fn()=>$reminders->withDueReminder($scope,$dispatch)['processed'])===true);
   check($reminders->withDueReminder($scope,$dispatch)['processed']===false);
   check($count===1);
   check($crm->archive($ctx,$c['id'],2)['status']==='archived');
