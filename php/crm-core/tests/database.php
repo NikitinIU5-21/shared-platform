@@ -3,6 +3,7 @@ declare(strict_types=1);
 foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','DisplayNameCodec','ProtectedContactStore','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService','PdoAssignmentStore','AssignmentService','PdoPipelineStore','PipelineService','ActivityCodec','PdoActivityStore','ActivityService','TaskCodec','PdoTaskStore','TaskService','PdoTaskReminderStore'] as $class)require __DIR__.'/../src/'.$class.'.php';
 require __DIR__.'/../../security-core/src/Envelope.php';
 require __DIR__.'/../../maintenance-barrier/src/PdoMysqlMaintenanceBarrier.php';
+require __DIR__.'/../../maintenance-barrier/src/PdoMaintenanceScopeProvisioner.php';
 require __DIR__.'/../../maintenance-barrier/src/PdoPostgresMaintenanceBarrier.php';
 use SharedPlatform\Crm\ContactPointCodec;
 use SharedPlatform\Crm\PdoContactPointStore;
@@ -28,8 +29,16 @@ foreach(['PG','MYSQL'] as $engine){
  $store=new PdoContactStore($db);$crm=new ContactService($app,$store,fn($s)=>$s['actorId']==='staff');
  try{
   $barrierScope=['applicationId'=>$app,'workspaceId'=>'barrier-studio'];
-  $db->prepare('INSERT INTO shared_maintenance_scope(application_id,workspace_id) VALUES(?,?)')->execute([$app,'barrier-studio']);
-  $db->prepare('INSERT INTO shared_maintenance_scope(application_id,workspace_id) VALUES(?,?)')->execute([$app,$ctx['workspaceId']]);
+  $provisioner=new \SharedPlatform\MaintenanceBarrier\PdoMaintenanceScopeProvisioner($db);
+  $provisioner->provision($app,'barrier-studio');
+  $provisioner->provision($app,'barrier-studio');
+  $provisioner->provision($app,$ctx['workspaceId']);
+  $db->beginTransaction();
+  $provisioner->provision($app,'rollback-studio');
+  check($db->inTransaction());
+  $db->rollBack();
+  $q=$db->prepare('SELECT workspace_id FROM shared_maintenance_scope WHERE application_id=? AND workspace_id=?');
+  $q->execute([$app,'rollback-studio']);check($q->fetchColumn()===false);
   $barrier=$engine==='MYSQL'
    ?new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($db,fn($s)=>true)
    :new \SharedPlatform\MaintenanceBarrier\PdoPostgresMaintenanceBarrier($db,fn($s)=>true);
