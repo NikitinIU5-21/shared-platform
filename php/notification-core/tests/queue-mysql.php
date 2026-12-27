@@ -25,6 +25,8 @@ require __DIR__.'/../src/NotificationLookupInventory.php';
 require __DIR__.'/../src/PdoNotificationLookupInventoryStore.php';
 require __DIR__.'/../src/NotificationQueue.php';
 require __DIR__.'/../src/PdoNotificationQueueStore.php';
+require __DIR__.'/../../maintenance-barrier/src/PdoMaintenanceScopeProvisioner.php';
+require __DIR__.'/../../maintenance-barrier/src/PdoMysqlMaintenanceBarrier.php';
 require __DIR__.'/../src/NotificationPreferenceStore.php';
 require __DIR__.'/../src/NotificationPreferences.php';
 require __DIR__.'/../src/PdoNotificationPreferenceStore.php';
@@ -114,6 +116,23 @@ $pdo->commit();
 $q->execute([$app,$committed['jobId']]);
 $committedRow=$q->fetch(PDO::FETCH_ASSOC);
 mysqlQueueCheck($committedRow!==false&&$committedRow['status']==='queued');
+
+// Exercise the actual maintenance barrier + notification queue on the same PDO.
+$scopeTable=$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='shared_maintenance_scope'")->fetchColumn();
+if(!(int)$scopeTable)$pdo->exec(file_get_contents(__DIR__.'/../../../database/mysql/039_maintenance_barrier_scope.sql'));
+$workspace='queue-maintenance';
+(new \SharedPlatform\MaintenanceBarrier\PdoMaintenanceScopeProvisioner($pdo))->provision($app,$workspace);
+$barrier=new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($pdo,static fn($scope)=>true);
+$barrierScope=['applicationId'=>$app,'workspaceId'=>$workspace];
+$barrierQueued=$barrier->withSharedTransaction($barrierScope,fn()=>$queue->enqueue(['idempotencyKey'=>'barrier-commit','ownerId'=>'user-a','message'=>$message('barrier@example.test','Barrier commit')]));
+$q->execute([$app,$barrierQueued['jobId']]);
+mysqlQueueCheck($q->fetch(PDO::FETCH_ASSOC)['status']==='queued');
+try{
+    $barrier->withSharedTransaction($barrierScope,function()use($queue,$message){$queue->enqueue(['idempotencyKey'=>'barrier-rollback','ownerId'=>'user-a','message'=>$message('barrier-rollback@example.test','Barrier rollback')]);throw new RuntimeException('synthetic barrier rollback');});
+    throw new RuntimeException('Maintenance barrier rollback was not raised');
+}catch(RuntimeException $e){mysqlQueueCheck($e->getMessage()==='synthetic barrier rollback');}
+$q->execute([$app,hash('sha256','not-the-job-id')]);
+mysqlQueueCheck($pdo->inTransaction()===false);
 $q=$pdo->prepare('SELECT payload_envelope,status,rate_key FROM shared_notification_jobs WHERE application_id=? AND job_id=?');$q->execute([$app,$first['jobId']]);$stored=$q->fetch(PDO::FETCH_ASSOC);
 mysqlQueueCheck($stored['status']==='queued'&&!str_contains($stored['payload_envelope'],'same@example.test')&&!str_contains($stored['payload_envelope'],'Завтра тренировка'));
 $claim1=$queue->claim();mysqlQueueCheck($claim1['jobId']===$first['jobId']&&$claim1['message']['destination']==='same@example.test');
