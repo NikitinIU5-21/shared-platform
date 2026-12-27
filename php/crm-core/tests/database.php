@@ -126,12 +126,14 @@ foreach(['PG','MYSQL'] as $engine){
   check($reminders->withDueReminder($scope,$dispatch)['processed']===false);
   check($count===1);
   check($crm->archive($ctx,$c['id'],2)['status']==='archived');
-  check($crm->restore($ctx,$c['id'],3)['status']==='active');
-  check($crm->get($ctx,$c['id'])['revision']===4);
-  denied(fn()=>$crm->restore($ctx,$c['id'],3));
   check($points->get($ctx,$c['id'],$p['pointId'],'email')===null);
   check($activities->get($ctx,$c['id'],$a['activityId'],'note')===null);
   denied(fn()=>$activities->record($ctx,$c['id'],['kind'=>'note','content'=>$note]));
+  check($crm->restore($ctx,$c['id'],3)['status']==='active');
+  check($crm->get($ctx,$c['id'])['revision']===4);
+  denied(fn()=>$crm->restore($ctx,$c['id'],3));
+  check($points->get($ctx,$c['id'],$p['pointId'],'email')['value']==='new@example.invalid');
+  check($activities->get($ctx,$c['id'],$a['activityId'],'note')['content']===$note);
   check(count($crm->list($ctx)['entries'])===2);
   if($engine==='MYSQL'){
    $db->prepare('INSERT INTO shared_maintenance_scope(application_id,workspace_id) VALUES(?,?)')->execute([$app,$ctx['workspaceId']]);
@@ -151,6 +153,6 @@ foreach(['PG','MYSQL'] as $engine){
    catch(RuntimeException $e){check($e->getMessage()==='synthetic rollback');}
    check(count($guarded->list($ctx)['entries'])===$before);
   }
- }finally{foreach(['crm_task_reminders','crm_task_audit','crm_tasks','crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
+ }finally{if($engine==='MYSQL')$db->prepare('DELETE FROM shared_maintenance_scope WHERE application_id=?')->execute([$app]);foreach(['crm_task_reminders','crm_task_audit','crm_tasks','crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
  echo "CRM $engine passed\n";
 }
