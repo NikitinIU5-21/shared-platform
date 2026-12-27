@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
-foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService','PdoAssignmentStore','AssignmentService','PdoPipelineStore','PipelineService','ActivityCodec','PdoActivityStore','ActivityService','TaskCodec','PdoTaskStore','TaskService','PdoTaskReminderStore'] as $class)require __DIR__.'/../src/'.$class.'.php';
+foreach(['ContactStore','ContactService','PdoContactStore','ContactPointCodec','DisplayNameCodec','ProtectedContactStore','PdoContactPointStore','ContactPointService','PdoAccountLinkStore','AccountLinkService','PdoAssignmentStore','AssignmentService','PdoPipelineStore','PipelineService','ActivityCodec','PdoActivityStore','ActivityService','TaskCodec','PdoTaskStore','TaskService','PdoTaskReminderStore'] as $class)require __DIR__.'/../src/'.$class.'.php';
 require __DIR__.'/../../security-core/src/Envelope.php';
+require __DIR__.'/../../maintenance-barrier/src/PdoMysqlMaintenanceBarrier.php';
 use SharedPlatform\Crm\ContactPointCodec;
 use SharedPlatform\Crm\PdoContactPointStore;
 use SharedPlatform\Crm\ContactPointService;
@@ -14,7 +15,12 @@ foreach(['PG','MYSQL'] as $engine){
  if(!$dsn)throw new RuntimeException('Missing test DSN '.$engine);
  $db=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
  $schema=$engine==='PG'?'postgresql':'mysql';
- foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql','-pipelines.sql','-deal-audit.sql','-pipeline-audit.sql','-activities.sql','-tasks.sql','-task-audit.sql','-task-reminders.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
+ if($engine==='MYSQL'){
+  $db->exec(file_get_contents(__DIR__.'/../../../database/mysql/038_crm_core.sql'));
+  $db->exec(file_get_contents(__DIR__.'/../../../database/mysql/039_maintenance_barrier_scope.sql'));
+ }else{
+  foreach(['.sql','-audit.sql','-contact-points.sql','-contact-point-audit.sql','-account-links.sql','-assignments.sql','-pipelines.sql','-deal-audit.sql','-pipeline-audit.sql','-activities.sql','-tasks.sql','-task-audit.sql','-task-reminders.sql'] as $suffix)$db->exec(file_get_contents(__DIR__.'/../../../packages/crm-core/schema/'.$schema.$suffix));
+ }
  $app='crm-php-'.bin2hex(random_bytes(12));$ctx=['workspaceId'=>'studio-a','actorId'=>'staff'];
  $store=new PdoContactStore($db);$crm=new ContactService($app,$store,fn($s)=>$s['actorId']==='staff');
  try{
@@ -127,7 +133,31 @@ foreach(['PG','MYSQL'] as $engine){
   check($points->get($ctx,$c['id'],$p['pointId'],'email')===null);
   check($activities->get($ctx,$c['id'],$a['activityId'],'note')===null);
   denied(fn()=>$activities->record($ctx,$c['id'],['kind'=>'note','content'=>$note]));
+  check($crm->restore($ctx,$c['id'],3)['status']==='active');
+  check($crm->get($ctx,$c['id'])['revision']===4);
+  denied(fn()=>$crm->restore($ctx,$c['id'],3));
+  check($points->get($ctx,$c['id'],$p['pointId'],'email')['value']==='new@example.invalid');
+  check($activities->get($ctx,$c['id'],$a['activityId'],'note')['content']===$note);
   check(count($crm->list($ctx)['entries'])===2);
- }finally{foreach(['crm_task_reminders','crm_task_audit','crm_tasks','crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
+  if($engine==='MYSQL'){
+   $barrierCtx=array_replace($ctx,['workspaceId'=>'barrier-studio']);
+   $db->prepare('INSERT INTO shared_maintenance_scope(application_id,workspace_id) VALUES(?,?)')->execute([$app,$barrierCtx['workspaceId']]);
+   $barrier=new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($db,fn($s)=>true);
+   $nameCodec=new \SharedPlatform\Crm\DisplayNameCodec(new ContactPointCodec($app,fn($id)=>$key,$auth),fn($s)=>'fixture-key');
+   $guarded=ContactService::production($app,new PdoContactStore($db),$auth,$nameCodec,fn($scope,$work)=>$barrier->withSharedTransaction($scope,$work));
+   $guardedContact=$guarded->create($barrierCtx,['displayName'=>'Barrier protected fixture']);
+   check($guarded->get($barrierCtx,$guardedContact['id'])['displayName']==='Barrier protected fixture');
+   $raw=$db->prepare('SELECT display_name FROM crm_contacts WHERE application_id=? AND workspace_id=? AND contact_id=?');
+   $raw->execute([$app,$barrierCtx['workspaceId'],$guardedContact['id']]);
+   check(!str_contains((string)$raw->fetchColumn(),'Barrier protected fixture'));
+   $before=count($guarded->list($barrierCtx)['entries']);
+   $rollbackGuard=ContactService::production($app,new PdoContactStore($db),$auth,$nameCodec,function($scope,$work)use($barrier){
+    return $barrier->withSharedTransaction($scope,function()use($work){$work();throw new RuntimeException('synthetic rollback');});
+   });
+   try{$rollbackGuard->create($barrierCtx,['displayName'=>'Must rollback']);throw new LogicException('Expected barrier rollback');}
+   catch(RuntimeException $e){check($e->getMessage()==='synthetic rollback');}
+   check(count($guarded->list($barrierCtx)['entries'])===$before);
+  }
+ }finally{if($engine==='MYSQL')$db->prepare('DELETE FROM shared_maintenance_scope WHERE application_id=?')->execute([$app]);foreach(['crm_task_reminders','crm_task_audit','crm_tasks','crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
  echo "CRM $engine passed\n";
 }
