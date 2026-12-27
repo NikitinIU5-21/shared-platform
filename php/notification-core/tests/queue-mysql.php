@@ -127,12 +127,13 @@ $barrierScope=['applicationId'=>$app,'workspaceId'=>$workspace];
 $barrierQueued=$barrier->withSharedTransaction($barrierScope,fn()=>$queue->enqueue(['idempotencyKey'=>'barrier-commit','ownerId'=>'user-a','message'=>$message('barrier@example.test','Barrier commit')]));
 $q->execute([$app,$barrierQueued['jobId']]);
 mysqlQueueCheck($q->fetch(PDO::FETCH_ASSOC)['status']==='queued');
+$barrierRolledBack=null;
 try{
-    $barrier->withSharedTransaction($barrierScope,function()use($queue,$message){$queue->enqueue(['idempotencyKey'=>'barrier-rollback','ownerId'=>'user-a','message'=>$message('barrier-rollback@example.test','Barrier rollback')]);throw new RuntimeException('synthetic barrier rollback');});
+    $barrier->withSharedTransaction($barrierScope,function()use($queue,$message,&$barrierRolledBack){$barrierRolledBack=$queue->enqueue(['idempotencyKey'=>'barrier-rollback','ownerId'=>'user-a','message'=>$message('barrier-rollback@example.test','Barrier rollback')]);throw new RuntimeException('synthetic barrier rollback');});
     throw new RuntimeException('Maintenance barrier rollback was not raised');
 }catch(RuntimeException $e){mysqlQueueCheck($e->getMessage()==='synthetic barrier rollback');}
-$q->execute([$app,hash('sha256','not-the-job-id')]);
-mysqlQueueCheck($pdo->inTransaction()===false);
+$q->execute([$app,$barrierRolledBack['jobId']]);
+mysqlQueueCheck($q->fetch(PDO::FETCH_ASSOC)===false&&!$pdo->inTransaction());
 $q=$pdo->prepare('SELECT payload_envelope,status,rate_key FROM shared_notification_jobs WHERE application_id=? AND job_id=?');$q->execute([$app,$first['jobId']]);$stored=$q->fetch(PDO::FETCH_ASSOC);
 mysqlQueueCheck($stored['status']==='queued'&&!str_contains($stored['payload_envelope'],'same@example.test')&&!str_contains($stored['payload_envelope'],'Завтра тренировка'));
 $claim1=$queue->claim();mysqlQueueCheck($claim1['jobId']===$first['jobId']&&$claim1['message']['destination']==='same@example.test');
