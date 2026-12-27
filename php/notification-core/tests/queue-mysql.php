@@ -101,6 +101,8 @@ $other=$queue->enqueue(['idempotencyKey'=>'event-3','ownerId'=>'user-b','message
 $pdo->prepare('UPDATE shared_notification_jobs SET available_at_ms=0,created_at_ms=CASE job_id WHEN ? THEN 1 WHEN ? THEN 2 WHEN ? THEN 3 ELSE created_at_ms END WHERE application_id=?')->execute([$first['jobId'],$second['jobId'],$other['jobId'],$app]);
 mysqlQueueCheck(!$first['duplicate']&&$duplicate['duplicate']&&$first['jobId']===$duplicate['jobId']);
 
+$q=$pdo->prepare('SELECT status FROM shared_notification_jobs WHERE application_id=? AND job_id=?');
+
 // Queue writes join an existing transaction and never commit it themselves.
 $pdo->beginTransaction();
 $rolledBack=$queue->enqueue(['idempotencyKey'=>'outer-rollback','ownerId'=>'user-a','message'=>$message('rollback@example.test','Rollback')]);
