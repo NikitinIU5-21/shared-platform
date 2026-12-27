@@ -34,3 +34,10 @@ All PHP CRM PDO write stores now support joining an already-open transaction wit
 The MySQL/PostgreSQL PHP database integration test now invokes representative writes from these store families inside `withSharedTransaction`. This verifies the PDO stores use the barrier's connection and do not attempt nested independent transactions.
 
 Consumer integration remains required: application code must provision the exact application/workspace scope and wrap each protected mutation or reminder-dispatch unit in the appropriate barrier callback using the same PDO connection. The stores do not silently create scope rows or acquire locks on their own.
+
+
+### Scope provisioning API (2026-12-27 follow-up)
+
+`PdoMaintenanceScopeProvisioner` provides idempotent scope creation for both MySQL and PostgreSQL. It accepts the PDO connection used by the workspace lifecycle and joins an existing transaction; when called standalone it owns its short transaction. A workspace-creation flow should call `provision(applicationId, workspaceId)` in the same transaction that creates the workspace, before protected writes are enabled. Provisioning is intentionally additive: there is no delete API, because a scope row must not be removed while any writer could hold or acquire its lease.
+
+The PHP integration test checks repeated provisioning and rollback participation, and opens a second PDO connection to verify shared/shared coexistence and that shared/exclusive and exclusive/shared combinations fail immediately on both database engines.
