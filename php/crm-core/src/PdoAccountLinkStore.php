@@ -25,7 +25,7 @@ final class PdoAccountLinkStore {
    $q->execute($ids);
    $date=new \DateTimeImmutable((string)$q->fetchColumn(),new \DateTimeZone('UTC'));
    $row=['applicationId'=>$ids[0],'workspaceId'=>$ids[1],'contactId'=>$ids[2],'accountId'=>$s['accountId'],'linkedAt'=>$date->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.v\Z')];
-   $this->db->commit();return $row;
-  }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+   if($ownsTransaction)$this->db->commit();return $row;
+  }catch(Throwable $e){if($ownsTransaction&&$this->db->inTransaction())$this->db->rollBack();throw $e;}
  }
 }

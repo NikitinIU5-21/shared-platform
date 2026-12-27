@@ -68,7 +68,7 @@ foreach(['PG','MYSQL'] as $engine){
   $links=new \SharedPlatform\Crm\AccountLinkService($app,new \SharedPlatform\Crm\PdoAccountLinkStore($db),$auth,fn($s)=>$s+['verified'=>true]);
   $second=$crm->create($ctx,['displayName'=>'Second synthetic']);
   denied(fn()=>$links->link(array_replace($ctx,['actorId'=>'guest']),$c['id'],'account-a','proof-a'));
-  check($links->link($ctx,$c['id'],'account-a','proof-a')['accountId']==='account-a');
+  check($barrier->withSharedTransaction($crmScope,fn()=>$links->link($ctx,$c['id'],'account-a','proof-a')['accountId'])==='account-a');
   foreach([['account-a','proof-b'],['account-b','proof-a']] as [$account,$proof]){
    try{$links->link($ctx,$second['id'],$account,$proof);throw new LogicException('Expected unique link collision');}catch(PDOException $e){check(in_array((string)$e->getCode(),['23505','23000'],true));}
   }
