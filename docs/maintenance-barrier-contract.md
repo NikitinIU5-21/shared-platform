@@ -6,9 +6,9 @@ PdoMysqlMaintenanceBarrier is the PHP/MySQL implementation for CRM contact write
 
 The barrier and every store in the callback must share the exact same PDO connection. A separate lock connection is not supported. The scope row must be provisioned before enabling writes. Missing scope, lock contention, authorization failure, and transaction errors fail closed.
 
-## Remaining production gates
+## Initial PHP/MySQL checkpoint (superseded by the implementation checkpoints below)
 
-- This PHP adapter currently implements MySQL only; PostgreSQL PHP parity remains open.
+- At the initial checkpoint the adapter implemented MySQL only; PostgreSQL PHP parity has since been implemented.
 - Provisioning the scope row during workspace creation and lifecycle changes is not yet integrated.
 - All product writers and maintenance workers must use the same canonical scope and lock namespace before migrations/restores can rely on the barrier.
 - The adapter does not authorize CRM operations; the CRM service must authorize before invoking the barrier.
@@ -24,7 +24,7 @@ PHP adapters now expose transaction-scoped shared and exclusive operations for b
 
 Numbered CRM and barrier scope migrations are present for both engines: MySQL 038/039 and PostgreSQL 039/040. Synthetic PHP database tests exercise shared/exclusive callback transactions, authorization denial, and rollback on both engines.
 
-This checkpoint does NOT complete the contract. Every CRM writer and reminder worker must still be refactored to participate in the same barrier transaction; contention/fencing and migration/restore integration tests remain required. No live migration or deployment has occurred.
+This checkpoint did not yet complete the contract. Subsequent checkpoints document writer and reminder transaction participation and contention tests; consumer migration/restore integration remains required. No live migration or deployment has occurred.
 
 
 ### PHP CRM transaction participation (2026-12-27 follow-up)
@@ -51,7 +51,7 @@ Consumer wiring is not present in this repository: it does not own a product wor
 
 ### Explicit remaining production gates
 
-- **Notification queue atomicity:** the reminder callback runs inside the barrier transaction, but it must persist an outbox/queue record on that same PDO connection. The current `PdoNotificationQueueStore` owns a separate transaction and rejects nested transactions; it cannot be called from the reminder callback on the same PDO. A transaction-joining queue/outbox adapter or an equivalent same-connection outbox is required before claiming atomic reminder-to-queue delivery.
+- **Notification queue atomicity:** a transaction-joining queue adapter was required; `PdoNotificationQueueStore` now provides transaction participation as described below. The consumer must still use the same PDO for the reminder ledger and durable enqueue.
 - **Migration/restore integration:** the PHP adapters provide transaction-bound exclusive leases, but this repository does not yet contain a PHP CRM migration runner or a PHP restore consumer wired to them. The existing Node CRM migration runner uses the Node barrier; the backup restore flow currently uses the recovery guard for retention coordination, not this CRM maintenance lease. Consumer-specific migration and restore paths must acquire the matching exclusive lease and execute protected database work on its transaction connection.
 - **Fencing and lifecycle:** a separate process or connection must not continue protected writes after lease loss. Validate connection-loss behavior and backup/restore fencing in the actual consumer runtime before production.
 
@@ -61,3 +61,14 @@ Consumer wiring is not present in this repository: it does not own a product wor
 `PdoNotificationQueueStore` now joins an existing PDO transaction instead of rejecting it or attempting to open a nested transaction. When called standalone it retains its previous begin/commit/rollback behavior. This allows a CRM reminder callback to enqueue a notification using the same PDO connection while the maintenance barrier owns the outer transaction: the reminder ledger and notification job can commit or roll back together.
 
 The MySQL queue integration test covers standalone behavior plus enqueue inside a real `PdoMysqlMaintenanceBarrier` shared transaction, asserting both successful commit and rollback after a callback failure. This does not make transport delivery itself transactional; only durable queue insertion is atomic with the CRM write. The worker continues to deliver asynchronously after commit.
+
+
+### PDO connection-loss checkpoint (2026-12-27)
+
+The PHP CRM database integration suite terminates a dedicated synthetic session after the contact row and audit are written inside each shared/exclusive barrier callback. It waits for the server session to disappear, verifies the adapter fails rather than reporting a successful commit, reacquires an exclusive lease on an independent connection, and checks that neither the contact nor audit row survived. All four combinations (MySQL/PostgreSQL × shared/exclusive) passed in [CI run 52092612542](https://github.com/NikitinIU5-21/shared-platform/actions/runs/52092612542) at commit `2963661494a5ff80baab84357e8f6136a5436e67`.
+
+This test covers a known pre-commit disconnect only. It does not resolve an ambiguous commit outcome when the server committed but the client lost the response; consumers must reconcile the write via their idempotency/revision contract and must discard the broken PDO. A callback must never commit, roll back, reconnect, automatically repeat protected work on another connection, or issue commands that end the outer transaction.
+
+In particular, MySQL implicit-commit DDL cannot be fenced by the transaction-scoped row lock across the entire migration. Restore work on another connection or in another process is likewise outside the transaction lease. Do not wrap either operation in this adapter and claim migration/restore safety; a separate fail-closed maintenance coordination and fencing design, including recovery after interrupted work, is required and must be tested before production.
+
+The current MyVocalDiary main has no CRM workspace lifecycle; its existing migration executor is a synthetic-CI-only fixture. Product wiring and production installation validation remain open. No live migration or deployment was performed.
