@@ -14,8 +14,8 @@ final class PdoTaskReminderStore {
  }
  private function q(string $sql,array $args):\PDOStatement{$q=$this->db->prepare($sql);$q->execute($args);return $q;}
  public function withDueReminder(array $s,Closure $dispatch):array{
-  if($this->db->inTransaction())throw new RuntimeException('CRM requires independent transaction');
-  $this->db->beginTransaction();
+  $ownsTransaction=!$this->db->inTransaction();
+  if($ownsTransaction)$this->db->beginTransaction();
   try{
    $args=[$s['applicationId'],$s['workspaceId']];$clock=$this->clock;
    $c=$this->q("SELECT r.task_id,r.task_revision,t.contact_id FROM crm_task_reminders r JOIN crm_tasks t USING(application_id,workspace_id,task_id) WHERE r.application_id=? AND r.workspace_id=? AND r.state='pending' AND r.scheduled_at<=$clock ORDER BY r.scheduled_at,r.task_id,r.task_revision LIMIT 1",$args)->fetch(PDO::FETCH_ASSOC);
@@ -35,7 +35,7 @@ final class PdoTaskReminderStore {
      }else $this->q("UPDATE crm_task_reminders SET state='cancelled' WHERE $where",$key);
     }
    }
-   $this->db->commit();return ['processed'=>$processed];
-  }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+   if($ownsTransaction)$this->db->commit();return ['processed'=>$processed];
+  }catch(Throwable $e){if($ownsTransaction&&$this->db->inTransaction())$this->db->rollBack();throw $e;}
  }
 }

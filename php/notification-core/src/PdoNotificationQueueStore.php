@@ -20,7 +20,9 @@ final class PdoNotificationQueueStore implements NotificationQueueStore
     private function clock():int{return (int)$this->run('SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED)')->fetchColumn();}
     private function tx(callable $fn):mixed
     {
-        if($this->pdo->inTransaction())throw new \LogicException('Nested notification queue transaction');
+        // Participate in an outer transaction (for example the CRM maintenance
+        // barrier). The outer owner alone decides whether to commit or roll back.
+        if($this->pdo->inTransaction())return $fn();
         $this->pdo->beginTransaction();try{$r=$fn();$this->pdo->commit();return $r;}
         catch(\Throwable $e){if($this->pdo->inTransaction())$this->pdo->rollBack();throw $e;}
     }

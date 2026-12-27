@@ -9,10 +9,10 @@ final class PdoAccountLinkStore {
   if(!in_array($db->getAttribute(PDO::ATTR_DRIVER_NAME),['pgsql','mysql'],true)||$db->getAttribute(PDO::ATTR_ERRMODE)!==PDO::ERRMODE_EXCEPTION)throw new RuntimeException('CRM PDO configuration invalid');
  }
  public function linkVerified(array $s): array {
-  if($this->db->inTransaction())throw new RuntimeException('CRM requires independent transaction');
+  $ownsTransaction=!$this->db->inTransaction();
   $mysql=$this->db->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql';
   $ids=[$s['applicationId'],$s['workspaceId'],$s['contactId']];
-  $this->db->beginTransaction();
+  if($ownsTransaction)$this->db->beginTransaction();
   try {
    $q=$this->db->prepare("SELECT contact_id FROM crm_contacts WHERE application_id=? AND workspace_id=? AND contact_id=? AND status='active' FOR UPDATE");
    $q->execute($ids);
@@ -25,7 +25,7 @@ final class PdoAccountLinkStore {
    $q->execute($ids);
    $date=new \DateTimeImmutable((string)$q->fetchColumn(),new \DateTimeZone('UTC'));
    $row=['applicationId'=>$ids[0],'workspaceId'=>$ids[1],'contactId'=>$ids[2],'accountId'=>$s['accountId'],'linkedAt'=>$date->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.v\Z')];
-   $this->db->commit();return $row;
-  }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+   if($ownsTransaction)$this->db->commit();return $row;
+  }catch(Throwable $e){if($ownsTransaction&&$this->db->inTransaction())$this->db->rollBack();throw $e;}
  }
 }

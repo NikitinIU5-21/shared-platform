@@ -13,9 +13,9 @@ final class PdoPipelineStore {
  }
  private function q(string $sql,array $args):\PDOStatement{$q=$this->db->prepare($sql);$q->execute($args);return $q;}
  private function tx(\Closure $work):array{
-  if($this->db->inTransaction())throw new RuntimeException('CRM requires independent transaction');
-  $this->db->beginTransaction();
-  try{$r=$work();$this->db->commit();return $r;}catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+  $ownsTransaction=!$this->db->inTransaction();
+  if($ownsTransaction)$this->db->beginTransaction();
+  try{$r=$work();if($ownsTransaction)$this->db->commit();return $r;}catch(Throwable $e){if($ownsTransaction&&$this->db->inTransaction())$this->db->rollBack();throw $e;}
  }
  private function scope(array $s):array{return [$s['applicationId'],$s['workspaceId']];}
  private function contact(array $s,string $id):void{

@@ -116,7 +116,7 @@ test('scheduled database, photo and config backup restores from alternate storag
     const proofMigration=await readFile(new URL('../database/postgresql/036_backup_recovery_drills.sql',import.meta.url),'utf8');
     await pool.query(proofMigration.replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS').replace('CREATE INDEX','CREATE INDEX IF NOT EXISTS'));
     // This policy is for the synthetic CI application only.
-    const requiredChecks=['stream-integrity','isolated-import','application-smoke','fixture-content'];
+    const requiredChecks=['stream-integrity','isolated-import','application-smoke','fixture-content','gate-cutover'];
     const evidenceOptions={...base,pool,manifestCodec,authorize,policyId:'5'.repeat(64),requiredChecks};
     const evidence=createPostgresBackupRecoveryEvidence(evidenceOptions);
     const witness={...scope,manifestId:saved.pin.reference.objectId};
@@ -145,6 +145,9 @@ test('scheduled database, photo and config backup restores from alternate storag
       }
       assert.equal(sql(kind,dest,'SELECT label FROM sample WHERE id=7;'),kind+'-fixture');
     }
+    // The PHP fixture switches only a disposable routing pointer after isolated import.
+    // The gate is independent of the backup destination and remains closed after interruption.
+    console.log(execFileSync('php',[new URL('../php/maintenance-barrier/tests/restore-cutover.php',import.meta.url).pathname,dir,base.applicationId,witness.manifestId],{encoding:'utf8'}).trim());
     // The test application checks above are complete. No production attestation is made.
     const checks=requiredChecks.map(checkId=>({checkId,passed:true}));
     await assert.rejects(evidence.finish({...witness,drillId:drill.drillId,results:checks.slice(1)}));

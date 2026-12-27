@@ -15,9 +15,9 @@ final class PdoAssignmentStore {
   $q=$this->db->prepare($sql);$q->execute($args);return $q;
  }
  public function setAssignment(array $s):array {
-  if($this->db->inTransaction())throw new RuntimeException('CRM requires independent transaction');
+  $ownsTransaction=!$this->db->inTransaction();
   $ids=[$s['applicationId'],$s['workspaceId'],$s['contactId']];
-  $this->db->beginTransaction();
+  if($ownsTransaction)$this->db->beginTransaction();
   try{
    if(!$this->query("SELECT contact_id FROM crm_contacts WHERE application_id=? AND workspace_id=? AND contact_id=? AND status='active' FOR UPDATE",$ids)->fetchColumn())throw new RuntimeException('CRM active contact required');
    if($s['assigneeId']!==null&&!$this->query('SELECT staff_id FROM crm_staff_memberships WHERE application_id=? AND workspace_id=? AND staff_id=? AND active=true FOR UPDATE',[$ids[0],$ids[1],$s['assigneeId']])->fetchColumn())throw new RuntimeException('CRM active staff required');
@@ -28,8 +28,8 @@ final class PdoAssignmentStore {
    if($current===false)$this->query("INSERT INTO crm_contact_assignments(application_id,workspace_id,contact_id,assignee_id,revision,updated_at) VALUES(?,?,?,?,?,$clock)",[...$ids,$s['assigneeId'],$next]);
    else $this->query("UPDATE crm_contact_assignments SET assignee_id=?,revision=?,updated_at=$clock WHERE application_id=? AND workspace_id=? AND contact_id=?",[$s['assigneeId'],$next,...$ids]);
    $this->query("INSERT INTO crm_assignment_audit(application_id,workspace_id,contact_id,actor_id,assignee_id,revision,occurred_at) VALUES(?,?,?,?,?,?,$clock)",[...$ids,$s['actorId'],$s['assigneeId'],$next]);
-   $this->db->commit();
+   if($ownsTransaction)$this->db->commit();
    return ['applicationId'=>$ids[0],'workspaceId'=>$ids[1],'contactId'=>$ids[2],'assigneeId'=>$s['assigneeId'],'revision'=>$next];
-  }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+  }catch(Throwable $e){if($ownsTransaction&&$this->db->inTransaction())$this->db->rollBack();throw $e;}
  }
 }

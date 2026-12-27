@@ -24,3 +24,23 @@ export function createMysqlContactStore(pool,{maintenanceBarrier}={}){
  async list(s,{after,limit}){if(!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Invalid limit');const [rows]=await pool.execute('SELECT '+columns+' FROM crm_contacts WHERE application_id=? AND workspace_id=?'+(after===null?'':' AND contact_id>?')+' ORDER BY contact_id LIMIT '+(limit+1),[s.applicationId,s.workspaceId,...(after===null?[]:[after])]);const done=rows.length<=limit;const entries=rows.slice(0,limit).map(normalize);return {entries,done,nextAfter:done?null:entries.at(-1).id};}
  };
 }
+
+// Internal only: db is the transaction connection supplied by the exclusive barrier.
+// No pool acquisition, begin, commit or rollback in this adapter.
+export function createMysqlDisplayNameMigrationStore(db){
+ return {
+  async list(s,{after,limit}){
+   if(!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Invalid limit');
+   const [rows]=await db.execute('SELECT '+columns+' FROM crm_contacts WHERE application_id=? AND workspace_id=?'+(after===null?'':' AND contact_id>?')+' ORDER BY contact_id LIMIT '+(limit+1),[s.applicationId,s.workspaceId,...(after===null?[]:[after])]);
+   const done=rows.length<=limit,entries=rows.slice(0,limit).map(normalize);
+   return {entries,done,nextAfter:done?null:entries.at(-1).id};
+  },
+  async replaceDisplayName(s,id,revision,original,sealed){
+   if(!Number.isSafeInteger(revision)||revision<1||revision>=Number.MAX_SAFE_INTEGER)throw new Error('Invalid migration revision');
+   const [r]=await db.execute('UPDATE crm_contacts SET display_name=?,revision=revision+1 WHERE application_id=? AND workspace_id=? AND contact_id=? AND revision=? AND BINARY display_name=BINARY ?',[sealed,s.applicationId,s.workspaceId,id,revision,original]);
+   if(r.affectedRows!==1)throw new Error('CRM migration conflict');
+   await db.execute("INSERT INTO crm_contact_audit(application_id,workspace_id,contact_id,actor_id,action,revision,occurred_at) VALUES(?,?,?,?,'contact.update',?,UTC_TIMESTAMP(3))",[s.applicationId,s.workspaceId,id,s.actorId,revision+1]);
+   return true;
+  }
+ };
+}

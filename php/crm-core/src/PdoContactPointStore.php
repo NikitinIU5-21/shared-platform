@@ -18,16 +18,16 @@ final class PdoContactPointStore {
   return ['pointId'=>$r['point_id'],'contactId'=>$r['contact_id'],'kind'=>$r['kind'],'envelope'=>json_decode($r['envelope'],true,16,JSON_THROW_ON_ERROR),'revision'=>(int)$r['revision'],'verificationState'=>$r['verification_state'],'createdAt'=>$date($r['created_at']),'updatedAt'=>$date($r['updated_at'])];
  }
  private function mutate(array $s,string $action,\Closure $work):array{
-  if($this->db->inTransaction())throw new \RuntimeException('Dedicated transaction required');
-  $this->db->beginTransaction();
+  $ownsTransaction=!$this->db->inTransaction();
+  if($ownsTransaction)$this->db->beginTransaction();
   try{
    if($this->query("SELECT contact_id FROM crm_contacts WHERE application_id=? AND workspace_id=? AND contact_id=? AND status='active' FOR UPDATE",array_slice($this->keys($s),0,3))->fetchColumn()===false)throw new \RuntimeException('Contact unavailable');
    if($work()->rowCount()!==1)throw new \RuntimeException('Contact point conflict');
    $r=$this->get($s)??throw new \RuntimeException('Missing contact point');
    $clock=$this->driver==='mysql'?'UTC_TIMESTAMP(3)':'CURRENT_TIMESTAMP';
    $this->query("INSERT INTO crm_contact_point_audit(application_id,workspace_id,point_id,actor_id,action,revision,occurred_at) VALUES(?,?,?,?,?,?,$clock)",[$s['applicationId'],$s['workspaceId'],$s['pointId'],$s['actorId'],$action,$r['revision']]);
-   $this->db->commit();return $r;
-  }catch(\Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+   if($ownsTransaction)$this->db->commit();return $r;
+  }catch(\Throwable $e){if($ownsTransaction&&$this->db->inTransaction())$this->db->rollBack();throw $e;}
  }
  public function insert(array $s,array $r):array{
   $stamp=$this->stamp($r['createdAt']);

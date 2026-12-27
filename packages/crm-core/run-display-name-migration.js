@@ -1,14 +1,18 @@
 import {migrateDisplayNames} from './migrate-display-names.js';
-// Integration port: the barrier adapter must hold an exclusive lease until release.
-// All contact writers must participate in the same barrier before this runner is enabled.
-export async function runDisplayNameMigrationBatch({barrier,scope,...options}){
- if(typeof barrier?.acquireExclusive!=='function')throw new TypeError('Missing CRM maintenance barrier adapter');
- const lease=await barrier.acquireExclusive({applicationId:scope.applicationId,workspaceId:scope.workspaceId,purpose:'crm.displayName.migration'});
- if(typeof lease?.assertHeld!=='function'||typeof lease?.release!=='function'){
-  if(typeof lease?.release==='function')await lease.release();
-  throw new Error('Invalid CRM maintenance lease');
- }
- try{
-  return await migrateDisplayNames({...options,scope,assertMaintenance:async()=>await lease.assertHeld()===true});
- }finally{await lease.release();}
+import {createMysqlDisplayNameMigrationStore} from './mysql-store.js';
+import {createPostgresDisplayNameMigrationStore} from './postgres-store.js';
+const id=v=>{if(typeof v!=='string'||!v.length||v.length>128||/[^\x21-\x7e]/.test(v))throw new TypeError('Invalid migration identifier');return v;};
+// Data-only work: build the store from the exact exclusive-transaction connection.
+export async function runDisplayNameMigrationBatch({barrier,engine,scope,codec,after=null,limit=50}){
+ if(typeof barrier?.withExclusiveTransaction!=='function')throw new TypeError('Missing CRM maintenance transaction barrier');
+ if(engine!=='mysql'&&engine!=='postgresql')throw new TypeError('Invalid migration database engine');
+ if(after!==null)id(after);
+ if(!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Invalid migration batch size');
+ const s={applicationId:id(scope?.applicationId),workspaceId:id(scope?.workspaceId),actorId:id(scope?.actorId),purpose:'crm.displayName.migration'};
+ return barrier.withExclusiveTransaction(s,async db=>{
+  const store=engine==='mysql'?createMysqlDisplayNameMigrationStore(db):createPostgresDisplayNameMigrationStore(db);
+  let active=true;
+  try{return await migrateDisplayNames({scope:s,store,codec,after,limit,assertMaintenance:()=>active});}
+  finally{active=false;}
+ });
 }
