@@ -126,12 +126,12 @@ $workspace='queue-maintenance';
 (new \SharedPlatform\MaintenanceBarrier\PdoMaintenanceScopeProvisioner($pdo))->provision($app,$workspace);
 $barrier=new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($pdo,static fn($scope)=>true);
 $barrierScope=['applicationId'=>$app,'workspaceId'=>$workspace];
-$barrierQueued=$barrier->withSharedTransaction($barrierScope,fn()=>$queue->enqueue(['idempotencyKey'=>'barrier-commit','ownerId'=>'user-a','message'=>$message('barrier@example.test','Barrier commit')]));
+$barrierQueued=$barrier->withSharedTransaction($barrierScope,fn()=>$queue->enqueue(['idempotencyKey'=>'barrier-commit','ownerId'=>'user-c','message'=>$message('barrier@example.test','Barrier commit')]));
 $q->execute([$app,$barrierQueued['jobId']]);
 mysqlQueueCheck($q->fetch(PDO::FETCH_ASSOC)['status']==='queued');
 $barrierRolledBack=null;
 try{
-    $barrier->withSharedTransaction($barrierScope,function()use($queue,$message,&$barrierRolledBack){$barrierRolledBack=$queue->enqueue(['idempotencyKey'=>'barrier-rollback','ownerId'=>'user-a','message'=>$message('barrier-rollback@example.test','Barrier rollback')]);throw new RuntimeException('synthetic barrier rollback');});
+    $barrier->withSharedTransaction($barrierScope,function()use($queue,$message,&$barrierRolledBack){$barrierRolledBack=$queue->enqueue(['idempotencyKey'=>'barrier-rollback','ownerId'=>'user-d','message'=>$message('barrier-rollback@example.test','Barrier rollback')]);throw new RuntimeException('synthetic barrier rollback');});
     throw new RuntimeException('Maintenance barrier rollback was not raised');
 }catch(RuntimeException $e){mysqlQueueCheck($e->getMessage()==='synthetic barrier rollback');}
 $q->execute([$app,$barrierRolledBack['jobId']]);
