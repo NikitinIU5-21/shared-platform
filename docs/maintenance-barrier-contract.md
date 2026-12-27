@@ -13,3 +13,15 @@ The barrier and every store in the callback must share the exact same PDO connec
 - All product writers and maintenance workers must use the same canonical scope and lock namespace before migrations/restores can rely on the barrier.
 - The adapter does not authorize CRM operations; the CRM service must authorize before invoking the barrier.
 - No production deployment or real data in contract tests.
+
+
+## PHP adapter implementation checkpoint (2026-12-27)
+
+PHP adapters now expose transaction-scoped shared and exclusive operations for both supported database engines:
+- MySQL 8/InnoDB uses the provisioned `shared_maintenance_scope` row with `FOR SHARE NOWAIT` for writers and `FOR UPDATE NOWAIT` for exclusive maintenance.
+- PostgreSQL uses transaction-scoped shared/exclusive advisory locks keyed by the canonical application/workspace scope.
+- Both adapters authorize before opening the transaction and require all work to use the same PDO connection.
+
+Numbered CRM and barrier scope migrations are present for both engines: MySQL 038/039 and PostgreSQL 039/040. Synthetic PHP database tests exercise shared/exclusive callback transactions, authorization denial, and rollback on both engines.
+
+This checkpoint does NOT complete the contract. Every CRM writer and reminder worker must still be refactored to participate in the same barrier transaction; contention/fencing and migration/restore integration tests remain required. No live migration or deployment has occurred.
