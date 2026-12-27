@@ -25,3 +25,12 @@ PHP adapters now expose transaction-scoped shared and exclusive operations for b
 Numbered CRM and barrier scope migrations are present for both engines: MySQL 038/039 and PostgreSQL 039/040. Synthetic PHP database tests exercise shared/exclusive callback transactions, authorization denial, and rollback on both engines.
 
 This checkpoint does NOT complete the contract. Every CRM writer and reminder worker must still be refactored to participate in the same barrier transaction; contention/fencing and migration/restore integration tests remain required. No live migration or deployment has occurred.
+
+
+### PHP CRM transaction participation (2026-12-27 follow-up)
+
+All PHP CRM PDO write stores now support joining an already-open transaction without committing or rolling it back themselves: contacts, contact points, account links, assignments, pipelines/deals, activities, tasks, and task-reminder dispatch. When called without an outer transaction, each store retains its existing self-managed transaction behavior.
+
+The MySQL/PostgreSQL PHP database integration test now invokes representative writes from these store families inside `withSharedTransaction`. This verifies the PDO stores use the barrier's connection and do not attempt nested independent transactions.
+
+Consumer integration remains required: application code must provision the exact application/workspace scope and wrap each protected mutation or reminder-dispatch unit in the appropriate barrier callback using the same PDO connection. The stores do not silently create scope rows or acquire locks on their own.
