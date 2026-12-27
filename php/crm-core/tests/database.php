@@ -5,6 +5,7 @@ require __DIR__.'/../../security-core/src/Envelope.php';
 require __DIR__.'/../../maintenance-barrier/src/PdoMysqlMaintenanceBarrier.php';
 require __DIR__.'/../../maintenance-barrier/src/PdoMaintenanceScopeProvisioner.php';
 require __DIR__.'/../../maintenance-barrier/src/PdoPostgresMaintenanceBarrier.php';
+require __DIR__.'/../src/PdoDisplayNameMigration.php';
 use SharedPlatform\Crm\ContactPointCodec;
 use SharedPlatform\Crm\PdoContactPointStore;
 use SharedPlatform\Crm\ContactPointService;
@@ -271,6 +272,47 @@ foreach(['PG','MYSQL'] as $engine){
    catch(RuntimeException $e){check($e->getMessage()==='synthetic rollback');}
    check(count($guarded->list($barrierCtx)['entries'])===$before);
   }
+
+  // A real exclusive migration batch must roll back earlier rows if a later audit write fails.
+  $migrationCtx=array_replace($ctx,['workspaceId'=>'migration-studio']);
+  $migrationScope=['applicationId'=>$app]+$migrationCtx;
+  $provisioner->provision($app,$migrationCtx['workspaceId']);
+  $rows=[];
+  $rows[]=$barrier->withSharedTransaction($migrationScope,fn()=>$crm->create($migrationCtx,['displayName'=>'Migration fixture A']));
+  $archived=$barrier->withSharedTransaction($migrationScope,fn()=>$crm->create($migrationCtx,['displayName'=>'Migration fixture B']));
+  $rows[]=$barrier->withSharedTransaction($migrationScope,fn()=>$crm->archive($migrationCtx,$archived['id'],1));
+  usort($rows,fn($a,$b)=>strcmp($a['id'],$b['id']));
+  $migrationCodec=new \SharedPlatform\Crm\DisplayNameCodec(new ContactPointCodec($app,fn($id)=>$key,$auth),function($s)use($barrier2,$migrationScope){
+   rejected(fn()=>$barrier2->withSharedTransaction($migrationScope,fn()=>true));
+   return 'fixture-key';
+  });
+  $migration=new \SharedPlatform\Crm\PdoDisplayNameMigration($db,$migrationCodec,fn($s)=>$s['action']==='maintenance.exclusive'&&$s['purpose']==='crm.displayName.migration'&&$s['actorId']==='staff');
+  $deniedMigration=new \SharedPlatform\Crm\PdoDisplayNameMigration($db,$migrationCodec,fn($s)=>false);
+  denied(fn()=>$deniedMigration->runBatch($migrationScope));
+  $last=$rows[1];$collision=$last['revision']+1;
+  $audit=$db->prepare("INSERT INTO crm_contact_audit(application_id,workspace_id,contact_id,actor_id,action,revision) VALUES(?,?,?,?,'contact.update',?)");
+  $audit->execute([$app,$migrationCtx['workspaceId'],$last['id'],'staff',$collision]);
+  try{$migration->runBatch($migrationScope);throw new LogicException('Expected migration audit collision');}
+  catch(PDOException $e){check(in_array((string)$e->getCode(),['23505','23000'],true));}
+  foreach($rows as $row)check($crm->get($migrationCtx,$row['id'])===$row);
+  $auditCount=$db->prepare('SELECT COUNT(*) FROM crm_contact_audit WHERE application_id=? AND workspace_id=? AND contact_id=? AND revision=?');
+  $auditCount->execute([$app,$migrationCtx['workspaceId'],$rows[0]['id'],$rows[0]['revision']+1]);
+  check((int)$auditCount->fetchColumn()===0);
+  $db->prepare('DELETE FROM crm_contact_audit WHERE application_id=? AND workspace_id=? AND contact_id=? AND revision=?')->execute([$app,$migrationCtx['workspaceId'],$last['id'],$collision]);
+  $firstPage=$migration->runBatch($migrationScope,null,1);
+  check($firstPage===['migrated'=>1,'verified'=>0,'done'=>false,'nextAfter'=>$rows[0]['id']]);
+  check($migration->runBatch($migrationScope,null,1)['verified']===1);
+  check($migration->runBatch($migrationScope,$firstPage['nextAfter'],1)===['migrated'=>1,'verified'=>0,'done'=>true,'nextAfter'=>null]);
+  check($migration->runBatch($migrationScope)===['migrated'=>0,'verified'=>2,'done'=>true,'nextAfter'=>null]);
+  foreach($rows as $row){
+   $stored=$crm->get($migrationCtx,$row['id']);
+   check($stored['revision']===$row['revision']+1&&$stored['status']===$row['status']&&$stored['updatedAt']===$row['updatedAt']);
+   check(str_starts_with($stored['displayName'],'crm-name:v1:')&&!str_contains($stored['displayName'],$row['displayName']));
+   check($migrationCodec->open($migrationScope,$row['id'],$stored['displayName'])===$row['displayName']);
+   $auditCount->execute([$app,$migrationCtx['workspaceId'],$row['id'],$row['revision']+1]);check((int)$auditCount->fetchColumn()===1);
+  }
+  check($barrier2->withExclusiveTransaction($migrationScope,fn()=>true)===true);
+  echo "CRM $engine exclusive display-name migration passed\n";
  }finally{$db->prepare('DELETE FROM shared_maintenance_scope WHERE application_id=?')->execute([$app]);foreach(['crm_task_reminders','crm_task_audit','crm_tasks','crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
  echo "CRM $engine passed\n";
 }

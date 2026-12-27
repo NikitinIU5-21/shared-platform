@@ -194,6 +194,7 @@ jobs:
           php php/media-core/tests/metadata.php
           php -l php/crm-core/src/ContactService.php
           php -l php/crm-core/src/PdoContactStore.php
+          php -l php/crm-core/src/PdoDisplayNameMigration.php
           php -l php/maintenance-barrier/src/PdoMysqlMaintenanceBarrier.php
           php -l php/maintenance-barrier/src/PdoPostgresMaintenanceBarrier.php
           php -l php/maintenance-barrier/src/PdoMaintenanceScopeProvisioner.php

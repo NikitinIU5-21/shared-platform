@@ -47,9 +47,25 @@ test('CRM MySQL stores protected names without plaintext',async()=>{
   const legacy=createContactService({applicationId,store,authorize:()=>true});
   const old=await legacy.create(ctx,{displayName:'Legacy synthetic'});
   await legacy.archive(ctx,old.id,1);
-  const migration=await migrateDisplayNames({scope:{...ctx,applicationId},store,codec:displayNameCodec,assertMaintenance:()=>true});
-  assert.equal(migration.migrated,1);
-  assert.equal((await migrateDisplayNames({scope:{...ctx,applicationId},store,codec:displayNameCodec,assertMaintenance:()=>true})).verified,1);
+  await pool.query(await readFile(new URL('../packages/maintenance-barrier/schema/mysql.sql',import.meta.url),'utf8'));
+  await pool.query('INSERT INTO shared_maintenance_scope(application_id,workspace_id) VALUES(?,?)',[applicationId,ctx.workspaceId]);
+  const barrier=createMysqlMaintenanceBarrier({pool,authorize:s=>s.actorId==='staff'});
+  const scope={...ctx,applicationId},options={scope,engine:'mysql',barrier,codec:displayNameCodec};
+  const other=await legacy.create(ctx,{displayName:'Second legacy synthetic'});
+  const before=[await legacy.get(ctx,old.id),await legacy.get(ctx,other.id)].sort((a,b)=>a.id<b.id?-1:1);
+  await barrier.withSharedTransaction(scope,async()=>{
+   await assert.rejects(runDisplayNameMigrationBatch(options),{code:'ER_LOCK_NOWAIT'});
+  });
+  const last=before[1];
+  await pool.query("INSERT INTO crm_contact_audit(application_id,workspace_id,contact_id,actor_id,action,revision) VALUES(?,?,?,?,'contact.update',?)",[applicationId,ctx.workspaceId,last.id,ctx.actorId,last.revision+1]);
+  await assert.rejects(runDisplayNameMigrationBatch(options),{code:'ER_DUP_ENTRY'});
+  for(const row of before)assert.deepEqual(await legacy.get(ctx,row.id),row);
+  await pool.query('DELETE FROM crm_contact_audit WHERE application_id=? AND workspace_id=? AND contact_id=? AND revision=?',[applicationId,ctx.workspaceId,last.id,last.revision+1]);
+  const migration=await runDisplayNameMigrationBatch({...options,limit:1});
+  assert.deepEqual(migration,{migrated:1,verified:0,done:false,nextAfter:before[0].id});
+  assert.equal((await runDisplayNameMigrationBatch({...options,limit:1})).verified,1);
+  assert.deepEqual(await runDisplayNameMigrationBatch({...options,after:migration.nextAfter,limit:1}),{migrated:1,verified:0,done:true,nextAfter:null});
+  assert.deepEqual(await runDisplayNameMigrationBatch(options),{migrated:0,verified:2,done:true,nextAfter:null});
   const crm=createContactService({applicationId,store,authorize:()=>true,displayNameCodec});
   const migrated=await crm.get(ctx,old.id);
   assert.equal(migrated.displayName,'Legacy synthetic');
@@ -63,8 +79,9 @@ test('CRM MySQL stores protected names without plaintext',async()=>{
   assert.equal((await crm.update(ctx,c.id,1,{displayName:'Updated synthetic'})).displayName,'Updated synthetic');
   assert.equal((await crm.archive(ctx,c.id,2)).status,'archived');
  }finally{
-  try{await pool.query('DELETE FROM crm_contact_audit WHERE application_id=?',[applicationId]);await pool.query('DELETE FROM crm_contacts WHERE application_id=?',[applicationId]);}finally{await pool.end();}
+  try{await pool.query('DELETE FROM shared_maintenance_scope WHERE application_id=?',[applicationId]);await pool.query('DELETE FROM crm_contact_audit WHERE application_id=?',[applicationId]);await pool.query('DELETE FROM crm_contacts WHERE application_id=?',[applicationId]);}finally{await pool.end();}
  }
 });
 
-import {migrateDisplayNames} from '../packages/crm-core/migrate-display-names.js';
+import {runDisplayNameMigrationBatch} from '../packages/crm-core/run-display-name-migration.js';
+import {createMysqlMaintenanceBarrier} from '../packages/maintenance-barrier/mysql.js';

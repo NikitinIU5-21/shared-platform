@@ -23,3 +23,22 @@ export function createPostgresContactStore(pool,{maintenanceBarrier}={}){
  async list(s,{after,limit}){const result=await pool.query('SELECT '+columns+' FROM crm_contacts WHERE application_id=$1 AND workspace_id=$2 AND ($3::varchar IS NULL OR contact_id>$3) ORDER BY contact_id LIMIT $4',[s.applicationId,s.workspaceId,after,limit+1]);const done=result.rows.length<=limit;const entries=result.rows.slice(0,limit).map(normalize);return {entries,done,nextAfter:done?null:entries.at(-1).id};}
  };
 }
+
+// Internal only: db is the transaction connection supplied by the exclusive barrier.
+export function createPostgresDisplayNameMigrationStore(db){
+ return {
+  async list(s,{after,limit}){
+   if(!Number.isInteger(limit)||limit<1||limit>100)throw new TypeError('Invalid limit');
+   const result=await db.query('SELECT '+columns+' FROM crm_contacts WHERE application_id=$1 AND workspace_id=$2 AND ($3::varchar IS NULL OR contact_id>$3) ORDER BY contact_id LIMIT $4',[s.applicationId,s.workspaceId,after,limit+1]);
+   const done=result.rows.length<=limit,entries=result.rows.slice(0,limit).map(normalize);
+   return {entries,done,nextAfter:done?null:entries.at(-1).id};
+  },
+  async replaceDisplayName(s,id,revision,original,sealed){
+   if(!Number.isSafeInteger(revision)||revision<1||revision>=Number.MAX_SAFE_INTEGER)throw new Error('Invalid migration revision');
+   const r=await db.query('UPDATE crm_contacts SET display_name=$5,revision=revision+1 WHERE application_id=$1 AND workspace_id=$2 AND contact_id=$3 AND revision=$4 AND display_name=$6',[s.applicationId,s.workspaceId,id,revision,sealed,original]);
+   if(r.rowCount!==1)throw new Error('CRM migration conflict');
+   await db.query("INSERT INTO crm_contact_audit(application_id,workspace_id,contact_id,actor_id,action,revision) VALUES($1,$2,$3,$4,'contact.update',$5)",[s.applicationId,s.workspaceId,id,s.actorId,revision+1]);
+   return true;
+  }
+ };
+}

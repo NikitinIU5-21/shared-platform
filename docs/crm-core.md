@@ -60,3 +60,8 @@ CI 51332870443 succeeded at cb186146b2ef45676bba46ffb8239da4657871a9. Node and P
 ## PHP/MySQL consumer integration checkpoint
 
 PHP contact lifecycle now supports restoring an archived contact using the expected revision. The restore is audited as contact.restore; stale revisions and wrong lifecycle state fail closed. The PHP MySQL Maintenance Barrier uses the same PDO connection and transaction as PdoContactStore, so contact persistence and audit participate in one barrier-owned transaction. Synthetic database tests cover protected display-name persistence, archive/restore lifecycle, stale restore rejection, and rollback of a write when the barrier callback fails. This is not yet a production-ready migration: scope-row provisioning, PostgreSQL PHP parity, and complete writer participation remain release gates. MySQL schema migrations 038_crm_core.sql and 039_maintenance_barrier_scope.sql are now numbered and exercised by the synthetic database test; they have not been applied to any live database.
+
+
+### Transaction-bound display-name migration checkpoint
+
+Node and PHP now have bounded data-only exclusive-transaction migration runners; see `maintenance-barrier-contract.md`. A batch uses the single lease-owned database connection for scoped reads, verification, CAS updates and audit, including archived contacts. Tests for both database engines exercise denied/contended maintenance, cursor resume/idempotency and audit-failure rollback. The legacy primitive alone is not a production runner. DDL, restore/cutover and consumer release gates remain open; no production migration was executed.
