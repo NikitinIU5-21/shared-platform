@@ -1,11 +1,15 @@
 # Shared maintenance barrier contract
 
-Proposed integration contract; not a deployed implementation.
+## Transaction-bound PHP/MySQL adapter
 
-- Scope: applicationId and workspaceId. All writers and maintenance workers must use the same canonical scope and lock namespace.
-- `withShared(scope, work)` holds a shared lease for the complete write transaction and rejects when exclusive maintenance is active.
-- `acquireExclusive({...scope,purpose})` returns a lease with `assertHeld()` and `release()`. Exclusive acquisition must fail while shared writers are active. Release must run in finally.
-- Authorization precedes acquisition. Lease loss fails closed. Connection loss and transaction fencing must be tested before production use; a separate advisory-lock connection alone does not guarantee fencing of writes on another connection.
-- CRM migration requires exclusive access; contact writes require shared access. Other product writers must participate before migration or restore is enabled.
-- Recovery Guard protects backup retention and is not a substitute for this contract.
-- PostgreSQL and MySQL adapters must preserve equivalent semantics; no production deployment or real data in contract tests.
+PdoMysqlMaintenanceBarrier is the PHP/MySQL implementation for CRM contact writes. It authorizes before opening a transaction, locks the provisioned (application_id, workspace_id) row with FOR SHARE NOWAIT, runs the callback on the same PDO connection, and commits or rolls back the complete operation. PdoContactStore participates in an existing transaction and writes its audit row before returning; it must not commit or roll back a transaction owned by the barrier.
+
+The barrier and every store in the callback must share the exact same PDO connection. A separate lock connection is not supported. The scope row must be provisioned before enabling writes. Missing scope, lock contention, authorization failure, and transaction errors fail closed.
+
+## Remaining production gates
+
+- This PHP adapter currently implements MySQL only; PostgreSQL PHP parity remains open.
+- Provisioning the scope row during workspace creation and lifecycle changes is not yet integrated.
+- All product writers and maintenance workers must use the same canonical scope and lock namespace before migrations/restores can rely on the barrier.
+- The adapter does not authorize CRM operations; the CRM service must authorize before invoking the barrier.
+- No production deployment or real data in contract tests.
