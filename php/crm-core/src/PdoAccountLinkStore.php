@@ -9,10 +9,10 @@ final class PdoAccountLinkStore {
   if(!in_array($db->getAttribute(PDO::ATTR_DRIVER_NAME),['pgsql','mysql'],true)||$db->getAttribute(PDO::ATTR_ERRMODE)!==PDO::ERRMODE_EXCEPTION)throw new RuntimeException('CRM PDO configuration invalid');
  }
  public function linkVerified(array $s): array {
-  if($this->db->inTransaction())throw new RuntimeException('CRM requires independent transaction');
+  $ownsTransaction=!$this->db->inTransaction();
   $mysql=$this->db->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql';
   $ids=[$s['applicationId'],$s['workspaceId'],$s['contactId']];
-  $this->db->beginTransaction();
+  if($ownsTransaction)$this->db->beginTransaction();
   try {
    $q=$this->db->prepare("SELECT contact_id FROM crm_contacts WHERE application_id=? AND workspace_id=? AND contact_id=? AND status='active' FOR UPDATE");
    $q->execute($ids);
