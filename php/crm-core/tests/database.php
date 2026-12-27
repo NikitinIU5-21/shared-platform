@@ -44,8 +44,8 @@ foreach(['PG','MYSQL'] as $engine){
   denied(fn()=>$deniedBarrier->withSharedTransaction($barrierScope,fn()=>true));
   $db2=new PDO($dsn,getenv('TEST_'.$engine.'_USER'),getenv('TEST_'.$engine.'_PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
   $barrier2=$engine==='MYSQL'
-   ?new \SharedPlatform\\MaintenanceBarrier\\PdoMysqlMaintenanceBarrier($db2,fn($s)=>true)
-   :new \SharedPlatform\\MaintenanceBarrier\\PdoPostgresMaintenanceBarrier($db2,fn($s)=>true);
+   ?new \SharedPlatform\MaintenanceBarrier\PdoMysqlMaintenanceBarrier($db2,fn($s)=>true)
+   :new \SharedPlatform\MaintenanceBarrier\PdoPostgresMaintenanceBarrier($db2,fn($s)=>true);
   check($barrier->withSharedTransaction($barrierScope,function()use($barrier2,$barrierScope){
    check($barrier2->withSharedTransaction($barrierScope,fn()=>true)===true);
    rejected(fn()=>$barrier2->withExclusiveTransaction($barrierScope,fn()=>true));
