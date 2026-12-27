@@ -90,7 +90,7 @@ foreach(['PG','MYSQL'] as $engine){
   try{$barrier->withSharedTransaction($crmScope,fn()=>$points->update($ctx,$c['id'],$p['pointId'],'email',2,'rollback@example.invalid'));throw new LogicException('Expected audit collision');}catch(PDOException $e){check(in_array((string)$e->getCode(),['23505','23000'],true));}
   check($points->get($ctx,$c['id'],$p['pointId'],'email')['value']==='new@example.invalid');
   $links=new \SharedPlatform\Crm\AccountLinkService($app,new \SharedPlatform\Crm\PdoAccountLinkStore($db),$auth,fn($s)=>$s+['verified'=>true]);
-  $second=$barrier->withSharedTransaction($crmScope,fn()=>$crm->create($ctx,['displayName'=>'Second synthetic'));
+  $second=$barrier->withSharedTransaction($crmScope,fn()=>$crm->create($ctx,['displayName'=>'Second synthetic']));
   denied(fn()=>$links->link(array_replace($ctx,['actorId'=>'guest']),$c['id'],'account-a','proof-a'));
   check($barrier->withSharedTransaction($crmScope,fn()=>$links->link($ctx,$c['id'],'account-a','proof-a')['accountId'])==='account-a');
   foreach([['account-a','proof-b'],['account-b','proof-a']] as [$account,$proof]){
