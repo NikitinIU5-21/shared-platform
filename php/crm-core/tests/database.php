@@ -90,11 +90,11 @@ foreach(['PG','MYSQL'] as $engine){
   try{$barrier->withSharedTransaction($crmScope,fn()=>$points->update($ctx,$c['id'],$p['pointId'],'email',2,'rollback@example.invalid'));throw new LogicException('Expected audit collision');}catch(PDOException $e){check(in_array((string)$e->getCode(),['23505','23000'],true));}
   check($points->get($ctx,$c['id'],$p['pointId'],'email')['value']==='new@example.invalid');
   $links=new \SharedPlatform\Crm\AccountLinkService($app,new \SharedPlatform\Crm\PdoAccountLinkStore($db),$auth,fn($s)=>$s+['verified'=>true]);
-  $second=$crm->create($ctx,['displayName'=>'Second synthetic']);
+  $second=$barrier->withSharedTransaction($crmScope,fn()=>$crm->create($ctx,['displayName'=>'Second synthetic'));
   denied(fn()=>$links->link(array_replace($ctx,['actorId'=>'guest']),$c['id'],'account-a','proof-a'));
   check($barrier->withSharedTransaction($crmScope,fn()=>$links->link($ctx,$c['id'],'account-a','proof-a')['accountId'])==='account-a');
   foreach([['account-a','proof-b'],['account-b','proof-a']] as [$account,$proof]){
-   try{$links->link($ctx,$second['id'],$account,$proof);throw new LogicException('Expected unique link collision');}catch(PDOException $e){check(in_array((string)$e->getCode(),['23505','23000'],true));}
+   try{$barrier->withSharedTransaction($crmScope,fn()=>$links->link($ctx,$second['id'],$account,$proof));throw new LogicException('Expected unique link collision');}catch(PDOException $e){check(in_array((string)$e->getCode(),['23505','23000'],true));}
   }
   check($barrier->withSharedTransaction($crmScope,fn()=>$links->link($ctx,$second['id'],'account-b','proof-b')['accountId'])==='account-b');
   $assign=new \SharedPlatform\Crm\AssignmentService($app,new \SharedPlatform\Crm\PdoAssignmentStore($db),$auth);
@@ -165,7 +165,9 @@ foreach(['PG','MYSQL'] as $engine){
   $due=$barrier->withSharedTransaction($crmScope,fn()=>$tasks->create($ctx,$c['id'],array_replace($input,['dueAt'=>'2000-01-02T12:00:00.000Z','reminderAt'=>'2000-01-02T11:00:00.000Z'])));
   $reminders=new \SharedPlatform\Crm\PdoTaskReminderStore($db);
   $scope=['applicationId'=>$app,'workspaceId'=>$ctx['workspaceId']];
-  try{$barrier->withSharedTransaction($crmScope,fn()=>$reminders->withDueReminder($scope,fn()=>throw new RuntimeException('fixture outage')));throw new LogicException('Expected dispatch failure');}catch(RuntimeException $e){check($e->getMessage()==='fixture outage');}
+  $db->exec('CREATE TEMPORARY TABLE maintenance_dispatch_probe (task_id VARCHAR(128) NOT NULL)');
+  try{$barrier->withSharedTransaction($crmScope,fn()=>$reminders->withDueReminder($scope,function($r)use($db){$q=$db->prepare('INSERT INTO maintenance_dispatch_probe(task_id) VALUES(?)');$q->execute([$r['taskId']]);throw new RuntimeException('fixture outage');}));throw new LogicException('Expected dispatch failure');}catch(RuntimeException $e){check($e->getMessage()==='fixture outage');}
+  check((int)$db->query('SELECT COUNT(*) FROM maintenance_dispatch_probe')->fetchColumn()===0);
   $count=0;
   $dispatch=function($r)use(&$count,$due){check($r['taskId']===$due['taskId']);$count++;return true;};
   check($barrier->withSharedTransaction($crmScope,fn()=>$reminders->withDueReminder($scope,$dispatch)['processed'])===true);
