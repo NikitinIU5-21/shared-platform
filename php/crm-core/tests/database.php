@@ -29,16 +29,16 @@ foreach(['PG','MYSQL'] as $engine){
   $barrierScope=['applicationId'=>$app,'workspaceId'=>'barrier-studio'];
   $db->prepare('INSERT INTO shared_maintenance_scope(application_id,workspace_id) VALUES(?,?)')->execute([$app,'barrier-studio']);
   $barrier=$engine==='MYSQL'
-   ?new \\SharedPlatform\\MaintenanceBarrier\\PdoMysqlMaintenanceBarrier($db,fn($s)=>true)
-   :new \\SharedPlatform\\MaintenanceBarrier\\PdoPostgresMaintenanceBarrier($db,fn($s)=>true);
+   ?new \SharedPlatform\\MaintenanceBarrier\\PdoMysqlMaintenanceBarrier($db,fn($s)=>true)
+   :new \SharedPlatform\\MaintenanceBarrier\\PdoPostgresMaintenanceBarrier($db,fn($s)=>true);
   check($barrier->withSharedTransaction($barrierScope,fn()=>$db->inTransaction())===true);
   check($barrier->withExclusiveTransaction($barrierScope,fn()=>$db->inTransaction())===true);
   try{$barrier->withSharedTransaction($barrierScope,function(){throw new RuntimeException('barrier rollback fixture');});throw new LogicException('Expected barrier rollback');}
   catch(RuntimeException $e){check($e->getMessage()==='barrier rollback fixture');}
   check(!$db->inTransaction());
   $deniedBarrier=$engine==='MYSQL'
-   ?new \\SharedPlatform\\MaintenanceBarrier\\PdoMysqlMaintenanceBarrier($db,fn($s)=>false)
-   :new \\SharedPlatform\\MaintenanceBarrier\\PdoPostgresMaintenanceBarrier($db,fn($s)=>false);
+   ?new \SharedPlatform\\MaintenanceBarrier\\PdoMysqlMaintenanceBarrier($db,fn($s)=>false)
+   :new \SharedPlatform\\MaintenanceBarrier\\PdoPostgresMaintenanceBarrier($db,fn($s)=>false);
   denied(fn()=>$deniedBarrier->withSharedTransaction($barrierScope,fn()=>true));
   $c=$crm->create($ctx,['displayName'=>'Synthetic student']);
   check($crm->get(array_replace($ctx,['workspaceId'=>'studio-b']),$c['id'])===null);
