@@ -156,7 +156,7 @@ foreach(['PG','MYSQL'] as $engine){
    });
    try{$rollbackGuard->create($barrierCtx,['displayName'=>'Must rollback']);throw new LogicException('Expected barrier rollback');}
    catch(RuntimeException $e){check($e->getMessage()==='synthetic rollback');}
-   check(count($guarded->list($ctx)['entries'])===$before);
+   check(count($guarded->list($barrierCtx)['entries'])===$before);
   }
  }finally{if($engine==='MYSQL')$db->prepare('DELETE FROM shared_maintenance_scope WHERE application_id=?')->execute([$app]);foreach(['crm_task_reminders','crm_task_audit','crm_tasks','crm_activities','crm_pipeline_audit','crm_deal_audit','crm_deals','crm_pipeline_stages','crm_pipelines','crm_assignment_audit','crm_contact_assignments','crm_staff_memberships','crm_account_links','crm_contact_point_audit','crm_contact_points','crm_contact_audit','crm_contacts'] as $table)$db->prepare("DELETE FROM $table WHERE application_id=?")->execute([$app]);}
  echo "CRM $engine passed\n";
