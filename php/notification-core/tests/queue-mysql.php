@@ -98,6 +98,22 @@ $second=$queue->enqueue(['idempotencyKey'=>'event-2','ownerId'=>'user-a','messag
 $other=$queue->enqueue(['idempotencyKey'=>'event-3','ownerId'=>'user-b','message'=>$message('other@example.test','Other')]);
 $pdo->prepare('UPDATE shared_notification_jobs SET available_at_ms=0,created_at_ms=CASE job_id WHEN ? THEN 1 WHEN ? THEN 2 WHEN ? THEN 3 ELSE created_at_ms END WHERE application_id=?')->execute([$first['jobId'],$second['jobId'],$other['jobId'],$app]);
 mysqlQueueCheck(!$first['duplicate']&&$duplicate['duplicate']&&$first['jobId']===$duplicate['jobId']);
+
+// Queue writes join an existing transaction and never commit it themselves.
+$pdo->beginTransaction();
+$rolledBack=$queue->enqueue(['idempotencyKey'=>'outer-rollback','ownerId'=>'user-a','message'=>$message('rollback@example.test','Rollback')]);
+mysqlQueueCheck($pdo->inTransaction());
+$pdo->rollBack();
+$q->execute([$app,$rolledBack['jobId']]);
+mysqlQueueCheck($q->fetch(PDO::FETCH_ASSOC)===false);
+
+$pdo->beginTransaction();
+$committed=$queue->enqueue(['idempotencyKey'=>'outer-commit','ownerId'=>'user-a','message'=>$message('commit@example.test','Commit')]);
+mysqlQueueCheck($pdo->inTransaction());
+$pdo->commit();
+$q->execute([$app,$committed['jobId']]);
+$committedRow=$q->fetch(PDO::FETCH_ASSOC);
+mysqlQueueCheck($committedRow!==false&&$committedRow['status']==='queued');
 $q=$pdo->prepare('SELECT payload_envelope,status,rate_key FROM shared_notification_jobs WHERE application_id=? AND job_id=?');$q->execute([$app,$first['jobId']]);$stored=$q->fetch(PDO::FETCH_ASSOC);
 mysqlQueueCheck($stored['status']==='queued'&&!str_contains($stored['payload_envelope'],'same@example.test')&&!str_contains($stored['payload_envelope'],'Завтра тренировка'));
 $claim1=$queue->claim();mysqlQueueCheck($claim1['jobId']===$first['jobId']&&$claim1['message']['destination']==='same@example.test');
