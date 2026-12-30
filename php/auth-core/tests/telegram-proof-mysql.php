@@ -112,6 +112,50 @@ for($i=0;$i<20;$i++)check($guard->allowChat('12345'),'webhook within limit');
 check(!$guard->allowChat('12345'),'webhook limit exceeded');
 
 
+
+// Profile changes use a separate purpose but share the existing phone rate limit.
+$profileApp=$app.'-profile';
+$profileStore=new Store($pdo,$profileApp,'123',$key);
+$profileLimiter=new \SharedPlatform\Security\RateLimiter(new \SharedPlatform\Security\PdoRateLimitStore($pdo,$profileApp),$profileApp,random_bytes(32),static fn()=>1200);
+$profileIssuer=new \SharedPlatform\Auth\TelegramProofIssuer($profileStore,new \SharedPlatform\Auth\TelegramProofRateGuard($profileLimiter),'SyntheticTestBot');
+$profileProof=$profileIssuer->issue('profile-source',$b,$phone,'profile_change');
+check(is_array($profileProof)&&$profileProof['ttlSeconds']===600&&$profileProof['url']==='https://t.me/SyntheticTestBot?start='.$profileProof['challenge'],'profile change issued');
+$pt=$profileProof['challenge'];
+check($profileStore->claim($pt,'12345'),'profile change claim');
+$pdo->beginTransaction();
+check($profileStore->consume($pt,$b,$phone,'profile_change')===null,'unproved profile change rejected');
+$pdo->commit();
+check($profileStore->proveContact($u),'profile change authenticated contact proved');
+$pdo->beginTransaction();
+check($profileStore->consume($pt,$b,$phone,'registration')===null,'profile proof cannot register');
+check($profileStore->consume($pt,$b,$phone,'recovery')===null,'profile proof cannot recover');
+check($profileStore->consume($pt,hash('sha256',$b),$phone,'profile_change')===null,'profile wrong binding rejected');
+check($profileStore->consume($pt,$b,'+79991234568','profile_change')===null,'profile wrong phone rejected');
+check($profileStore->consume($pt,$b,$phone,'profile_change')==='12345','profile proof consumed');
+$pdo->rollBack();
+$pdo->beginTransaction();
+check($profileStore->consume($pt,$b,$phone,'profile_change')==='12345','profile transaction rollback restores proof');
+$pdo->commit();
+$pdo->beginTransaction();
+check($profileStore->consume($pt,$b,$phone,'profile_change')===null,'profile proof replay rejected');
+$pdo->commit();
+foreach(['registration','recovery'] as $purpose){
+    $legacy=$profileIssuer->issue('profile-source',$b,$phone,$purpose);
+    check(is_array($legacy),'legacy purpose issued: '.$purpose);
+    check($profileStore->claim($legacy['challenge'],'12345')&&$profileStore->proveContact($u),'legacy contact proved: '.$purpose);
+    $pdo->beginTransaction();
+    check($profileStore->consume($legacy['challenge'],$b,$phone,'profile_change')===null,'legacy proof cannot change profile: '.$purpose);
+    check($profileStore->consume($legacy['challenge'],$b,$phone,$purpose)==='12345','legacy proof still consumable: '.$purpose);
+    $pdo->commit();
+}
+check($profileIssuer->issue('another-source',$b,$phone,'profile_change')===null,'profile change shares phone rate limit');
+$expiredProfile=$profileStore->begin($b,$phone,'profile_change');
+check($profileStore->claim($expiredProfile,'12345')&&$profileStore->proveContact($u),'profile expiry fixture proved');
+$pdo->prepare('UPDATE shared_auth_telegram_phone_proofs SET expires_at=0 WHERE application_id=?')->execute([$profileApp]);
+$pdo->beginTransaction();
+check($profileStore->consume($expiredProfile,$b,$phone,'profile_change')===null,'expired profile proof rejected');
+$pdo->commit();
+
 // The continuation uses the same deferred account and schema; only a password-bound
 // continuation credential can rotate the short onboarding session.
 $resumeApp=$app.'-resume';
