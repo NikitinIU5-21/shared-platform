@@ -11,7 +11,7 @@ final class TelegramProofIssuer
     }
     public function issue(string $source,string $binding,string $phone,string $purpose):?array
     {
-        if(!in_array($purpose,['registration','recovery'],true)||!$this->guard->allowIssue($source,$phone))return null;
+        if(!in_array($purpose,['registration','recovery','profile_change'],true)||!$this->guard->allowIssue($source,$phone))return null;
         $token=$this->store->begin($binding,$phone,$purpose);
         return ['challenge'=>$token,'url'=>'https://t.me/'.$this->botUsername.'?start='.$token,'ttlSeconds'=>600];
     }
