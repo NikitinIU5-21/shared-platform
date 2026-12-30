@@ -42,7 +42,7 @@ final class PdoTelegramPhoneProofStore
     {
         if(!preg_match('/^[a-f0-9]{64}$/D',$binding)||!preg_match('/^\\+[1-9][0-9]{6,14}$/D',$phone))
             throw new \InvalidArgumentException('Invalid proof input');
-        if(!in_array($purpose,['registration','recovery'],true))throw new \InvalidArgumentException('Invalid proof purpose');
+        if(!in_array($purpose,['registration','recovery','profile_change'],true))throw new \InvalidArgumentException('Invalid proof purpose');
         $token=bin2hex(random_bytes(32));
         $s=$this->pdo->prepare('INSERT INTO shared_auth_telegram_phone_proofs(application_id,bot_id,challenge_digest,binding_digest,phone_digest,expires_at) VALUES(?,?,?,?,?,UNIX_TIMESTAMP()+600)');
         $s->execute([$this->app,$this->bot,$this->digest('challenge',$token),$this->digest('binding:'.$purpose,$binding),$this->digest('phone',$phone)]);
@@ -90,7 +90,7 @@ final class PdoTelegramPhoneProofStore
     public function consume(string $token,string $binding,string $phone,string $purpose='registration'):?string
     {
         if(!$this->pdo->inTransaction())throw new \LogicException('Caller transaction required');
-        if(!in_array($purpose,['registration','recovery'],true))return null;
+        if(!in_array($purpose,['registration','recovery','profile_change'],true))return null;
         if(!preg_match('/^[a-f0-9]{64}$/D',$token)||!preg_match('/^[a-f0-9]{64}$/D',$binding)||!preg_match('/^\\+[1-9][0-9]{6,14}$/D',$phone))return null;
         $args=[$this->app,$this->bot,$this->digest('challenge',$token),$this->digest('binding:'.$purpose,$binding),$this->digest('phone',$phone)];
         $where='application_id=? AND bot_id=? AND challenge_digest=? AND binding_digest=? AND phone_digest=? AND proved_at IS NOT NULL AND consumed_at IS NULL AND expires_at>UNIX_TIMESTAMP()';
